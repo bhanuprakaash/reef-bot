@@ -1317,8 +1317,10 @@ func bash(id, command string) fakeapi.Reply {
 
 func finishes(report string) fakeapi.Reply { return fakeapi.Reply{Text: report} }
 
-// passes is a verifier's final reply, passing the job.
-func passes() fakeapi.Reply { return finishes("## Verdict\npass\nIt does what was asked.") }
+// passes is a verifier's final reply, passing the job; it lists no test, as the test repos have none.
+func passes() fakeapi.Reply {
+	return finishes("## Checks\nnone\n## Verdict\npass\nIt does what was asked.")
+}
 
 // holds is a final report held until release is closed.
 func holds(release <-chan struct{}) fakeapi.Reply {

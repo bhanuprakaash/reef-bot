@@ -85,6 +85,9 @@ lives with the evals, not here.
 - `jobs.49` The verifier loads the owner's settings only, not the checked repo's `.claude` settings, which the job may have written: a committed `env` reaches the job, not the verifier.
 - `jobs.50` ~~A code job that moves a ref other than its own branch (`git update-ref refs/heads/main`) fails with the ref named, with no verifier and no push; another job's `reef/` branch moving doesn't fail it.~~ Retired: the sandbox refuses the write, so no ref moves; replaced by `jobs.67`.
 - `jobs.29` The verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout.
+- `jobs.118` With no `check` in the brief the verifier is told to find the repo's own tests, and those it lists are the job's checks, each once, with the exit codes our code read; `done` when all exit 0.
+- `jobs.119` A listed test that exited non-zero fails the job though the verifier says pass, also when a later run of it passed; a listed command that never ran, or a pass that doesn't say what it ran, blocks it.
+- `jobs.120` A repo with no tests (`none`) is judged on the acceptance lines and has no checks.
 
 - `jobs.54` A code job whose branch is still at its base (it committed nothing) fails with "committed nothing: …": no verifier, no push.
 
@@ -93,7 +96,7 @@ lives with the evals, not here.
 - `jobs.30` Nothing is pushed before the verifier passes; then `reef/<id>` is pushed once, at the verified sha, to the URL taken at start, hooks off, past a failing `pre-push` hook and a planted `pushurl`.
 - `jobs.31` A branch that moved after the verifier is not pushed, and `jobs` says why.
 - `jobs.92` A chat reply of a run that started a code job, and doesn't say where the work goes, ends with a line that does: a draft PR on GitHub or Azure DevOps, a pushed branch on another remote, a branch that stays when the repo has none, also when the reply promised a PR. Jobs in repos with different remotes add no line.
-- `jobs.32` A GitHub remote gets a draft PR from `gh`, an Azure DevOps one from `az repos pr create --draft`, titled and described from the goal, verdict and checks only, into the brief's `ref` when the remote has that branch, else the remote's default branch; another remote gives "pushed, no PR"; a PR that fails gives "pushed, PR not opened: …", one Reef can't look up "pushed, PR not checked: …"; a push that fails gives "not pushed: …".
+- `jobs.32` A GitHub remote gets a draft PR from `gh`, an Azure DevOps one from `az repos pr create --draft`, titled and described from the goal, verdict and the brief's checks only (not the tests a verifier found), into the brief's `ref` when the remote has that branch, else the remote's default branch; another remote gives "pushed, no PR"; a PR that fails gives "pushed, PR not opened: …", one Reef can't look up "pushed, PR not checked: …"; a push that fails gives "not pushed: …".
 - `jobs.33` A follow-up on a pushed job is verified again, its verifier told every follow-up's words so far after the brief, oldest first, the later winning, and pushes the same branch; no second PR is opened, and when Reef can't look the open PR up it opens none, keeps the job's and says why.
 - `jobs.100` A follow-up on a job whose PR was merged or closed opens a new draft PR for what it commits and shows its URL; when that one can't be opened, the job links no PR and says why; when it commits nothing, the job keeps its PR.
 - `jobs.101` A PR made just before a Stop is the one a follow-up updates and shows: one PR, no second create. A PR that was made though the call that asked for it failed is the job's too.

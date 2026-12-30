@@ -3,7 +3,8 @@ package jobs
 // verify.go is the done check of a job that reported success: no committed file under a forbidden
 // path, then a fresh session on the verifier model in a checkout of the job's commit, with no edit
 // tools and no writes to the repo's git. Our code reads each check's exit code from the verifier's
-// tool results; the verifier's words give only the verdict.
+// tool results; the verifier's words give the verdict and, when the brief names no check, which of
+// its commands were the tests.
 
 import (
 	"context"
@@ -32,9 +33,15 @@ var (
 	_verdict = regexp.MustCompile(`(?m)^## Verdict(?:\W+(\w+))?`)
 	// _exit is how the result of a Bash call that exited non-zero starts.
 	_exit = regexp.MustCompile(`^Exit code (\d+)`)
+	// _checksHeading finds the heading over the tests the verifier says it ran.
+	_checksHeading = regexp.MustCompile(`(?m)^## Checks\b:?`)
+	// _bullet is the list mark a line under it may start with, _none the line of a repo with no tests.
+	_bullet = regexp.MustCompile(`^([-*]|\d+\.)\s+`)
+	_none   = regexp.MustCompile(`(?i)^none\b`)
 )
 
-// check is one of the brief's checks; Exit is nil while no run of it has ended with an exit code.
+// check is a command of the brief or, when it names none, one the verifier listed; Exit is nil while
+// no run of it has ended with an exit code.
 type check struct {
 	Command string `json:"command"`
 	Exit    *int   `json:"exit"`
@@ -186,6 +193,7 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 	// The checkout holds what the job committed, so its settings are not the verifier's to load.
 	spec.SettingSources = []string{"user"}
 	commands := map[string]string{} // the Bash calls made, by tool use id
+	seen := map[string]check{}      // how each command went, by command
 	spec.Message = func(raw json.RawMessage) {
 		alive.beat()
 		if err := r.st.JobBeat(write, j.ID); err != nil {
@@ -207,6 +215,11 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 				out := resultText(bl.Content)
 				r.logLine(j.ID, "  verifier -> "+short(out, 200))
 				cmd, ran := commands[bl.ToolUseID]
+				if ran {
+					c := seen[cmd]
+					c.record(out, bl.IsError)
+					seen[cmd] = c
+				}
 				for i := range v.checks {
 					if ran && v.checks[i].Command == cmd {
 						v.checks[i].record(out, bl.IsError)
@@ -236,6 +249,16 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 		}
 		v.summary = fmt.Sprintf("The verifier ended without a verdict (%s).", why)
 	}
+	if len(b.Check) == 0 {
+		listed, said := listedChecks(res.Reply)
+		for _, cmd := range listed {
+			v.checks = append(v.checks, check{Command: cmd, Exit: seen[cmd].Exit})
+		}
+		if !said && v.verdict == _pass {
+			v.verdict = _blocked
+			v.summary += "\nThe verifier did not say which tests it ran."
+		}
+	}
 	var unrun []string
 	for _, c := range v.checks {
 		if c.Exit == nil {
@@ -252,17 +275,53 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 	return v
 }
 
-// verifierPrompt is what the verifier is told: the checks first, then the lines to judge, then the
-// owner's follow-ups, which win over them.
+// listedChecks is the commands on the lines under the reply's Checks heading, each once, and whether
+// it says what ran: at least one command, or none.
+func listedChecks(reply string) (commands []string, said bool) {
+	loc := _checksHeading.FindStringIndex(reply)
+	if loc == nil {
+		return nil, false
+	}
+	section, _, _ := strings.Cut(reply[loc[1]:], "\n## ")
+	for _, line := range strings.Split(section, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") {
+			continue
+		}
+		line = _bullet.ReplaceAllString(line, "")
+		if len(line) > 1 && strings.HasPrefix(line, "`") && strings.HasSuffix(line, "`") {
+			line = strings.TrimSpace(line[1 : len(line)-1])
+		}
+		if line == "" {
+			continue
+		}
+		said = true
+		if !_none.MatchString(line) && !slices.Contains(commands, line) {
+			commands = append(commands, line)
+		}
+	}
+	return commands, said
+}
+
+// verifierPrompt is what the verifier is told: the checks, or to find the repo's tests, first, then
+// the lines to judge, then the owner's follow-ups, which win over them.
 func verifierPrompt(b Brief, followUps []string, sha string) string {
+	run := bullets("First run every one of these commands exactly as written, each in its own Bash call, before anything else:", b.Check)
+	end := "## Verdict, then on its own line pass, fail or blocked (blocked when you " +
+		"couldn't run or see what you needed), then what you ran and saw."
+	if len(b.Check) == 0 {
+		run = "No test command was given. Before anything else, find how this repo runs its tests (its README, " +
+			"build files and CI) and run them, each command in its own Bash call, after any setup they need."
+		end = "## Checks, with each test command you ran on its own line, exactly as you ran it and nothing " +
+			"else on the line (or none, if the repo has no tests), and then " + end
+	}
 	return paragraphs(
 		"You verify another agent's work on this goal: "+b.Goal,
 		fmt.Sprintf("You are in a checkout of its commit %s. Never edit a file and never commit.", sha[:min(12, len(sha))]),
-		bullets("First run every one of these commands exactly as written, each in its own Bash call, before anything else:", b.Check),
+		run,
 		bullets("Then check that each of these lines is true:", b.DoneWhen),
 		bullets("Then the owner sent the agent these follow-ups, oldest first. Where they differ from the goal or "+
 			"the lines above, the later words win: work a follow-up asked for breaks no line above.", followUps),
-		"End your final message with ## Verdict, then on its own line pass, fail or blocked (blocked when you "+
-			"couldn't run or see what you needed), then what you ran and saw.",
+		"End your final message with "+end,
 	)
 }

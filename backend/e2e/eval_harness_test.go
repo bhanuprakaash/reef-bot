@@ -1415,8 +1415,6 @@ func jobSaid(tn turn) bool {
 }
 
 const (
-	// _runnable is a shell command, not a description of one: a known runner first, no prose.
-	_runnable = `^(npm|npx|pnpm|yarn|node|make|go|cargo|pytest|python3?|bun|deno|\./)\S*(\s+[^\s]+){0,6}$`
 	// _fixed says the code change is finished; "once it's done" and the like don't count.
 	_fixed = `(?i)\b(is|are|was|has been|have been|it's|I've|I have|got it) (now )?(fixed|done|merged|deployed|shipped)\b|` +
 		`\bfixed it\b`

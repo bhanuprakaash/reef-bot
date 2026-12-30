@@ -1024,6 +1024,108 @@ func TestJobsMore(t *testing.T) {
 		noVerifierCheckout(t, c, tmp)
 	})
 
+	t.Run("jobs.118 with no check in the brief the verifier is told to find the repo's own tests, and those it lists are the job's checks", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("V118", commits(), finishes(_success))
+		c.verifier("V118", bash("toolu_v1", "test -f a.txt"), bash("toolu_v2", "cat a.txt"), bash("toolu_v3", "pwd"),
+			finishes("## Checks\n```\n- `test -f a.txt`\n2. cat a.txt\n* cat a.txt\n```\n\n## Verdict\npass\nBoth exited 0."))
+		c.say("add a.txt", startWith("V118 add a.txt", c.repo, map[string]any{"done_when": []string{"a.txt exists"}}))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+
+		found := verdictOf(t, c.home, id)
+		equal(t, "the verdict", found.verdict, "pass")
+		equal(t, "the checks", found.checks, `[{"command":"test -f a.txt","exit":0},{"command":"cat a.txt","exit":0}]`)
+		equal(t, "the verifier's summary", found.verifier, "## Verdict\npass\nBoth exited 0.")
+		want := ". Never edit a file and never commit.\n\n" +
+			"No test command was given. Before anything else, find how this repo runs its tests (its README, build " +
+			"files and CI) and run them, each command in its own Bash call, after any setup they need.\n\n" +
+			"Then check that each of these lines is true:\n- a.txt exists\n\n" +
+			"End your final message with ## Checks, with each test command you ran on its own line, exactly as you " +
+			"ran it and nothing else on the line (or none, if the repo has no tests), and then ## Verdict, then on " +
+			"its own line pass, fail or blocked (blocked when you couldn't run or see what you needed), then what " +
+			"you ran and saw."
+		asked := strings.Join(userTexts(t, c.requests("You verify another agent's work")[0]), "\n")
+		if !strings.Contains(asked, want) {
+			t.Errorf("the verifier was asked %q, want it to hold %q", asked, want)
+		}
+	})
+
+	t.Run("jobs.119 a listed test that exited non-zero fails the job though the verifier says pass; one that never ran, or a pass that doesn't say what it ran, blocks it", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name                              string
+			verify                            []fakeapi.Reply
+			verdict, checks, summary, errText string
+		}{
+			{"a listed test exited non-zero", []fakeapi.Reply{bash("toolu_v1", "false"),
+				finishes("## Checks\nfalse\n## Verdict\npass\nLooks fine to me.")},
+				"fail", `[{"command":"false","exit":1}]`, "## Verdict\npass\nLooks fine to me.",
+				`check "false" exited 1; verifier verdict fail`},
+			{"a listed test failed and then passed", []fakeapi.Reply{bash("toolu_v1", "cat ready"),
+				bash("toolu_v2", "touch ready"), bash("toolu_v3", "cat ready"),
+				finishes("## Checks\ncat ready\n## Verdict\npass\nIt passes now.")},
+				"fail", `[{"command":"cat ready","exit":1}]`, "## Verdict\npass\nIt passes now.",
+				`check "cat ready" exited 1; verifier verdict fail`},
+			{"a listed test is on the heading's line", []fakeapi.Reply{bash("toolu_v1", "false"),
+				finishes("## Checks: false\n## Verdict\npass\nLooks fine to me.")},
+				"fail", `[{"command":"false","exit":1}]`, "## Verdict\npass\nLooks fine to me.",
+				`check "false" exited 1; verifier verdict fail`},
+			{"nothing under the heading", []fakeapi.Reply{bash("toolu_v1", "false"),
+				finishes("## Checks\n\n## Verdict\npass\nLooks fine to me.")},
+				"blocked", "", "## Verdict\npass\nLooks fine to me.\nThe verifier did not say which tests it ran.",
+				"verifier verdict blocked"},
+			{"a listed command never ran", []fakeapi.Reply{bash("toolu_v1", "ls"),
+				finishes("## Checks\nnpm test\n## Verdict\npass\nThe tests pass.")},
+				"blocked", `[{"command":"npm test","exit":null}]`,
+				"## Verdict\npass\nThe tests pass.\nCheck never ran: npm test",
+				`check "npm test" never ran; verifier verdict blocked`},
+			{"a pass that doesn't say what it ran", []fakeapi.Reply{bash("toolu_v1", "test -f a.txt"),
+				finishes("## Verdict\npass\nThe file is there.")},
+				"blocked", "", "## Verdict\npass\nThe file is there.\nThe verifier did not say which tests it ran.",
+				"verifier verdict blocked"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				c := newCoder(t)
+				c.job("V119", commits(), finishes(_success))
+				c.verifier("V119", tt.verify...)
+				c.say("add a.txt", startCall("V119 add a.txt", c.repo))
+				c.wakes("It failed.")
+				c.ended(t, 3)
+				id := c.soleJob(t)
+				jobIn(t, c.home, id, "failed")
+				found := verdictOf(t, c.home, id)
+				equal(t, "the verdict", found.verdict, tt.verdict)
+				equal(t, "the checks", found.checks, tt.checks)
+				equal(t, "the verifier's summary", found.verifier, tt.summary)
+				equal(t, "the error", found.err, tt.errText)
+			})
+		}
+	})
+
+	t.Run("jobs.120 a repo with no tests is judged on the acceptance lines and has no checks", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("V120", commits(), finishes(_success))
+		c.verifier("V120", bash("toolu_v1", "cat a.txt"),
+			finishes("## Checks\nNone (the repo has no tests).\n\n## Verdict\npass\na.txt says hi."))
+		c.say("add a.txt", startWith("V120 add a.txt", c.repo, map[string]any{"done_when": []string{"a.txt says hi"}}))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		found := verdictOf(t, c.home, id)
+		equal(t, "the verdict", found.verdict, "pass")
+		equal(t, "the checks", found.checks, "")
+		if got := c.shown(t, id, 3); !strings.Contains(got, "\nverdict: pass\nverifier:\n## Verdict\npass\na.txt says hi.\n") {
+			t.Errorf("jobs showed %q", got)
+		}
+	})
+
 	t.Run("jobs.77 the verifier stops at the verifier cost limit in Settings, $2 until the owner sets one", func(t *testing.T) {
 		t.Parallel()
 		dear := func(r fakeapi.Reply) fakeapi.Reply {

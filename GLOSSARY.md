@@ -53,7 +53,7 @@ meaning is easy to get wrong are here.
 - **Job:** work a bot hands off with `start`: **code**, **explore** (read-only, about a repo) or
   **research** (the web, no repo). `follow_up` is that job's next run.
 - **Verifier:** a fresh model session that checks a code job before it can be pushed. **Check:** a
-  command in the job's brief whose exit code our code reads. **Verdict:** `pass`, `fail` or
-  `blocked`; only `pass` makes a job `done`.
+  command in the job's brief or, when it names none, a test command the verifier found, whose exit
+  code our code reads. **Verdict:** `pass`, `fail` or `blocked`; only `pass` makes a job `done`.
 - **Draft PR:** the pull request Reef opens, as a draft, for a verified job's branch.
 - **Reef agent:** what Settings calls the agent that does jobs.

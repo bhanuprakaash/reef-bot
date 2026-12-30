@@ -507,7 +507,7 @@ func ownerRepo(t *testing.T) (repo, base string, must func(dir string, args ...s
 const _engine = `#!/bin/sh
 read -r run
 case $run in
-*"You verify another agent's work"*) reply='## Verdict\npass' ;;
+*"You verify another agent's work"*) reply='## Checks\nnone\n## Verdict\npass' ;;
 *)
 	dir=$(printf '%s' "$run" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p')
 	cd "${dir:?}" || exit 1
@@ -982,7 +982,7 @@ const (
 
 // _hangs is _engine with a verifier that sends one message, says so on the FIFO at REEF_TEST_READY
 // when there is one, and then waits for its interrupt.
-var _hangs = strings.Replace(_engine, `reply='## Verdict\npass' ;;`,
+var _hangs = strings.Replace(_engine, `reply='## Checks\nnone\n## Verdict\npass' ;;`,
 	`printf '{"method":"sdk","params":{"message":{"type":"system"}}}\n'
 	[ -z "$REEF_TEST_READY" ] || echo >"$REEF_TEST_READY"
 	read -r _; exit 0 ;;`, 1)

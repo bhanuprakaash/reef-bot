@@ -255,8 +255,8 @@ carry instructions.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
-  uses that sha; a verifier on another model, with no edit tools, runs every `check`; our code reads
-  the exit codes.
+  uses that sha; a verifier on another model, with no edit tools, runs every `check`, or, with none, the
+  repo's own tests: its word says which runs were the tests, our code reads the exit codes.
 - **A code job's run keeps its phase:** the report is stored as the verifier starts and the verified
   sha as the push starts, so a restart runs only the verifier or only the push, which needs no `claude`.
   Past its session a job keeps its report, verdict and checks, whatever ends it.
