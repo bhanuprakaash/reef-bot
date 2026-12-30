@@ -286,8 +286,8 @@ type JobBadge struct {
 
 // Brief is what a timer run's outbox row records besides its text: the timer, the slot it was due,
 // when it fired, when its run started, the sources it failed to read, read only part of or skipped
-// the older part of, and why it couldn't run. Started is zero in a brief written before it was
-// recorded.
+// the older part of, the summaries of the open items it closed, and why it couldn't run. Started is
+// zero in a brief written before it was recorded.
 type Brief struct {
 	Timer   int64     `json:"timer"`
 	Kind    string    `json:"kind"`
@@ -297,17 +297,22 @@ type Brief struct {
 	Failed  []string  `json:"failed"`
 	Half    []string  `json:"half"`
 	Skipped []string  `json:"skipped,omitempty"`
+	Closed  []string  `json:"closed,omitempty"`
 	Error   string    `json:"error,omitempty"`
 }
 
 // Said is what a timer run left for the owner: its text, the sources it failed to read, read only
-// part of or skipped the older part of, and the error of a run that couldn't run.
+// part of or skipped the older part of, the items it closed, and the error of a run that couldn't
+// run.
 type Said struct {
 	Reply   string
 	Failed  []string
 	Half    []string
 	Skipped []string
+	Closed  []string
 	Error   string
+	// Quiet says the rest is no reason to write to the owner; a closed item still is.
+	Quiet bool
 }
 
 // Notice is a memory or progress save, shown after the owner message its run answered.
@@ -1161,9 +1166,10 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 }
 
 // CommitTimer ends a timer run: its outbox row, what it wrote (its bookmarks and its ledger) and the
-// run's end in one transaction. A nil said is a run with nothing to tell the owner, which leaves no
-// row. A routine's run that was deleted or paused while it worked ends and writes nothing else, and
-// a failed one leaves no row: see routinePosts.
+// run's end in one transaction. A nil or quiet said is a run with nothing to tell the owner, which
+// leaves no row unless w closed an open item: then the row says what it closed. A routine's run that was
+// deleted or paused while it worked ends and writes nothing else, and a failed one leaves no row: see
+// routinePosts.
 func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, said *Said, w Wrote,
 	m Meta) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -1174,6 +1180,10 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 		if err != nil || !posts {
 			return err
 		}
+		open, err := openItems(ctx, tx, runID)
+		if err != nil {
+			return err
+		}
 		if err := w.write(ctx, tx, runID); err != nil {
 			return err
 		}
@@ -1181,9 +1191,23 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 		if _, err := tx.ExecContext(ctx, "UPDATE runs SET reads = ? WHERE id = ?", string(reads), runID); err != nil {
 			return fmt.Errorf("record reads: %w", err)
 		}
-		if said == nil {
+		still, err := openItems(ctx, tx, runID)
+		if err != nil {
+			return err
+		}
+		var closed []string
+		for _, i := range open {
+			if !slices.ContainsFunc(still, func(s Item) bool { return s.ID == i.ID }) {
+				closed = append(closed, i.Summary)
+			}
+		}
+		if len(closed) == 0 && (said == nil || said.Quiet) {
 			return setOutcome(ctx, tx, runID, _quiet)
 		}
+		if said == nil {
+			said = &Said{}
+		}
+		said.Closed = closed
 		if err := setOutcome(ctx, tx, runID, _told); err != nil {
 			return err
 		}
@@ -1752,7 +1776,8 @@ const _botsQuery = `WITH lines AS (
 			SELECT bot_id, payload->>'text' AS text, created_at AS at, 0 AS from_bot, id AS seq, 0 AS id
 			FROM events WHERE source = 'chat' AND NOT (run_id IS NULL AND ` + _skips + `)
 			UNION ALL SELECT bot_id, COALESCE((SELECT question FROM questions WHERE run_id = outbox.run_id),
-			         CASE reply WHEN '' THEN COALESCE(brief->>'error', '') ELSE reply END),
+			         CASE reply WHEN '' THEN COALESCE(brief->>'error', 'Closed: ' || (brief->>'$.closed[0]'), '')
+			         ELSE reply END),
 			       created_at, 1,
 			       COALESCE(seq, (SELECT max(id) FROM events WHERE run_id = outbox.run_id
 			                      AND bot_id = outbox.bot_id AND source IN ('chat', 'timer', 'job', 'start')), 0), id FROM outbox
