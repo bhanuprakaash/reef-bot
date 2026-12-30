@@ -817,6 +817,55 @@ func TestClone_missingFiles(t *testing.T) {
 	})
 }
 
+func TestTidy_branchOpen(t *testing.T) {
+	t.Run("jobs.122 the tidy keeps the folder of work that can't come in while the owner has the branch open, and brings it in once they don't", func(t *testing.T) {
+		g := newRig(t, KindCode, "", `{"goal":"Add a.txt","kind":"code"}`)
+		dir := g.r.worktree("j000001")
+		if err := clone(t.Context(), g.repo, dir, "reef/j000001", g.must(g.repo, "rev-parse", "main")); err != nil {
+			t.Fatal(err)
+		}
+		commit(t, g.must, dir, "a.txt")
+		if err := bring(t.Context(), g.repo, dir, "reef/j000001"); err != nil {
+			t.Fatal(err)
+		}
+		g.must(g.repo, "checkout", "-q", "reef/j000001")
+		if err := bring(t.Context(), g.repo, dir, "reef/j000001"); err != nil {
+			t.Errorf("bring with nothing new, the branch open: %v", err)
+		}
+		commit(t, g.must, dir, "b.txt")
+		if _, err := g.st.StartQueued(t.Context(), 1, 1); err != nil {
+			t.Fatal(err)
+		}
+		if applied, err := g.st.EndJob(t.Context(), "j000001", store.JobEnd{State: store.JobFailed}, "ended"); err != nil || !applied {
+			t.Fatal(applied, err)
+		}
+
+		night := func() bool {
+			t.Helper()
+			if err := g.r.Tidy(t.Context(), g.bot, time.Now().Add(_tidyAfter+time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			_, err := os.Stat(dir)
+			return err == nil
+		}
+		if !night() {
+			t.Fatal("the folder is gone while the branch is open, and its work with it")
+		}
+		g.must(g.repo, "bisect", "start")
+		g.must(g.repo, "checkout", "-q", "--detach")
+		if !night() {
+			t.Fatal("the folder is gone while a bisect holds the branch, and its work with it")
+		}
+		g.must(g.repo, "bisect", "reset", "main")
+		if night() {
+			t.Error("the folder is still there after its work came in")
+		}
+		if got := g.must(g.repo, "log", "--format=%s", "reef/j000001"); got != "Add b.txt\nAdd a.txt\ninit" {
+			t.Errorf("the branch holds %q", got)
+		}
+	})
+}
+
 func TestRemoveFolder_doneJobsBranchDeleted(t *testing.T) {
 	for state, want := range map[string]string{store.JobDone: "", store.JobStopped: "reef/j000001"} {
 		t.Run("jobs.39 a "+state+" job's branch missing from the repo as its folder is removed", func(t *testing.T) {
@@ -828,7 +877,7 @@ func TestRemoveFolder_doneJobsBranchDeleted(t *testing.T) {
 			if err := clone(t.Context(), repo, r.worktree("j000001"), "reef/j000001", base); err != nil {
 				t.Fatal(err)
 			}
-			if err := r.removeFolder(t.Context(), store.Job{ID: "j000001", Repo: repo, Branch: "reef/j000001", State: state}); err != nil {
+			if err := r.removeFolder(t.Context(), store.Job{ID: "j000001", Repo: repo, Branch: "reef/j000001", State: state}, true); err != nil {
 				t.Fatal(err)
 			}
 			if got := must(repo, "branch", "--list", "reef/*", "--format=%(refname:short)"); got != want {

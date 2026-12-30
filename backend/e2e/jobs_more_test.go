@@ -1710,6 +1710,73 @@ func TestJobsMore(t *testing.T) {
 		})
 	})
 
+	t.Run("jobs.121 a follow_up to a job whose branch the owner has open is refused, saying where, and runs nothing; once they switch away it runs", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("Opened", commits(), finishes(_success))
+		c.verifier("Opened", passes())
+		c.say("add a.txt", startCall("Opened add a.txt", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+
+		gitIn(t, c.repo, "checkout", "-q", "reef/"+id)
+		c.say("add b.txt too", followUpCall(id, "add b.txt too"))
+		c.ended(t, 5)
+		equal(t, "the answer", c.results(t)[0], "Job "+id+"'s branch reef/"+id+" is open in "+c.repo+
+			", so its new commits could not come in there. Once that folder is on another branch, ask again.")
+		jobIn(t, c.home, id, "done")
+
+		gitIn(t, c.repo, "checkout", "-q", "main")
+		c.job("Opened", bash("toolu_more", "echo b > b.txt && git add b.txt && git commit -qm 'Add b.txt'"), finishes(_success))
+		c.verifier("Opened", passes())
+		c.say("and now", followUpCall(id, "add b.txt too"))
+		c.wakes("It is done.")
+		c.ended(t, 8)
+		jobIn(t, c.home, id, "done")
+		equal(t, "the branch", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add b.txt\nAdd a.txt\ninit")
+	})
+
+	t.Run("jobs.122 new commits of a job whose branch the owner opened while it worked stay in its folder, and the job fails with why and what to do", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("Opening", commits(), finishes(_success))
+		c.verifier("Opening", passes())
+		c.say("add a.txt", startCall("Opening add a.txt", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+
+		release := make(chan struct{})
+		more := bash("toolu_more", "echo b > b.txt && git add b.txt && git commit -qm 'Add b.txt'")
+		more.Pause = release
+		c.job("Opening", more, finishes(_success))
+		c.say("add b.txt too", followUpCall(id, "add b.txt too"))
+		c.ended(t, 5)
+		gitIn(t, c.repo, "checkout", "-q", "reef/"+id)
+		c.wakes("It failed.")
+		close(release)
+		c.ended(t, 6)
+		jobIn(t, c.home, id, "failed")
+		equal(t, "the error", verdictOf(t, c.home, id).err, "reef/"+id+" is open in "+c.repo+
+			", so the job's new commits could not come in there; they are kept in "+worktreeOf(c.home, id)+
+			". Once "+c.repo+" is on another branch, ask again")
+		equal(t, "the owner's files", gitIn(t, c.repo, "status", "--porcelain"), "")
+		equal(t, "the job's own commit", gitIn(t, worktreeOf(c.home, id), "log", "--format=%s", "-1"), "Add b.txt")
+
+		gitIn(t, c.repo, "checkout", "-q", "main")
+		c.job("Opening", bash("toolu_look", "git -C '"+c.repo+"' log --format=%s -1 reef/"+id), finishes(_success))
+		c.verifier("Opening", passes())
+		c.say("try again", followUpCall(id, "try again"))
+		c.wakes("It is done.")
+		c.ended(t, 9)
+		jobIn(t, c.home, id, "done")
+		reqs := c.requests("Goal: Opening")
+		if got := strings.Join(toolResults(t, reqs[len(reqs)-1]), "\n"); !strings.Contains(got, "Add b.txt") {
+			t.Errorf("the next session saw %q on the branch, want the commit kept back", got)
+		}
+	})
+
 	t.Run("jobs.98 a job can't change its clone's git config, hooks or commondir, or swap its .git", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)

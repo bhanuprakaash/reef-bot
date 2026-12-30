@@ -185,6 +185,13 @@ func TestSecrets(t *testing.T) {
 		{"a password that opens as a template does", "Staging password: {{hunter22", "hunter22"},
 		{"a password that opens as a call does", "Staging password: hunter22.stg(77", "hunter22"},
 		{"a key with slashes in it", "secret key: wJalr7Ut/K7MDENG/bPxRfi", "wJalr7Ut"},
+		{"a password beside a Zoom link", "https://acme.zoom.us/j/812?pwd=abc123XYZ.1 password: hunter22", "hunter22"},
+		{"a password in another site's link", "https://admin.example.com/login?user=omar&pwd=hunter22", "hunter22"},
+		{"a password in a link that only names Zoom", "https://acme.zoom.us.example.com/j/812?pwd=hunter22", "hunter22"},
+		{"a password in the link after a Zoom link", "https://acme.zoom.us/j/812,https://admin.example.com/login?pwd=hunter22", "hunter22"},
+		{"a password in a table's next cell", "|https://acme.zoom.us/j/812?pwd=abc123XYZ.1|https://admin.example.com/login?user=omar&pwd=hunter22|", "hunter22"},
+		{"a password in JSON after a Zoom link", `{"a":"https://acme.zoom.us/j/812?x=1","b":"https://admin.example.com/?pwd=hunter22"}`, "hunter22"},
+		{"a password in a link that holds a Zoom link", "https://admin.example.com/go?next=https://zoom.us/j/1?pwd=hunter22", "hunter22"},
 		{"a private key", "-----BEGIN OPENSSH PRIVATE KEY-----", "OPENSSH"},
 	}
 	for _, tt := range refused {
