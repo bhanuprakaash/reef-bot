@@ -150,7 +150,8 @@ func jobsFlows() map[string]jobsFlow {
 			jobs: one("Your retry fix is **done**."),
 			hook: func(t *testing.T, r *reefd, _ string) {
 				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET report = ?1`,
-					"## Status\n\nRetries in `retry.go` now **double**.\nThe cap is 30 s.\n\n- `go test` passes\n\n"+
+					"## Status\n\nRetries in `retry.go` now **double**.\nThe cap is 30 s.  \nNo jitter.\n\n"+
+						"- `go test` passes\n  in 3 s\n\n1. First\n\n- [x] tests\n- [ ] docs\n\n"+
 						"| Attempt | Cumulative | Location | Certainty |\n| --- | --- | --- | --- |\n| 1 | 2 s | `backoff.go:14` | confirmed |\n\n"+
 						"![pixel](https://example.com/p.png) [the notes](https://example.com/notes) <b>raw</b>")
 				if err != nil {

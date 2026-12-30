@@ -479,7 +479,13 @@ test("jobs.117 a job's report shows in the side panel as formatted text, with it
   await expect(job.getByRole("heading", { name: "Status", exact: true })).toBeVisible();
   await expect(job.getByRole("code").filter({ hasText: "retry.go" })).toBeVisible();
   await expect(job.getByRole("strong")).toHaveText("double");
-  await expect(job.getByRole("listitem")).toHaveText("go test passes");
+  const items = job.getByRole("listitem");
+  await expect(items.filter({ hasText: "go test" })).toHaveJSProperty(
+    "innerText",
+    "go test passes\nin 3 s",
+  );
+  await expect(items.filter({ hasText: "tests" }).getByRole("checkbox")).toBeChecked();
+  await expect(items.filter({ hasText: "docs" }).getByRole("checkbox")).not.toBeChecked();
   await expect(job.getByRole("cell", { name: "2 s", exact: true })).toBeVisible();
   // A table wider than the panel scrolls; its words are never cut in two to make it fit.
   const heads = await job.getByRole("columnheader").all();
@@ -491,7 +497,7 @@ test("jobs.117 a job's report shows in the side panel as formatted text, with it
   );
   await expect(job.getByRole("paragraph").filter({ hasText: "Retries in" })).toHaveJSProperty(
     "innerText",
-    "Retries in retry.go now double.\nThe cap is 30 s.",
+    "Retries in retry.go now double.\nThe cap is 30 s.\nNo jitter.",
   );
   await expect(job.locator("img, b")).toHaveCount(0);
   await expect(job).not.toContainText(/##|\*\*|`/);

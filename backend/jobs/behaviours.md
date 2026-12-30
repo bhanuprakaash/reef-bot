@@ -163,6 +163,6 @@ lives with the evals, not here.
 - `jobs.85` A job that failed after its session, such as on a check that exited non-zero, shows why in its detail and in the side panel ("Why"), beside the report it wrote.
 - `jobs.115` An open page gets each phase of a code job, verifying and pushing, as its step.
 - `jobs.116` A queued job's panel names its own kind's limit: 3 code jobs, or 2 explore and research jobs.
-- `jobs.117` A job's report shows in the side panel as formatted text: headings, lists, tables, code and links, with its own line breaks kept and no Markdown marks. A table wider than the panel scrolls sideways, with no word cut in two. An image in it is never loaded and raw HTML never becomes a page.
+- `jobs.117` A job's report shows in the side panel as formatted text: headings, lists, to-do lists with their ticks, tables, code and links, with its own line breaks kept and no Markdown marks. A table wider than the panel scrolls sideways, with no word cut in two. An image in it is never loaded and raw HTML never becomes a page.
 - `jobs.63` A job's badge sits centred in the chat column above its reply, as a brief's badge does, in the bot's own colour.
 - `jobs.64` ~~Each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches.~~ Retired: a gone job's artifacts folder is removed too, so it no longer survives a start; replaced by `jobs.83`.
