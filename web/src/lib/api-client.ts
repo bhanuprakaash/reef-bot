@@ -26,6 +26,7 @@ import type {
   SkillRequest,
   StopRequest,
   Timer,
+  Undone,
   UpdateBot,
   UpdateRoutine,
   Usage,
@@ -229,6 +230,10 @@ export async function stopRun(botId: number, req: StopRequest): Promise<void> {
 
 export async function answerCard(botId: number, cardId: number, req: AnswerCard): Promise<Card> {
   return (await request("POST", `/api/bots/${botId}/cards/${cardId}`, req)).json();
+}
+
+export async function undoCard(botId: number, cardId: number): Promise<Undone> {
+  return (await request("POST", `/api/bots/${botId}/cards/${cardId}/undo`)).json();
 }
 
 export async function createRoutine(botId: number, req: NewRoutine): Promise<Timer> {

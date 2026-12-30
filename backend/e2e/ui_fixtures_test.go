@@ -311,13 +311,17 @@ func uiFixtures() map[string]uiFixture {
 		}},
 		"jobs.82": {seed: func(t *testing.T, r *reefd) { seedJobs(t, r.home, r.bot, 130) }},
 		// Claude Code has Slack and the bot's switch is off.
-		"cards.60": {seed: func(t *testing.T, r *reefd) { r.connect(t, `[]`) }},
+		"cards.60": {seed: func(t *testing.T, r *reefd) {
+			r.connect(t, `[]`)
+			r.web(t, true)
+		}},
 		"cards.50": {seed: func(t *testing.T, r *reefd) {
 			// Priya's own name holds a comma, and so does the name of the DM with them.
 			exec(t, r, `INSERT INTO slack_names (id, name) VALUES
 				('U_SHAH', 'Shah, Priya'), ('D_SHAH', 'Bhanu; Shah, Priya'),
 				('U_PSHAH', 'Shah, Priya'), ('D_PSHAH', 'Bhanu; Shah, Priya')`)
 		}},
+		"cards.77": {seed: func(t *testing.T, r *reefd) { r.connect(t, `[]`) }},
 		"cards.56": {seed: func(t *testing.T, r *reefd) {
 			chat(1)(t, r)
 			// After m1: a job card for each brief, in this order.

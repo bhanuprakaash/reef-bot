@@ -30,28 +30,40 @@ type Action struct {
 	Kind string
 	Job  string    // job kind, for a job or a follow-up to one
 	At   time.Time // when a follow-up fires; zero at propose, as parsing the call refuses a past time
+	// First is a persona when the bot has none.
+	First bool
 }
 
 // Options is what a check knows besides the bot's switches and the action.
-type Options struct{ Outside store.Reads }
+type Options struct {
+	Outside store.Reads
+	Owner   bool // the run holds a message of the owner's
+}
 
-// Verdict is what a check found: the owner must answer a card first, or the action is refused now,
-// in a short clause for the owner.
+// Verdict is what a check found: the owner must answer a card first, the action applies now with an
+// Undo, or it is refused now, in a short clause for the owner.
 type Verdict struct {
 	Card bool
+	Undo bool
 	Why  string
 }
 
-// Check says whether a needs a card, or is refused. A refused action needs no card.
+// Check says whether a needs a card, applies with an Undo, or is refused. A refused action needs
+// no card.
 func (p Policy) Check(a Action, now time.Time, o Options) Verdict {
 	if why := p.refuse(a, now); why != "" {
 		return Verdict{Why: why}
 	}
 	outside := len(o.Outside) > 0
 	switch a.Kind {
-	case api.CardSend, api.CardMemory, api.CardRoutine, api.CardPersona:
+	case api.CardSend:
 		return Verdict{Card: true}
-	case api.CardFollowup, api.CardSkill, _peopleChange:
+	case api.CardMemory, api.CardRoutine, api.CardPersona, api.CardFollowup, api.CardSkill:
+		if o.Owner && !outside && !a.First {
+			return Verdict{Undo: true}
+		}
+		return Verdict{Card: true}
+	case _peopleChange:
 		return Verdict{Card: outside}
 	case api.CardJob, _jobFollowUp:
 		return Verdict{Card: outside && a.Job != jobs.KindExplore}

@@ -16,8 +16,8 @@ import (
 	"reefbot/protocol"
 )
 
-// Server is the in-process server of the skill tools and SetSkill the tool the gate treats apart:
-// after an outside read it makes a card.
+// Server is the in-process server of the skill tools and SetSkill the tool the gate treats apart: a
+// save is a card, so package run answers it.
 const (
 	Server   = "skills"
 	SetSkill = "mcp__skills__set_skill"
@@ -68,17 +68,12 @@ func Servers(owner string) []protocol.Server {
 	}}}}
 }
 
-// Call runs one call of the skills server's tools for the bot. saved is the skill the call wrote,
-// "" when it wrote none.
-func (s *Skills) Call(botID int64, owner string, p protocol.CallToolParams) (res protocol.CallToolResult,
-	saved string) {
-	switch p.Tool {
-	case "read_skill":
-		return s.read(botID, owner, p.Input), ""
-	case "set_skill":
-		return s.set(botID, p.Input)
+// Call runs one call of the skills server's read tools for the bot.
+func (s *Skills) Call(botID int64, owner string, p protocol.CallToolParams) protocol.CallToolResult {
+	if p.Tool == "read_skill" {
+		return s.read(botID, owner, p.Input)
 	}
-	return fail("no tool " + p.Server + "." + p.Tool), ""
+	return fail("no tool " + p.Server + "." + p.Tool)
 }
 
 func (s *Skills) read(botID int64, owner string, input json.RawMessage) protocol.CallToolResult {
@@ -125,21 +120,6 @@ func (s *Skills) read(botID int64, owner string, input json.RawMessage) protocol
 		return fail(s.broke("read", a.Name, err))
 	}
 	return paged(Lead(owner)+"\n\n"+string(body), a.Cursor)
-}
-
-func (s *Skills) set(botID int64, input json.RawMessage) (protocol.CallToolResult, string) {
-	sk := Parse(input)
-	changed, err := s.Save(botID, sk)
-	var refusal RefusalError
-	switch {
-	case errors.As(err, &refusal):
-		return fail(string(refusal)), ""
-	case err != nil:
-		return fail(s.broke("save", sk.Name, err)), ""
-	case changed:
-		return text("Saved."), sk.Name
-	}
-	return text("Saved."), ""
 }
 
 // paged is body as the result of a read: one page, cut on a line end (a line longer than a page is

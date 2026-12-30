@@ -36,7 +36,7 @@ func proposed(t *testing.T, s *Store, run int64, text string) Card {
 
 func TestCards_eventsRideTheNextMessage(t *testing.T) {
 	t.Parallel()
-	t.Run("cards.9 an ended card's outcome rides the next message, and a failed run gives it back", func(t *testing.T) {
+	t.Run("cards.62 an ended card's outcome rides the next message, and a failed run gives it back", func(t *testing.T) {
 		s, bot := openBot(t)
 		run := claimed(t, s, bot, "m1", "tell eng")
 		c := proposed(t, s, run.RunID, "A")
@@ -76,6 +76,29 @@ func TestCards_eventsRideTheNextMessage(t *testing.T) {
 		got, err = s.Claim(t.Context(), bot, KindChat)
 		if err != nil || len(got.Events) != 2 || got.Events[0].Text != "discarded A" || got.Events[1].Text != "again" {
 			t.Fatalf("Claim after a failed run = %+v, %v", got, err)
+		}
+	})
+	t.Run("cards.62 a card applied at once that ends done, stale or failed adds no update", func(t *testing.T) {
+		s, bot := openBot(t)
+		run := claimed(t, s, bot, "m1", "note these")
+		for _, to := range []string{"done", "stale", "failed"} {
+			c, _, err := s.AddCard(t.Context(), run.RunID, NewCard{Kind: "memory", Key: to, Text: to, Undo: true}, told)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", to, "", "", told); err != nil || !moved {
+				t.Fatalf("MoveCard to %s = %v, %v", to, moved, err)
+			}
+		}
+		if err := s.Commit(t.Context(), run.RunID, "note these", "Done.", Meta{}, Session{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m2", "and?"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil || len(got.Events) != 1 || got.Events[0].Text != "and?" {
+			t.Fatalf("Claim = %+v, %v, want the message alone", got, err)
 		}
 	})
 }

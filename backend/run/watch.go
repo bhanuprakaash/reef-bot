@@ -318,6 +318,12 @@ func apiCard(c store.Card) api.Card {
 	if c.State != api.CardPending {
 		card.Ended = c.Updated.UnixMilli()
 	}
+	switch {
+	case c.Undone:
+		card.Undo = api.UndoUndone
+	case c.Applied && c.State == api.CardDone:
+		card.Undo = api.UndoOpen
+	}
 	switch c.Kind {
 	case api.CardSend:
 		card.Name = cards.SendName(c)

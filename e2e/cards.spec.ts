@@ -16,8 +16,8 @@ import { expect, type Reef, test } from "./fixtures";
 // chat.31 only reads the card. cards.19 sends the first card unedited (call 3 sends "Shipping 4.2
 // today" through Slack's send tool, call 4 is any closing text) and discards the second, made by
 // calls 5 and 6. Calls 7 and 8 make a third card, whose send run (call 9) sends "Shipping 4.3
-// today" instead, then call 10 is any closing text. Call 11 sets the persona, call 12 is "Card's
-// up.", and call 13 answers Redraft.
+// today" instead, then call 10 is any closing text. Call 11 reads #eng, so the persona waits on a
+// card, call 12 sets it, call 13 is "Card's up.", and call 14 answers Redraft.
 
 async function botId(page: Page, reef: Reef): Promise<number> {
   const bots: { id: number; name: string }[] = await (
@@ -275,6 +275,7 @@ test("cards.27 an ended card's line sits centred in the chat column", async ({ p
 // cards.21 to cards.24 share one model script: three me.md changes (add "Likes oat milk", replace
 // "Reviews PRs at 9" with "Reviews PRs at 10", add "Prefers tea"), then a text reply. me.md starts
 // with the line "Reviews PRs at 9". cards.23 has reef.hook() rewrite me.md so that line is gone.
+// The bot reads #eng first, so the three wait.
 const meHead = "# Me: who the owner is and how they like things\n";
 const day = String.raw`\d{4}-\d{2}-\d{2}`;
 

@@ -11,13 +11,13 @@ lives with the evals, not here.
 - `cards.6` A newer send to the same channel and thread marks the older pending card replaced; one to another thread leaves it pending.
 - `cards.7` A card from a saved draft that changed or is gone before the click is stale and sends nothing; a sent or discarded card's draft is removed, and a failed one's is kept.
 - `cards.8` A retried run that proposes the same send finds the existing card and is told its state; no second card.
-- `cards.9` An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself, except the setup persona's Set (`setup.33`); a run that fails gives the line back to the next run.
+- `cards.9` ~~An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself, except the setup persona's Set (`setup.33`); a run that fails gives the line back to the next run.~~ Retired: a card applied at once tells the bot nothing; replaced by `cards.62`.
 - `cards.10` ~~A new session's first message lists the pending cards in `<cards>`.~~ Retired: replaced by `cards.38`.
 - `cards.11` A card answered in one tab shows its outcome in every open tab.
-- `cards.12` `remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.
+- `cards.12` ~~`remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.~~ Retired: the owner's own ask applies at once; replaced by `cards.63` and `cards.65`.
 - `cards.13` ~~The same `me.md` change while one is pending, or after it was discarded, is refused ("already waiting for <owner>'s answer" or "already declined this change to me.md; don't propose it again").~~ Retired: a discard holds only until the owner writes again; replaced by `cards.57` and `cards.58`.
 - `cards.14` A memory card whose old text no longer matches at the click is stale and writes nothing.
-- `cards.15` After setup, `set_persona` makes a persona card; Set replaces the persona, and the next run starts a new session.
+- `cards.15` ~~After setup, `set_persona` makes a persona card; Set replaces the persona, and the next run starts a new session.~~ Retired: the owner's own ask applies at once; replaced by `cards.64` and `cards.65`.
 - `cards.16` The send run may call only Slack's send, once, with the card's text; any other call is denied.
 - `cards.17` A send without `to` is refused and makes no card.
 - `cards.18` ~~An ended card shows one outcome line in place of its buttons: "Sent to <name> · HH:MM", "Edited and sent · HH:MM", "Saved to me.md", "Job and voice set", "Routine set: <name> · <schedule>", "Follow-up set: <when>", "Routine removed: <name>", "Saved skill <name>", "Discarded", "Replaced by a newer card", "Stale — redraft?", "May have been sent — check Slack" or "Not done — <why>".~~ Retired: the whole card becomes its line; replaced by `cards.19`.
@@ -53,10 +53,26 @@ lives with the evals, not here.
 - `cards.52` A run that is sent an earlier exchange of a run that read from outside (a new session's recent chat, or a brief a resumed session is told of) holds what needs a card after such a read: after a read long enough to end its session, after a switch the owner turns on, 61 minutes later, and after a routine's brief.
 - `cards.53` Reading an explore job's report or log with `jobs` is an outside read, as a research job's is; a code job's is not.
 - `cards.54` The outside read an exchange carries on ends once the exchanges of the runs that read have left the recent chat.
-- `cards.55` A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.
+- `cards.55` ~~A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.~~ Retired: a `me.md`, persona or routine card waits for more than what was read; replaced by `cards.72`.
 - `cards.56` A job card shows under its goal what its brief has of: the ref it starts from ("From"), each check command ("Checks") and its limits ("Limits", "60 min · $5", or one of the two). A card without them shows none of those rows.
 - `cards.57` A `me.md`, `people.md`, persona, routine or skill change the owner discarded gets a card again from a run that holds a message they sent after the discard. A run with none, such as the nightly tidy, a routine, or a run for a message sent before the discard, is refused ("<owner> already declined …; don't propose it again.").
 - `cards.58` The same `me.md` change while one is pending is refused ("This change to me.md is already waiting for <owner>'s answer.").
 - `cards.59` A pending persona card is stale once the persona changed, and sets nothing.
 - `cards.60` A routine card that neither removes nor pauses says which sources its instruction names are off, with Turn on for each: Slack (the word, or a channel like `#eng`), web search, and GitHub's groups in text that says GitHub (all four when it names none).
 - `cards.61` A pending card says beside its title what has not happened yet, also under a reply that says it has: "Not sent yet" (a send, a follow-up to a job), "Not saved yet" (memory, skill), "Not set yet" (persona, routine, follow-up), "Not removed yet" (a routine's removal) or "Not started yet" (job).
+- `cards.62` An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself, except the setup persona's Set (`setup.33`); a run that fails gives the line back to the next run. A card applied at once that ends done, failed or stale sends none, as the call's result said so.
+- `cards.63` After an outside read, or in a run with no owner's message, `remember` or `edit_memory` on `me.md` makes a memory card and writes nothing; Approve writes it.
+- `cards.64` After setup, a `set_persona` that waits (after an outside read, or in a run with no owner's message) makes a persona card; Set replaces the persona, and the next run starts a new session.
+- `cards.65` A change to `me.md`, the persona after setup, a routine, a follow-up or a skill, by a run that holds the owner's message and has read nothing from outside, applies at once: the call answers "Saved.", "Set." or "set f3 for <time>", and its card is already done, with an Undo.
+- `cards.66` After an outside read, or in a run with no owner's message, each of those five waits on a card and nothing is written.
+- `cards.67` A retried run's call for a change already applied answers as it did the first time and applies nothing; for one the owner has undone it says they undid it.
+- `cards.68` Undo puts back what the change replaced, also after a restart: `me.md` and a skill byte for byte (a new skill is removed), the persona, a routine's row and bookmarks, and no row for a new follow-up. A second Undo changes nothing, and a card with no Undo is refused.
+- `cards.69` Undo is refused, with why and the texts before, after and now, and writes nothing, when the same thing changed since, the follow-up ran, or a routine or follow-up names the new skill it would remove. A change elsewhere in `me.md` stays.
+- `cards.70` The bot is told of an undo once, with the owner's next message, and names what it put back.
+- `cards.71` A change whose run read from outside between the gate and the call waits on a card, and the call's result says so, not as an error; so does one a cut-off run left to apply, which then has no Undo.
+- `cards.72` A held result of a follow-up, skill or job card, a `people.md` card or the setup persona's card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.
+- `cards.73` A change that applied at once and that the bot makes again in the same turn, after changing it back, applies nothing; the call says it was already made in this turn.
+- `cards.74` A card that applied at once shows what it wrote ("Remembered: <text>", "Forgot: <old>", or the kind's usual words) with Show and Undo: Show opens into view, read only, what the card would have shown while waiting; Undo puts it back with no confirm, and the line reads "Undone: <words>" with Show and no Undo, also after a reload.
+- `cards.75` A refused Undo says "Couldn't undo: <why>." with the texts "Before", "What the bot saved" and "Now" ("None" for none; a long one scrolls) and keeps Undo; an Undo that doesn't reach Reef says so.
+- `cards.76` A card the owner clicked has no Show and no Undo.
+- `cards.77` A routine card that applied at once and names a source that is off has Turn on while it can be undone.

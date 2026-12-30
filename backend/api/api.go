@@ -59,6 +59,9 @@
 //	                               with no such folder
 //	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 //	                               pending comes back unchanged and nothing is done; 404
+//	POST /api/bots/{bot}/cards/{card}/undo  -> 200 Undone: puts back what a card that applied at
+//	                               once changed, or says why not and writes nothing; a second Undo
+//	                               changes nothing; 400 Error for a card with nothing to undo; 404
 //	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
 //	                               schedule that is none of the three, or a name the bot has
 //	PATCH /api/bots/{bot}/timers/{timer}  UpdateRoutine -> 200 Timer; 400 as above; 404
@@ -668,9 +671,9 @@ const (
 	CardPersona = "persona" // a new persona: Set or Discard
 	// CardRoutine is a routine the bot proposed with set_routine: Set it, Edit first or Discard.
 	CardRoutine = "routine"
-	// CardFollowup is a follow-up the bot set after an outside read: Set or Discard.
+	// CardFollowup is a follow-up the bot set: Set or Discard.
 	CardFollowup = "followup"
-	// CardSkill is a skill the bot saved after an outside read: Save it, Edit first or Discard.
+	// CardSkill is a skill the bot saved: Save it, Edit first or Discard.
 	CardSkill = "skill"
 	// CardJob is a code job the bot started after an outside read: Start or Discard.
 	CardJob = "job"
@@ -691,7 +694,14 @@ const (
 	CardUnsure    = "unsure"
 )
 
-// Card is an action waiting for, or done by, the owner's click. It shows after the owner message
+// Card.Undo of a card that applied at once: open while it can be tried, undone after.
+const (
+	UndoOpen   = "open"
+	UndoUndone = "undone"
+)
+
+// Card is an action waiting for, or done by, the owner's click, or one that applied at once because
+// they asked for it. It shows after the owner message
 // its run answered, like a notice; the chat puts it under that run's reply once there is one.
 type Card struct {
 	ID      int64  `json:"id"`
@@ -720,6 +730,19 @@ type Card struct {
 	Skill *SkillChange `json:"skill,omitempty"`
 	// Job is a job card's job; Text is the job's goal, or a follow-up's words.
 	Job *JobChange `json:"job,omitempty"`
+	// Undo is UndoOpen or UndoUndone for a done card that applied at once, else absent.
+	Undo string `json:"undo,omitempty"`
+}
+
+// Undone answers an Undo: the card as it is now. Why is "" when it is undone. Else nothing was
+// written, and Before, After and Now are what the card changed, as it was and as the bot made it, and
+// what there is now.
+type Undone struct {
+	Card   Card   `json:"card"`
+	Why    string `json:"why"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+	Now    string `json:"now"`
 }
 
 // JobChange is the job a job card starts or continues.

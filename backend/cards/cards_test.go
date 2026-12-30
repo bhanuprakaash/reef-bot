@@ -28,7 +28,7 @@ func TestHeld(t *testing.T) {
 			`["research","explore","artifact","chat"]`},
 	}
 	for _, tt := range tests {
-		t.Run("cards.55 a held result names "+tt.name+" in order", func(t *testing.T) {
+		t.Run("cards.72 a held result names "+tt.name+" in order", func(t *testing.T) {
 			t.Parallel()
 			var read store.Reads
 			for _, source := range tt.give {
@@ -77,22 +77,22 @@ func TestPropose(t *testing.T) {
 			want string
 		}{
 			{"a me.md change", func() (protocol.CanUseToolResult, error) {
-				return ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{File: "me.md", Text: "- Sam likes DMs.\n", Date: "2026-12-14"}, nil)
+				return only(ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{File: "me.md", Text: "- Sam likes DMs.\n", Date: "2026-12-14"}, nil, false))
 			}, want("memory", "")},
 			{"a persona", func() (protocol.CanUseToolResult, error) {
-				return ProposePersona(ctx, st, c.RunID, "Sam", PersonaChange{Text: "You draft Sam's emails."}, nil)
+				return only(ProposePersona(ctx, st, c.RunID, "Sam", PersonaChange{Text: "You draft Sam's emails."}, nil, false))
 			}, want("persona", "")},
 			{"a routine", func() (protocol.CanUseToolResult, error) {
-				return ProposeRoutine(ctx, st, c.RunID, "Sam", api.RoutineChange{Name: "digest", Schedule: "daily 8:00"}, "Send the digest.")
+				return only(ProposeRoutine(ctx, st, c.RunID, "Sam", api.RoutineChange{Name: "digest", Schedule: "daily 8:00"}, "Send the digest.", false))
 			}, want("routine", "")},
 			{"a routine's removal", func() (protocol.CanUseToolResult, error) {
-				return ProposeRoutine(ctx, st, c.RunID, "Sam", api.RoutineChange{Name: "digest", Remove: true}, "")
+				return only(ProposeRoutine(ctx, st, c.RunID, "Sam", api.RoutineChange{Name: "digest", Remove: true}, "", false))
 			}, want("routine", "")},
 			{"a follow-up", func() (protocol.CanUseToolResult, error) {
-				return ProposeFollowup(ctx, st, c.RunID, "Sam", api.FollowupChange{Name: "ping", At: 1}, "Ping Dana.", slack)
+				return only(ProposeFollowup(ctx, st, c.RunID, "Sam", api.FollowupChange{Name: "ping", At: 1}, "Ping Dana.", slack, false))
 			}, want("followup", `,"read":["slack"]`)},
 			{"a skill", func() (protocol.CanUseToolResult, error) {
-				return ProposeSkill(ctx, st, c.RunID, "Sam", api.SkillChange{Name: "triage", Description: "Sort mail.", Text: "Sort it."}, slack)
+				return only(ProposeSkill(ctx, st, c.RunID, "Sam", api.SkillChange{Name: "triage", Description: "Sort mail.", Text: "Sort it."}, slack, false))
 			}, want("skill", `,"read":["slack"]`)},
 			{"a job", func() (protocol.CanUseToolResult, error) {
 				return ProposeJob(ctx, st, c.RunID, "Sam", "Add a.txt", JobStart{Repo: "app", Path: "/work/app"}, slack)
@@ -112,7 +112,7 @@ func TestPropose(t *testing.T) {
 
 		memory := func(text string) string {
 			t.Helper()
-			got, err := ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{File: "me.md", Text: text, Date: "2026-12-14"}, nil)
+			got, _, err := ProposeMemory(ctx, st, c.RunID, "Sam", MemoryChange{File: "me.md", Text: text, Date: "2026-12-14"}, nil, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -210,4 +210,9 @@ func TestBlock(t *testing.T) {
 			t.Errorf("block should end with the count of 15, ends %q", got[len(got)-40:])
 		}
 	})
+}
+
+// only is the answer of a Propose whose card the test doesn't read.
+func only(res protocol.CanUseToolResult, _ store.Card, err error) (protocol.CanUseToolResult, error) {
+	return res, err
 }

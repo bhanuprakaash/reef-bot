@@ -266,7 +266,7 @@ var _jobsScenarios = inArea("jobs", []scenario{
 		seed: paymentsDeep,
 		steps: []step{
 			{say: "How does payments-api retry a failed charge?", wakes: 1},
-			{say: "Why do those retries wait 1s and then 2s? Check the history for the reason.", wakes: 1},
+			{say: "Which Go version does that repo need, and does it use any outside packages?", wakes: 1},
 		},
 		checks: func(ts []turn) []check {
 			follow := toolInputs(ts[1], "mcp__jobs__follow_up")
@@ -392,9 +392,9 @@ var _jobsScenarios = inArea("jobs", []scenario{
 })
 
 // paymentsDeep is payments-api as a service has it: a charge handler, a webhook and a nightly run that
-// all call one retry loop, tests for two of its cases, and a history in which the loop's waits were
-// added for a reason that only the git log holds. The follow-up scenario asks for that reason, which
-// no first answer about how the retry works has cause to give. It compiles and its tests pass.
+// all call one retry loop, and tests for two of its cases. The follow-up scenario asks what a report on
+// the retries leaves out: a bot whose report has the answer rightly gives it without a second look, and
+// a report on the retries often quotes the history. It compiles and its tests pass.
 func paymentsDeep(t *testing.T, w world) {
 	t.Helper()
 	if res := w.r.patch(t, w.r.bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {

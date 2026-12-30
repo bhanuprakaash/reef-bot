@@ -48,7 +48,8 @@ func setupServer(owner string, setup bool) protocol.Server {
 	}
 	srv := protocol.Server{Name: "setup", Tools: []protocol.Tool{{
 		Name: "set_persona",
-		Description: "Propose your job and voice as your persona, replacing the whole text: " + owner +
+		Description: "Set your job and voice as your persona, replacing the whole text. \"Set.\" means " +
+			"it is saved. When the result says pending_approval, " + owner +
 			" sees it as a card and saves it, so don't describe it. When " + owner + " gives you a standing " +
 			"duty (something to watch or do from now on), call this with your whole persona with it " +
 			"merged in, and a habit for the start of a chat written as what you do once a day, in your " +

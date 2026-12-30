@@ -139,7 +139,7 @@ test("memory.9 each save shows as a notice, also after a reload", async ({ page,
   await expect(notice).toHaveCount(1);
 });
 
-test("chat.32 while a chat run works the chat shows three dots in the running blue with the status line", async ({
+test("chat.32 while a chat run works the chat and the sidebar show three dots in the bot's colour", async ({
   page,
   reef,
 }) => {
@@ -161,8 +161,17 @@ test("chat.32 while a chat run works the chat shows three dots in the running bl
   const dots = status.locator("i");
   await expect(dots).toHaveCount(3);
   for (let i = 0; i < 3; i++) {
-    await expect(dots.nth(i)).toHaveCSS("background-color", "rgb(79, 179, 232)");
+    await expect(dots.nth(i)).toHaveCSS("background-color", "rgb(143, 92, 245)");
     await expect(dots.nth(i)).toHaveCSS("width", "7px");
+  }
+  const rowDots = page
+    .getByRole("navigation", { name: "Bots" })
+    .getByRole("link")
+    .filter({ hasText: /^Tide/ })
+    .locator("i");
+  await expect(rowDots).toHaveCount(3);
+  for (let i = 0; i < 3; i++) {
+    await expect(rowDots.nth(i)).toHaveCSS("background-color", "rgb(143, 92, 245)");
   }
   await page.getByRole("button", { name: "Show side panel" }).click();
   await expect(page.getByRole("complementary", { name: "Tide's work" })).not.toContainText(
@@ -220,7 +229,7 @@ test("claude.9 while runs are blocked a thin banner above the chat says why, wit
   await expect(box).toHaveAttribute("placeholder", "Message Reef");
 });
 
-test("chat.33 a notice says what was saved with an icon, and opens the file or skill", async ({
+test("chat.85 a notice says what was saved with an icon, and opens the file", async ({
   page,
   reef,
 }) => {
@@ -232,25 +241,18 @@ test("chat.33 a notice says what was saved with an icon, and opens the file or s
   await expect(notices).toHaveText([
     "Updated people.md",
     "Saved progress: Draft DM to Sam: on-call swap",
-    "Saved skill status-update",
     "Saved progress: p2.md",
     "Removed progress: p2.md",
   ]);
-  for (const i of [0, 1, 2, 3, 4]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
+  for (const i of [0, 1, 2, 3]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
   await expect(notices.nth(1)).not.toHaveRole("button");
-  await expect(notices.nth(4)).not.toHaveRole("button");
+  await expect(notices.nth(3)).not.toHaveRole("button");
 
   await notices.nth(0).click();
   const file = page.getByRole("dialog", { name: "people.md" });
   await expect(file.getByRole("textbox")).toHaveValue(/Tomas Ruiz leads infra/);
   await page.keyboard.press("Escape");
   await expect(file).toHaveCount(0);
-
-  await notices.nth(2).click();
-  await expect(page.getByRole("dialog", { name: "Edit skill" }).getByLabel("Name")).toHaveValue(
-    "status-update",
-  );
-  await page.keyboard.press("Escape");
 });
 
 test("chat.34 brief status lines sit above its text with an icon each", async ({ page, reef }) => {
