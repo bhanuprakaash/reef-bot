@@ -17,6 +17,7 @@ import {
 import { Button, iconButton, link } from "@/components/button";
 import { Crab } from "@/components/crab";
 import { Icon } from "@/components/icons";
+import { MarkdownView } from "@/components/markdown-view";
 import { models } from "@/components/model-choice";
 import { getJob, showNotSaved, stopJob } from "@/lib/api-client";
 import { useNow } from "@/modules/bots/hooks/use-now";
@@ -24,8 +25,9 @@ import { stateLabel, took } from "@/utils/job";
 
 export const panelBody = "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5";
 
-const note =
-  "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 whitespace-pre-wrap text-ink/85 [overflow-wrap:anywhere]";
+// A report's own line breaks stay, so the br a hard one adds would double it.
+const report =
+  "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 text-ink/85 [overflow-wrap:anywhere] [&_br]:hidden [&_h1]:text-base [&_p]:whitespace-pre-wrap [&_table]:[overflow-wrap:normal]";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -210,7 +212,11 @@ export function JobPanel({
               </Button>
             </div>
           ))}
-          {d?.report && <div className={note}>{d.report}</div>}
+          {d?.report && (
+            <div className={report}>
+              <MarkdownView text={d.report} />
+            </div>
+          )}
           {job.state === JobNeedsInput && (
             <span className="text-ink-2">Answer in the chat; the job picks up from here.</span>
           )}

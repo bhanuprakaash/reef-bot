@@ -16,6 +16,7 @@ import { expect, type Reef, test } from "./fixtures";
 //     "Job E" are queued behind them. reef.hook(state) with state done|failed|needs_input|stuck|stopped has the
 //     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
 //   jobs.111: as jobs.85, but reef.hook() has the job read as one with a PR whose last run was not pushed.
+//   jobs.117: as jobs.85, but reef.hook() gives the job a report written in Markdown.
 //   jobs.116: "Research A" and "Research B" work until the session ends; "Research C" is queued.
 //   jobs.107: "Fix the payments retry backoff" in payments-api leaves the folder site and ends with "Your
 //     retry fix is done.", one model call more than a code job's six. reef.hook() has it read as
@@ -461,6 +462,40 @@ test("jobs.116 a queued research job's panel names the limit of its own kind", a
       "Starts when a slot frees: at most 2 explore and research jobs run at once.",
     ),
   ).toBeVisible();
+});
+
+test("jobs.117 a job's report shows in the side panel as formatted text, with its line breaks kept, no image and no raw HTML", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await allowCoding(page, reef);
+  await startJob(page, reef, "Fix the payments retry backoff", ["Your retry fix is done.", 6]);
+  await reef.hook("markdown");
+  await page.reload();
+  await page.getByRole("button", { name: /^Open job / }).click();
+
+  const job = jobRegion(page);
+  await expect(job.getByRole("heading", { name: "Status", exact: true })).toBeVisible();
+  await expect(job.getByRole("code").filter({ hasText: "retry.go" })).toBeVisible();
+  await expect(job.getByRole("strong")).toHaveText("double");
+  await expect(job.getByRole("listitem")).toHaveText("go test passes");
+  await expect(job.getByRole("cell", { name: "2 s", exact: true })).toBeVisible();
+  // A table wider than the panel scrolls; its words are never cut in two to make it fit.
+  const heads = await job.getByRole("columnheader").all();
+  expect(heads).toHaveLength(4);
+  for (const head of heads) expect((await head.boundingBox())?.height).toBeLessThan(45);
+  await expect(job.getByRole("link", { name: "the notes" })).toHaveAttribute(
+    "href",
+    "https://example.com/notes",
+  );
+  await expect(job.getByRole("paragraph").filter({ hasText: "Retries in" })).toHaveJSProperty(
+    "innerText",
+    "Retries in retry.go now double.\nThe cap is 30 s.",
+  );
+  await expect(job.locator("img, b")).toHaveCount(0);
+  await expect(job).not.toContainText(/##|\*\*|`/);
+  await page.screenshot({ path: "test-results/jobs-report.png" });
 });
 
 test("jobs.85 a job that failed its checks shows why in the side panel, beside the report it wrote", async ({

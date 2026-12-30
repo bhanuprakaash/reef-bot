@@ -45,7 +45,7 @@ const shallow = () => (tree: Tree) => {
   }
 };
 
-// MarkdownView is a markdown artifact as a document, with tables. Raw HTML is never parsed and
+// MarkdownView is a markdown artifact, or a job's report, as a document, with tables. Raw HTML is never parsed and
 // images are never loaded, since a job's text may come from the web. preview is for a card that is
 // a link itself: a link in the text is drawn as its words, and one that nests past deepest throws.
 export function MarkdownView({ text, preview }: { text: string; preview?: boolean }) {
