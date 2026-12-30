@@ -167,7 +167,8 @@ outside effect, but for that draft PR and those web searches.
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
   passed) fails with its reason and does nothing. The same check runs again as a job leaves the
-  queue or resumes after a restart: one its bot's switches no longer allow ends failed with why.
+  queue or resumes in its session, where one its bot's switches no longer allow ends failed with why,
+  and just before a code job's push: past its session a job finishes, verifier too, and is not pushed.
 - **Only the owner turns a source on.** A setup persona card keeps what its job uses, also what is off, and
   offers Turn on for each, the same update as Profile's switch; Coding turns on to explore, never code,
   as code pushes drafts without asking. The bot has no tool that changes a switch.
@@ -253,6 +254,8 @@ carry instructions.
   the exit codes.
 - **A code job's run keeps its phase:** the report is stored as the verifier starts and the verified
   sha as the push starts, so a restart runs only the verifier or only the push, never the session again.
+  Past its session a job keeps its report, verdict and checks, whatever ends it, and a push needs no
+  `claude`.
 - **Every job and verifier session runs with a nonzero cost limit:** Settings holds one for each
   kind of job and for the verifier, and the brief's own dollars win.
 - **Code jobs and explore and research jobs have their own slots (3 and 2);** the owner's answer to a

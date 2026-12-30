@@ -94,8 +94,8 @@ type NewJob struct {
 }
 
 // JobEnd is how a run of a job ended. Verdict, Checks (JSON) and Verifier are what the verifier
-// found, empty when it did not run; USD is what the verifier cost. Push and PR are what the push left, empty
-// when it did not run: they keep the job's earlier ones.
+// found, empty when it did not run; USD is what the verifier cost. Push and PR are what the push left, or
+// why there was none, empty when the run never got to it: they keep the job's earlier ones.
 type JobEnd struct {
 	State    string
 	Report   string
@@ -420,9 +420,10 @@ func (s *Store) SetJobPhase(ctx context.Context, id, phase string, end JobEnd, s
 	return nil
 }
 
-// StopJob stops a queued or running job, with the report our code gives it, and returns the job's
-// state before; "" when it was neither, which it leaves alone. Nothing later overwrites stopped.
-func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was string, err error) {
+// StopJob stops a queued or running job and returns the job's state before; "" when it was neither,
+// which it leaves alone. In its session it gets report, our code's words; past it, it keeps its
+// report, verdict and checks, and its error is why and what was cut. Nothing later overwrites stopped.
+func (s *Store) StopJob(ctx context.Context, bot int64, id, report, why string) (was string, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT state FROM jobs WHERE bot_id = ? AND id = ?
 			AND state IN ('queued', 'running')`, bot, id).Scan(&was)
@@ -432,9 +433,13 @@ func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was 
 			return fmt.Errorf("read job: %w", err)
 		}
 		now := nowMs()
-		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', phase = NULL, report = ?, ended_at = ?,
+		// Every value on the right is the row's as it was, phase included.
+		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', phase = NULL,
+			report = CASE WHEN phase IS NULL THEN ? ELSE report END,
+			error = CASE phase WHEN ? THEN ? WHEN ? THEN ? ELSE error END, ended_at = ?,
 			started_at = CASE WHEN state = 'queued' THEN ? ELSE started_at END, updated_at = ? WHERE id = ?`,
-			report, now, now, now, id)
+			report, PhaseVerifying, why+" while its work was being checked",
+			PhasePushing, why+" while its work was being pushed", now, now, now, id)
 		if err != nil {
 			return fmt.Errorf("stop job: %w", err)
 		}

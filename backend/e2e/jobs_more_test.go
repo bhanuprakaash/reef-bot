@@ -651,6 +651,33 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
+	t.Run("jobs.111 Coding turned off while a job's session works ends it done with its report, with no push, and says why and which branch", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		bare := c.bareRemote()
+		gitIn(t, c.repo, "remote", "add", "origin", bare)
+		release := make(chan struct{})
+		c.job("R111", commits(), holds(release))
+		c.verifier("R111", passes())
+		c.say("go", startCall("R111 x", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "R111", 2)
+
+		c.coding(api.CodingOff)
+		close(release)
+		c.ended(t, 3)
+
+		jobIn(t, c.home, id, "done")
+		var d api.JobDetail
+		decode(t, c.r.get(t, fmt.Sprintf("/api/bots/%d/jobs/%s", c.r.bot, id)), &d)
+		equal(t, "the report", d.Report, _success)
+		equal(t, "the push", d.Push, "not pushed: Coding is off for this bot; the work is on reef/"+id)
+		equal(t, "the PR", d.PR, "")
+		equal(t, "the remote's branches", heads(t, bare), "refs/heads/main "+gitIn(t, bare, "rev-parse", "main"))
+	})
+
 	t.Run("jobs.70 a reefd restart while the verifier works runs the verifier again, not the job's session", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)

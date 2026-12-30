@@ -538,11 +538,11 @@ type JobPage struct {
 type JobDetail struct {
 	Job    Job    `json:"job"`
 	Branch string `json:"branch"`
-	// Report is the job's report, or the words our code gave a job that was cut off; "" until its
-	// session ends, so a code job's is there while its verifier runs.
+	// Report is the job's report, or the words our code gave a job that was cut off before or in its
+	// session; "" until its session ends, so a code job's is there while its verifier runs.
 	Report string `json:"report"`
 	// Error is why the job failed, such as a check that exited non-zero after a report that says
-	// success; "" when it did not fail.
+	// success, or what cut off its check or push; "" otherwise.
 	Error string `json:"error"`
 	// Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
 	Verdict string `json:"verdict"`

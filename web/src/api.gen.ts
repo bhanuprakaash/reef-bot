@@ -691,13 +691,13 @@ export interface JobDetail {
   job: Job;
   branch: string;
   /**
-   * Report is the job's report, or the words our code gave a job that was cut off; "" until its
-   * session ends, so a code job's is there while its verifier runs.
+   * Report is the job's report, or the words our code gave a job that was cut off before or in its
+   * session; "" until its session ends, so a code job's is there while its verifier runs.
    */
   report: string;
   /**
    * Error is why the job failed, such as a check that exited non-zero after a report that says
-   * success; "" when it did not fail.
+   * success, or what cut off its check or push; "" otherwise.
    */
   error: string;
   /**

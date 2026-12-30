@@ -118,8 +118,8 @@ func paragraphs(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(slices.Clone(parts), func(p string) bool { return p == "" }), "\n\n")
 }
 
-// noReport is the report of a job that was cut off, in our code's words. took is 0 for one stopped
-// in the queue, which has no time.
+// noReport is the report of a job that was cut off before or in its session, in our code's words. took
+// is 0 for one stopped in the queue, which has no time.
 func noReport(j store.Job, why string, took time.Duration) string {
 	activity := j.LastActivity
 	if activity == "" {
@@ -313,10 +313,10 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 
 // work runs a run of the job and ends the job as it ended, unless the owner stopped it (Stop wrote
 // that) or reefd is quitting (the job stays running for the next start to resume). A job its bot's
-// switches no longer allow ends failed with why, running nothing. A code job gets
-// its clone as it leaves the queue, and its branch comes into the owner's repo however its session
-// ends, short of a quit. One that was past its session when reefd stopped runs only the rest: the
-// verifier, or the push.
+// switches no longer allow before its session ends failed with why, running nothing; after it, the
+// job is verified as usual and not pushed. A code job gets its clone as it leaves the queue, and its
+// branch comes into the owner's repo however its session ends, short of a quit. One that was past its
+// session when reefd stopped runs only the rest: the verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
 	folder := r.jobFiles(j) // made for each session, emptied and removed at its end
@@ -329,19 +329,39 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			r.broke(err)
 		}
 	}()
-	if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
+	end, sha := kept(j)
+	// fail ends a job that can't go on. Past its session it keeps what the run has and says where the
+	// work is.
+	fail := func(why string) {
 		r.logLine(j.ID, why)
-		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
-		return
+		if j.Phase == "" {
+			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
+			return
+		}
+		undone := "not checked"
+		if j.Phase == store.PhasePushing {
+			undone = "not pushed"
+		}
+		end.State = store.JobFailed
+		end.Error = fmt.Sprintf("%s. The work is on %s, %s.", strings.TrimSuffix(why, "."), j.Branch, undone)
+		r.finish(write, j, end)
 	}
-	// The bot's switches may have changed since the job was queued or since reefd stopped.
-	if why, err := r.allowed(write, j.Bot, j.Kind); err != nil {
-		r.broke(err)
-		return
-	} else if why != "" {
-		r.logLine(j.ID, why)
-		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
-		return
+	if j.Phase != store.PhasePushing { // a push runs no claude
+		if why := r.blocked(write); why != "" { // claude is too old or missing: no engine starts
+			fail(why)
+			return
+		}
+	}
+	// The bot's switches may have changed since the job was queued or since reefd stopped. Past its
+	// session they stop only the push, which asks again.
+	if j.Phase == "" {
+		if why, err := r.allowed(write, j.Bot, j.Kind); err != nil {
+			r.broke(err)
+			return
+		} else if why != "" {
+			fail(why)
+			return
+		}
 	}
 	var b Brief
 	_ = json.Unmarshal([]byte(j.Brief), &b) // stored by start
@@ -367,17 +387,17 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			why = "the job's folder has no repo of its own, so it can't go on. Start a new job."
 		}
 		if why != "" {
-			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
+			fail(why)
 			return
 		}
 	}
 	spec, err := r.spec(write, j, b, set.JobModel, defaultUSD(j.Kind, set), words, resume)
 	if err != nil {
-		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
+		fail(err.Error())
 		return
 	}
 	if err := os.MkdirAll(folder, 0o700); err != nil {
-		r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: err.Error()})
+		fail(err.Error())
 		return
 	}
 
@@ -404,7 +424,6 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		<-watching
 	}()
 
-	end, sha := kept(j)
 	if j.Phase == "" {
 		res, err := engine.Run(ctx, r.cfg, spec, func(engine.Update) {})
 		if r.ctx.Err() != nil {
@@ -440,18 +459,28 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			if errors.Is(cause, errStopped) || r.ctx.Err() != nil {
 				return
 			}
-			usd := end.USD
-			end = r.end(write, j, s, b, engine.Result{}, cause, "") // stuck or limited while verifying
-			end.USD = usd
+			// Stuck or limited while verifying: the session's report stands, the check's findings don't.
+			state, why := r.cut(b, cause, "")
+			end = store.JobEnd{State: state, Report: end.Report,
+				Error: "the check of its work was cut off (" + why + ")", USD: end.USD}
 		} else if end.State == store.JobDone {
 			if err := r.st.SetJobPhase(write, j.ID, store.PhasePushing, end, sha); err != nil {
 				r.broke(err)
 				return
 			}
 			end.USD = 0 // the phase kept it
-			end.Push, end.PR = r.push(ctx, j, b, end, sha)
-			if errors.Is(context.Cause(ctx), errStopped) || r.ctx.Err() != nil {
+			why, err := r.allowed(write, j.Bot, j.Kind)
+			switch {
+			case err != nil:
+				r.broke(err)
 				return
+			case why != "": // such as Coding turned off since the job started
+				end.Push = fmt.Sprintf("not pushed: %s; the work is on %s", why, j.Branch)
+			default:
+				end.Push, end.PR = r.push(ctx, j, b, end, sha)
+				if errors.Is(context.Cause(ctx), errStopped) || r.ctx.Err() != nil {
+					return
+				}
 			}
 		}
 	}
@@ -815,20 +844,10 @@ func (r *Runner) end(ctx context.Context, j store.Job, s *session, b Brief, res 
 		return store.JobEnd{}
 	}
 	none := func(why string) string { return noReport(now, why, time.Since(s.started)) }
-	var apiErr *engine.APIError
-	switch {
-	case errors.Is(err, errStuck):
-		return store.JobEnd{State: store.JobStuck, Report: none(fmt.Sprintf("no message for %s, so it was stopped", age(r.stuck)))}
-	case errors.Is(err, errNoStart):
-		return store.JobEnd{State: store.JobStuck, Report: none(fmt.Sprintf("it sent no message in %s, so it was stopped", age(engine.StartLimit)))}
-	case errors.Is(err, errLimited):
-		return store.JobEnd{State: store.JobLimited,
-			Report: none(fmt.Sprintf("its %g minute limit passed", b.Limits.Minutes))}
-	case subtype == "error_max_budget_usd":
-		return store.JobEnd{State: store.JobLimited, Report: none("its cost limit was reached")}
-	case errors.As(err, &apiErr) && apiErr.Kind == "rate_limit":
-		return store.JobEnd{State: store.JobLimited, Report: none("the rate limit was reached")}
-	case err != nil:
+	if state, why := r.cut(b, err, subtype); state != "" {
+		return store.JobEnd{State: state, Report: none(why)}
+	}
+	if err != nil {
 		return store.JobEnd{State: store.JobFailed, Error: err.Error(), Report: none(err.Error())}
 	}
 	loc := _status.FindStringSubmatchIndex(res.Reply)
@@ -848,6 +867,25 @@ func (r *Runner) end(ctx context.Context, j store.Job, s *session, b Brief, res 
 		return store.JobEnd{State: store.JobNeedsInput, Report: report}
 	}
 	return store.JobEnd{State: store.JobFailed, Report: report}
+}
+
+// cut is the state and the reason of a session that its time, its cost or a rate limit cut off, both
+// "" for one that ended any other way.
+func (r *Runner) cut(b Brief, err error, subtype string) (state, why string) {
+	var apiErr *engine.APIError
+	switch {
+	case errors.Is(err, errStuck):
+		return store.JobStuck, fmt.Sprintf("no message for %s, so it was stopped", age(r.stuck))
+	case errors.Is(err, errNoStart):
+		return store.JobStuck, fmt.Sprintf("it sent no message in %s, so it was stopped", age(engine.StartLimit))
+	case errors.Is(err, errLimited):
+		return store.JobLimited, fmt.Sprintf("its %g minute limit passed", b.Limits.Minutes)
+	case subtype == "error_max_budget_usd":
+		return store.JobLimited, "its cost limit was reached"
+	case errors.As(err, &apiErr) && apiErr.Kind == "rate_limit":
+		return store.JobLimited, "the rate limit was reached"
+	}
+	return "", ""
 }
 
 // wakeLine is what the bot is told of an ended job.

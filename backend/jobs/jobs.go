@@ -58,8 +58,8 @@ type Runner struct {
 	stuck time.Duration // how long a job may send no message, after its first, before it is stopped
 	// blocked is why no job may start claude now, "" when one may.
 	blocked func(context.Context) string
-	// allowed is why a job of this kind may not start for this bot, from the bot's switches now, "" when
-	// it may; err is a failed read.
+	// allowed is why a job of this kind may not start or push for this bot, from the bot's switches now,
+	// "" when it may; err is a failed read.
 	allowed func(ctx context.Context, bot int64, kind string) (why string, err error)
 	log     *slog.Logger
 	leaving sync.Mutex // held over each move of a job's files to not-saved
@@ -83,8 +83,9 @@ type session struct {
 
 // New makes a runner for the jobs in home, whose engines start as cfg says, and whose files and
 // reports become artifacts in art. A job that would start or resume while blocked says why ends
-// failed with that line instead. No job starts or resumes that allowed refuses: a card's click is
-// refused, and a queued or interrupted one ends failed with why.
+// failed with that line instead, but one with only its push left, which runs no claude. No job starts
+// or resumes a session that allowed refuses: a card's click is refused, and a queued one, or one
+// interrupted in its session, ends failed with why. One past its session finishes and is not pushed.
 func New(st *store.Store, cfg engine.Config, home string, art *artifacts.Artifacts, stuck time.Duration,
 	blocked func(context.Context) string,
 	allowed func(ctx context.Context, bot int64, kind string) (why string, err error),
@@ -375,7 +376,7 @@ func (r *Runner) stop(ctx context.Context, j store.Job, why string) (was string,
 	if s != nil {
 		took = time.Since(s.started)
 	}
-	if was, err = r.st.StopJob(ctx, j.Bot, j.ID, noReport(j, why, took)); err == nil && s != nil && was != "" {
+	if was, err = r.st.StopJob(ctx, j.Bot, j.ID, noReport(j, why, took), why); err == nil && s != nil && was != "" {
 		s.cancel(errStopped)
 	}
 	return was, err

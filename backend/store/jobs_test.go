@@ -145,7 +145,7 @@ func TestJobs_startedIsTheCurrentRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 		hoursAgo("started_at = ?")
-		if was, err := s.StopJob(t.Context(), bot, "j1", "stopped"); err != nil || was != JobQueued {
+		if was, err := s.StopJob(t.Context(), bot, "j1", "stopped", "why"); err != nil || was != JobQueued {
 			t.Fatalf("StopJob = %q, %v, want the queued follow-up", was, err)
 		}
 		if j, _, err := s.Job(t.Context(), bot, "j1"); err != nil || !j.Ended.Equal(j.Started) {
@@ -199,7 +199,7 @@ func TestStartQueued_poolsAreSeparateAndAFollowUpGoesFirst(t *testing.T) {
 	if want := []string{"c0 queued 0 true", "e1 queued 0 true"}; !slices.Equal(got, want) {
 		t.Errorf("jobs %v, want %v: each pool has its own place, and a queued follow-up holds no end time", got, want)
 	}
-	if _, err := s.StopJob(t.Context(), bot, "c1", "stopped"); err != nil {
+	if _, err := s.StopJob(t.Context(), bot, "c1", "stopped", "why"); err != nil {
 		t.Fatal(err)
 	}
 	add("c2", "code")
@@ -307,7 +307,7 @@ func TestSetJobPhase_survivesAnInterruptionAndEndsWithTheJob(t *testing.T) {
 	if started, err := first.StartQueued(t.Context(), 2, 0); err != nil || len(started) != 2 {
 		t.Fatalf("started %v, %v", started, err)
 	}
-	if _, err := first.StopJob(t.Context(), bot, "j2", "stopped"); err != nil {
+	if _, err := first.StopJob(t.Context(), bot, "j2", "stopped", "why"); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.SetJobPhase(t.Context(), "j2", PhaseVerifying, JobEnd{Report: "late"}, ""); err != nil {

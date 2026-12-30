@@ -836,3 +836,279 @@ func TestRemoveFolder_doneJobsBranchDeleted(t *testing.T) {
 		})
 	}
 }
+
+// rig is a runner with one job j000001 of an owner repo, queued, whose engine is a script. The job's
+// origin is a bare repo.
+type rig struct {
+	t                *testing.T
+	r                *Runner
+	st               *store.Store
+	bot              int64
+	home, repo, bare string
+	must             func(dir string, args ...string) string
+	blocked, barred  func() string // what blocked and allowed say; nil is ""
+	updated          func()        // what update does; nil is nothing
+}
+
+func newRig(t *testing.T, kind, script, brief string) *rig {
+	t.Helper()
+	repo, base, must := ownerRepo(t)
+	g := &rig{t: t, home: t.TempDir(), repo: repo, bare: t.TempDir(), must: must}
+	t.Cleanup(func() { _ = os.RemoveAll(g.home + "-worktrees") })
+	must(g.bare, "init", "-q", "--bare", "-b", "main")
+	must(repo, "push", "-q", g.bare, "main")
+	if err := os.Mkdir(filepath.Join(g.home, "jobs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	g.open(script)
+	bots, err := g.st.Bots(t.Context())
+	if err != nil || len(bots) != 1 {
+		t.Fatalf("Bots = %v, %v", bots, err)
+	}
+	g.bot = bots[0].ID
+	if err := g.st.AddJob(t.Context(), store.NewJob{ID: "j000001", Key: "k", Bot: g.bot, Kind: kind, Brief: brief,
+		Repo: repo, RepoName: "r", Branch: "reef/j000001", Base: base, Remote: g.bare}); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// open starts a runner on the home, as a start of reefd does: a job left running is interrupted.
+func (g *rig) open(script string) {
+	g.t.Helper()
+	engineFile := filepath.Join(g.t.TempDir(), "engine")
+	if err := os.WriteFile(engineFile, []byte(script), 0o700); err != nil {
+		g.t.Fatal(err)
+	}
+	st, err := store.Open(g.t.Context(), g.home)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	g.t.Cleanup(func() { _ = st.Close() })
+	say := func(f *func() string) string {
+		if *f == nil {
+			return ""
+		}
+		return (*f)()
+	}
+	r := New(st, engine.Config{Path: engineFile, Env: os.Environ(), Stderr: io.Discard}, g.home,
+		artifacts.New(g.home), time.Minute, func(context.Context) string { return say(&g.blocked) },
+		func(context.Context, int64, string) (string, error) { return say(&g.barred), nil },
+		slog.New(slog.DiscardHandler))
+	// The test's context ends before the pump that follows a session does.
+	r.ctx, r.abort, r.wake = context.WithoutCancel(g.t.Context()), func(err error) { g.t.Error(err) }, func(int64) {}
+	r.update = func(int64) {
+		if g.updated != nil {
+			g.updated()
+		}
+	}
+	g.t.Cleanup(r.wg.Wait)
+	g.st, g.r = st, r
+}
+
+func (g *rig) job() store.Job {
+	g.t.Helper()
+	j, ok, err := g.st.Job(context.Background(), g.bot, "j000001")
+	if err != nil || !ok {
+		g.t.Fatalf("Job = %v, %v", ok, err)
+	}
+	return j
+}
+
+// begin starts what is queued, and with restarted what a start of reefd resumes. The channel closes
+// once the job's session is over.
+func (g *rig) begin(restarted bool) <-chan struct{} {
+	g.t.Helper()
+	g.r.mu.Lock()
+	defer g.r.mu.Unlock()
+	if restarted {
+		if err := g.r.recover(); err != nil {
+			g.t.Fatal(err)
+		}
+	} else {
+		g.r.start()
+	}
+	s := g.r.active["j000001"]
+	if s == nil {
+		g.t.Fatal("the job did not start")
+	}
+	return s.done
+}
+
+// run is begin, waited for.
+func (g *rig) run(restarted bool) store.Job {
+	g.t.Helper()
+	<-g.begin(restarted)
+	return g.job()
+}
+
+// past leaves the job as a reefd that stopped in phase left it: its commit on its branch, its report
+// stored and, from pushing on, what the verifier found and the sha it passed.
+func (g *rig) past(phase, script string) {
+	g.t.Helper()
+	if started, err := g.st.StartQueued(g.t.Context(), 1, 1); err != nil || len(started) != 1 {
+		g.t.Fatalf("started %v, %v", started, err)
+	}
+	sha := g.must(g.repo, "commit-tree", "-p", "main", "-m", "Add a.txt", "main^{tree}")
+	g.must(g.repo, "branch", "reef/j000001", sha)
+	end, verified := store.JobEnd{State: store.JobDone, Report: _succeeded}, ""
+	if phase == store.PhasePushing {
+		end.Verdict, end.Checks, end.Verifier, verified = _pass, _checked, "## Verdict\npass", sha
+	}
+	if err := g.st.SetJobPhase(g.t.Context(), "j000001", phase, end, verified); err != nil {
+		g.t.Fatal(err)
+	}
+	if err := g.st.Close(); err != nil {
+		g.t.Fatal(err)
+	}
+	g.open(script)
+}
+
+// pushed is the job's branch in the bare repo, "" when it was never pushed.
+func (g *rig) pushed() string {
+	g.t.Helper()
+	return g.must(g.bare, "branch", "--list", "reef/*", "--format=%(refname:short)")
+}
+
+const (
+	_succeeded = "## Status\nsuccess"
+	_checked   = `[{"command":"true","exit":0}]`
+	_oldClaude = "Reef needs Claude Code 3.0.0 or newer. This Mac has 2.0.0: run `claude update`."
+	_codingOff = "Coding is off for this bot"
+	_notPushed = "not pushed: Coding is off for this bot; the work is on reef/j000001"
+	_noPRLine  = "pushed, no PR (the remote isn't GitHub or Azure DevOps)"
+)
+
+// _hangs is _engine with a verifier that sends one message, says so on the FIFO at REEF_TEST_READY
+// when there is one, and then waits for its interrupt.
+var _hangs = strings.Replace(_engine, `reply='## Verdict\npass' ;;`,
+	`printf '{"method":"sdk","params":{"message":{"type":"system"}}}\n'
+	[ -z "$REEF_TEST_READY" ] || echo >"$REEF_TEST_READY"
+	read -r _; exit 0 ;;`, 1)
+
+func TestWork_cutWhileVerifying(t *testing.T) {
+	cutOff := func(t *testing.T, j store.Job, state, why string) {
+		t.Helper()
+		if j.State != state || j.Report != _succeeded || j.Error != why {
+			t.Errorf("the job is %s with the report %q and the error %q; want %s, %q and %q",
+				j.State, j.Report, j.Error, state, _succeeded, why)
+		}
+		if j.Verdict != "" || j.Checks != "" || j.Verifier != "" {
+			t.Errorf("verdict %q, checks %q, verifier %q of a check that was cut off, want none", j.Verdict, j.Checks, j.Verifier)
+		}
+	}
+	t.Run("jobs.109 a job cut while its work is checked keeps its own report and says the check was cut off: stuck, limited and stopped", func(t *testing.T) {
+		t.Run("stuck", func(t *testing.T) {
+			g := newRig(t, KindCode, _hangs, `{"goal":"Add a.txt","check":["true"]}`)
+			g.r.stuck = time.Second
+			cutOff(t, g.run(false), store.JobStuck, "the check of its work was cut off (no message for 1s, so it was stopped)")
+		})
+		t.Run("limited", func(t *testing.T) {
+			g := newRig(t, KindCode, _hangs, `{"goal":"Add a.txt","check":["true"],"limits":{"minutes":0.001}}`)
+			cutOff(t, g.run(false), store.JobLimited, "the check of its work was cut off (its 0.001 minute limit passed)")
+		})
+		t.Run("stopped", func(t *testing.T) {
+			ready := filepath.Join(t.TempDir(), "ready")
+			if err := syscall.Mkfifo(ready, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("REEF_TEST_READY", ready)
+			g := newRig(t, KindCode, _hangs, `{"goal":"Add a.txt","check":["true"]}`)
+			done := g.begin(false)
+			if _, err := os.ReadFile(ready); err != nil { // returns once the verifier has written
+				t.Fatal(err)
+			}
+			if _, _, err := g.r.Stop(t.Context(), g.bot, "j000001"); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			cutOff(t, g.job(), store.JobStopped, "the owner stopped it while its work was being checked")
+		})
+	})
+}
+
+func TestWork_pastItsSession(t *testing.T) {
+	kept := func(t *testing.T, j store.Job, state, why, verdict, checks string) {
+		t.Helper()
+		if j.State != state || j.Error != why || j.Report != _succeeded || j.Verdict != verdict || j.Checks != checks {
+			t.Errorf("the job is %s with the error %q, the report %q, the verdict %q and the checks %q; "+
+				"want %s, %q, %q, %q and %q", j.State, j.Error, j.Report, j.Verdict, j.Checks, state, why, _succeeded, verdict, checks)
+		}
+	}
+	t.Run("jobs.110 past its session at a restart an old claude doesn't stop a push, and whatever ends the job its report and verdict stay", func(t *testing.T) {
+		t.Run("an old claude, in the push", func(t *testing.T) {
+			g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+			g.past(store.PhasePushing, _engine)
+			g.blocked = func() string { return _oldClaude }
+			j := g.run(true)
+			kept(t, j, store.JobDone, "", _pass, _checked)
+			if j.Push != _noPRLine || g.pushed() != "reef/j000001" {
+				t.Errorf("push %q, the remote's reef branches %q; want it pushed", j.Push, g.pushed())
+			}
+		})
+		t.Run("an old claude, in the check", func(t *testing.T) {
+			g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+			g.past(store.PhaseVerifying, _engine)
+			g.blocked = func() string { return _oldClaude }
+			kept(t, g.run(true), store.JobFailed, _oldClaude+" The work is on reef/j000001, not checked.", "", "")
+		})
+		t.Run("an error before the push", func(t *testing.T) {
+			g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+			g.past(store.PhasePushing, _engine)
+			// A file where the job's files folder goes, so it can't be made.
+			if err := os.MkdirAll(filepath.Dir(g.r.files("j000001")), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(g.r.files("j000001"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			why := "mkdir " + g.r.files("j000001") + ": not a directory. The work is on reef/j000001, not pushed."
+			kept(t, g.run(true), store.JobFailed, why, _pass, _checked)
+		})
+		t.Run("Stop, in the push", func(t *testing.T) {
+			g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+			g.past(store.PhasePushing, _engine)
+			if err := g.st.RunJob(t.Context(), "j000001"); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := g.r.Stop(t.Context(), g.bot, "j000001"); err != nil {
+				t.Fatal(err)
+			}
+			kept(t, g.job(), store.JobStopped, "the owner stopped it while its work was being pushed", _pass, _checked)
+		})
+	})
+}
+
+func TestWork_codingTurnedOff(t *testing.T) {
+	notPushed := func(t *testing.T, g *rig, j store.Job) {
+		t.Helper()
+		if j.State != store.JobDone || j.Report != _succeeded || j.Verdict != _pass || j.Error != "" {
+			t.Errorf("the job is %s with the report %q, the verdict %q and the error %q; want done with both and no error",
+				j.State, j.Report, j.Verdict, j.Error)
+		}
+		if j.Push != _notPushed || j.PR != "" || g.pushed() != "" {
+			t.Errorf("push %q, PR %q, the remote's reef branches %q; want %q and nothing pushed", j.Push, j.PR, g.pushed(), _notPushed)
+		}
+	}
+	t.Run("jobs.111 Coding turned off while a job's session or verifier works, or at a restart past them: it ends with its report, with no push and no PR, and says why and which branch", func(t *testing.T) {
+		t.Run("while it works", func(t *testing.T) {
+			g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+			asked := 0
+			g.barred = func() string { // on as the job starts, off by the time its work is checked
+				if asked++; asked == 1 {
+					return ""
+				}
+				return _codingOff
+			}
+			notPushed(t, g, g.run(false))
+		})
+		for _, phase := range []string{store.PhaseVerifying, store.PhasePushing} {
+			t.Run("at a restart while "+phase, func(t *testing.T) {
+				g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+				g.past(phase, _engine)
+				g.barred = func() string { return _codingOff }
+				notPushed(t, g, g.run(true))
+			})
+		}
+	})
+}
