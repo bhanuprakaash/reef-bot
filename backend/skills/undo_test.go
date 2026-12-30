@@ -97,6 +97,10 @@ func TestUndo(t *testing.T) {
 		if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("the folder is still there: %v", err)
 		}
+		// A crash can remove it and lose the record, and then the owner clicks Undo again.
+		if err := s.Undo(1, "standup", "", _after, memory.Unedit); err != nil {
+			t.Errorf("a second undo = %v, want it to pass", err)
+		}
 	})
 
 	t.Run("skills.42 undoing a new skill keeps a folder that holds another file", func(t *testing.T) {
@@ -120,7 +124,6 @@ func TestUndo(t *testing.T) {
 		{"a change whose line was edited since", edited, _before},
 		{"a change to a skill deleted since", "", _before},
 		{"a new skill edited since", _after + later, ""},
-		{"a new skill deleted since", "", ""},
 	} {
 		t.Run("skills.43 undoing "+tt.name+" is refused and writes nothing", func(t *testing.T) {
 			t.Parallel()

@@ -28,8 +28,8 @@ lives with the evals, not here.
 - `skills.14` ~~A retried run that saves the same skill writes once and makes one notice or one card.~~ Retired: a clean save makes a card, not a notice; replaced by `skills.44`.
 - `skills.15` ~~Clicking a `✎ skill` notice opens that skill's dialog.~~ Retired: notices open what they name; replaced by `chat.33`.
 - `skills.41` Undoing a change to a skill puts `SKILL.md` back to the byte, or only the changed lines when other lines changed since, and keeps the replaced file in `.old/`, also after a restart.
-- `skills.42` Undoing a new skill removes its `SKILL.md`, and its folder when nothing but `.old/` is left in it.
-- `skills.43` Undoing a skill is refused and writes nothing when the same lines changed or the skill was deleted since.
+- `skills.42` Undoing a new skill removes its `SKILL.md`, and its folder when nothing but `.old/` is left in it; one that is gone already counts as undone.
+- `skills.43` Undoing a skill is refused and writes nothing when the same lines changed since, or when a changed skill was deleted since.
 
 ## Routines and follow-ups
 

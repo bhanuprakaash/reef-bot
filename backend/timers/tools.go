@@ -169,7 +169,7 @@ func list(ctx context.Context, st *store.Store, botID int64, zone string) (proto
 				kind, next = kind+", paused", ""
 			}
 		}
-		lines[i] = fmt.Sprintf("- %s (%s) %s%s: %s", timerID(t), kind, t.Name, next, t.Prompt)
+		lines[i] = fmt.Sprintf("- %s (%s) %s%s: %s", ID(t), kind, t.Name, next, t.Prompt)
 	}
 	return text(strings.Join(lines, "\n")), nil
 }
@@ -186,7 +186,7 @@ func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMes
 	row, _ := strconv.ParseInt(m[2], 10, 64)
 	t, err := st.Timer(ctx, botID, row)
 	switch {
-	case errors.Is(err, store.ErrNoTimer) || (err == nil && timerID(t) != in.ID):
+	case errors.Is(err, store.ErrNoTimer) || (err == nil && ID(t) != in.ID):
 		return fail("no timer " + in.ID), "", nil
 	case err != nil:
 		return fail("could not look up " + in.ID), "", err
@@ -209,14 +209,14 @@ func Block(ts []store.Timer, zone string) string {
 	var routines, followups []string
 	for _, t := range ts {
 		if t.Kind == api.TimerRoutine {
-			line := fmt.Sprintf("- %s %s, %s", timerID(t), t.Name, t.Schedule)
+			line := fmt.Sprintf("- %s %s, %s", ID(t), t.Name, t.Schedule)
 			if t.Paused {
 				line += ", paused"
 			}
 			routines = append(routines, line)
 		} else {
 			followups = append(followups,
-				fmt.Sprintf("- %s %s, %s", timerID(t), t.Name, prompt.Stamp(t.Next, loc)))
+				fmt.Sprintf("- %s %s, %s", ID(t), t.Name, prompt.Stamp(t.Next, loc)))
 		}
 	}
 	var sections []string
@@ -233,8 +233,8 @@ func Block(ts []store.Timer, zone string) string {
 	return "\n<timers>\n" + strings.Join(sections, "\n") + "\n</timers>"
 }
 
-// timerID is how the model names a timer: f<id> for a follow-up, r<id> for a routine.
-func timerID(t store.Timer) string {
+// ID is how the model names a timer: f<id> for a follow-up, r<id> for a routine.
+func ID(t store.Timer) string {
 	if t.Kind == api.TimerRoutine {
 		return "r" + strconv.FormatInt(t.ID, 10)
 	}

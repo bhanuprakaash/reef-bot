@@ -68,8 +68,8 @@ lives with the evals, not here.
 - `cards.67` A retried run's call for a change already applied answers as it did the first time and applies nothing; for one the owner has undone it says they undid it.
 - `cards.68` Undo puts back what the change replaced, also after a restart: `me.md` and a skill byte for byte (a new skill is removed), the persona, a routine's row and bookmarks, and no row for a new follow-up. A second Undo changes nothing, and a card with no Undo is refused.
 - `cards.69` Undo is refused, with why and the texts before, after and now, and writes nothing, when the same thing changed since, the follow-up ran, or a routine or follow-up names the new skill it would remove. A change elsewhere in `me.md` stays.
-- `cards.70` The bot is told of an undo once, with the owner's next message.
-- `cards.71` A change whose run read from outside between the gate and the call waits on a card, and the call's result says so, not as an error.
+- `cards.70` The bot is told of an undo once, with the owner's next message, and names what it put back.
+- `cards.71` A change whose run read from outside between the gate and the call waits on a card, and the call's result says so, not as an error; so does one a cut-off run left to apply, which then has no Undo.
 - `cards.72` A held result of a follow-up, skill or job card, a `people.md` card or the setup persona's card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.
 - `cards.73` A change that applied at once and that the bot makes again in the same turn, after changing it back, applies nothing; the call says it was already made in this turn.
 - `cards.74` A card that applied at once shows what it wrote ("Remembered: <text>", "Forgot: <old>", or the kind's usual words) with Show and Undo: Show opens into view, read only, what the card would have shown while waiting; Undo puts it back with no confirm, and the line reads "Undone: <words>" with Show and no Undo, also after a reload.

@@ -312,7 +312,11 @@ func (s *Skills) Undo(botID int64, name, before, after string,
 		}
 		return s.overwrite(botID, name, text)
 	}
-	if cur != after {
+	switch cur {
+	case after:
+	case "": // removed already, as after a crash between an Undo's write and its record
+		return nil
+	default:
 		return ErrChanged
 	}
 	if err := os.Remove(s.path(botID, name)); err != nil {

@@ -278,6 +278,15 @@ func (s *Store) SetPersonaCard(ctx context.Context, botID, id int64, was func(pe
 	})
 }
 
+// WaitCard makes a card that was to apply at once an ordinary one: it waits for a click, has no Undo
+// and tells the bot how it ends.
+func (s *Store) WaitCard(ctx context.Context, id int64) error {
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM undos WHERE card_id = ?", id); err != nil {
+		return fmt.Errorf("make card %d wait: %w", id, err)
+	}
+	return nil
+}
+
 // SetFileCard ends the bot's answered card of a file that is written as done, keeping the file as it
 // was and as it is for an Undo. A card that is not answered is returned as it is. ErrNoCard when the
 // bot has no such card.

@@ -495,12 +495,13 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case jobs.FollowUpTool:
 		res, ok, err = wk.followUpCard(write, c, job, up.Text, outside)
 	}
-	if err != nil {
-		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
-	}
 	// A card a cut-off run left to apply waits like any other once this call may not save at once.
 	if v.Card && card.Applied && card.State == api.CardPending {
+		err = errors.Join(err, wk.store.WaitCard(write, card.ID))
 		card = store.Card{}
+	}
+	if err != nil {
+		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
 	}
 	return res, card, ok
 }
@@ -700,25 +701,17 @@ type routinesRead struct {
 func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	read *routinesRead, undo bool) (protocol.CanUseToolResult, store.Card, bool, error) {
 	var none store.Card
+	done, err := wk.movedRoutine(ctx, c.RunID, p.Input)
+	if err != nil || done.ID != 0 {
+		return deny("could not read your routines"), done, true, err
+	}
 	prop, why, err := timers.Propose(ctx, wk.store, b.id, c.Timezone, p.Input, time.Now(),
 		wk.unknownSkills(b.id))
 	switch {
 	case err != nil:
 		return deny("could not read your routines"), none, true, err
 	case why != "":
-		// A retried run's removal or rename no longer finds the routine under its old name.
-		var in struct {
-			Name     string `json:"name"`
-			RenameTo string `json:"rename_to"`
-			Remove   bool   `json:"remove"`
-		}
-		_ = json.Unmarshal(p.Input, &in)
-		done, err := wk.applied(ctx, c.RunID, api.CardRoutine, func(card store.Card) bool {
-			ch := cards.RoutineOf(card)
-			return (in.Remove || in.RenameTo != "") && ch.Remove == in.Remove &&
-				ch.RenameTo == strings.TrimSpace(in.RenameTo) && strings.EqualFold(ch.Name, strings.TrimSpace(in.Name))
-		})
-		return deny(why), done, true, err
+		return deny(why), none, true, nil
 	}
 	before := ""
 	if old := prop.Change.Old; old != nil {
@@ -735,6 +728,44 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim, p prot
 	}
 	res, card, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop.Change, prop.Prompt, undo)
 	return res, card, true, err
+}
+
+// movedRoutine is the card of a removal or rename an earlier try of the run applied, else the zero
+// Card: the routine is no longer there under its old name, or its id now finds it already renamed.
+func (wk *Worker) movedRoutine(ctx context.Context, run int64, input json.RawMessage) (store.Card, error) {
+	var in struct {
+		Name     string `json:"name"`
+		Schedule string `json:"schedule"`
+		Prompt   string `json:"prompt"`
+		Paused   bool   `json:"paused"`
+		RenameTo string `json:"rename_to"`
+		Remove   bool   `json:"remove"`
+	}
+	_ = json.Unmarshal(input, &in)
+	name, to := strings.TrimSpace(in.Name), strings.TrimSpace(in.RenameTo)
+	if !in.Remove && to == "" {
+		return store.Card{}, nil
+	}
+	var failed error
+	card, err := wk.applied(ctx, run, api.CardRoutine, func(card store.Card) bool {
+		ch := cards.RoutineOf(card)
+		if ch.Remove != in.Remove || !in.Remove && (ch.RenameTo != to || ch.Paused != in.Paused ||
+			ch.Schedule != strings.TrimSpace(in.Schedule) || card.Text != strings.TrimSpace(in.Prompt)) {
+			return false
+		}
+		if strings.EqualFold(ch.Name, name) {
+			return true
+		}
+		before, _, err := wk.store.Kept(ctx, card.ID)
+		if err != nil {
+			failed = err
+			return false
+		}
+		was, ok, err := store.ImageTimer(before)
+		failed = errors.Join(failed, err)
+		return ok && timers.ID(was) == name
+	})
+	return card, errors.Join(failed, err)
 }
 
 func (wk *Worker) followupCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,

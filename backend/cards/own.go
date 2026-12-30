@@ -217,7 +217,11 @@ func Undone(owner string) store.Told {
 		var what string
 		switch c.Kind {
 		case api.CardMemory:
-			what = fmt.Sprintf(`your change to %s: "%s"`, MemoryOf(c, "").File, c.Final)
+			ch := MemoryOf(c, c.Final)
+			what = fmt.Sprintf(`your change to %s: "%s"`, ch.File, ch.Text)
+			if strings.TrimSpace(ch.Text) == "" {
+				what = fmt.Sprintf(`your removal from %s of "%s"`, ch.File, ch.Old)
+			}
 		case api.CardPersona:
 			what = "your persona change"
 		case api.CardRoutine:

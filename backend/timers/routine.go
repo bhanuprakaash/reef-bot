@@ -98,7 +98,7 @@ func routineOf(ctx context.Context, st *store.Store, botID int64, name string) (
 	}
 	row, _ := strconv.ParseInt(m[2], 10, 64)
 	t, err = st.Timer(ctx, botID, row)
-	if err == nil && (t.Kind != api.TimerRoutine || timerID(t) != name) {
+	if err == nil && (t.Kind != api.TimerRoutine || ID(t) != name) {
 		return store.Timer{}, store.ErrNoTimer
 	}
 	return t, err

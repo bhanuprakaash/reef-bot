@@ -67,6 +67,8 @@ func TestUnedit(t *testing.T) {
 			{"a removed last line with no ending gets one", "a\nb", "a\n", "a\nc\n", "a\nb\nc\n"},
 			{"a removal whose neighbours were parted", "a\nb\nc\n", "a\nc\n", "a\nx\nc\n", ""},
 
+			{"it is back already", "# Me\n- tea\n", "# Me\n- coffee\n", "# Me\n- tea\n", "# Me\n- tea\n"},
+
 			{"the same line edited since", "# Me\n- tea\n", "# Me\n- coffee\n", "# Me\n- cocoa\n", ""},
 			{"the line added to since", "# Me\n", "# Me\n- tea\n", "# Me\n- tea, black\n", ""},
 			{"the added line equals one already there", "# Me\n- tea\n", "# Me\n- tea\n- tea\n",
@@ -120,6 +122,41 @@ func TestUndoShared(t *testing.T) {
 					t.Errorf("me.md %q, want %q", got, tt.want)
 				}
 			})
+		}
+	})
+}
+
+func TestUndoShared_blankLines(t *testing.T) {
+	t.Parallel()
+	t.Run("memory.42 an undo after a later change to another line, in a file with blank lines", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		m := memory.New(root, slog.New(slog.DiscardHandler))
+		me := filepath.Join(root, "memory", "me.md")
+		if err := os.MkdirAll(filepath.Dir(me), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(me, []byte("# Me\n\n- a\n\n- b\n- c\n- d\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		edit := func(old, text string) (before, after string) {
+			before, after, err := m.ApplyShared(1, "me.md", "2026-12-30", old, text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return before, after
+		}
+		b1, a1 := edit("- c", "- C")
+		b2, a2 := edit("- d\n", "")
+		edit("- a", "- A")
+		for _, undo := range [][2]string{{b2, a2}, {b1, a1}} {
+			if err := m.UndoShared("me.md", undo[0], undo[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := os.ReadFile(me)
+		if want := "# Me\n\n- A\n\n- b\n- c\n- d\n"; err != nil || string(got) != want {
+			t.Errorf("me.md %q, %v, want %q", got, err, want)
 		}
 	})
 }

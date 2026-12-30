@@ -15,10 +15,11 @@ func Hunk(before, after string) (was, is string) {
 }
 
 // Unedit takes the change from before to after out of now. When now is still after, that is before
-// to the byte. Else only the changed lines go back, when they still stand whole and exactly once in
+// to the byte. When it is before already, as after a crash between an Undo's write and its record, it
+// stays. Else only the changed lines go back, when they still stand whole and exactly once in
 // now; ok is false when they don't.
 func Unedit(before, after, now string) (text string, ok bool) {
-	if now == after {
+	if now == after || now == before {
 		return before, true
 	}
 	b, a, n := lines(before), lines(after), lines(now)

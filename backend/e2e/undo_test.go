@@ -372,14 +372,30 @@ func TestUndo(t *testing.T) {
 		d.heard(t, "again")
 	})
 
+	t.Run("cards.70 the bot is told which line an undone removal put back", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		writeFile(t, filepath.Join(d.home, "memory", "me.md"), _meStarter+"- Likes tea\n")
+		card := applied(t, d.ask(t, "forget the tea", editMe("- Likes tea", "")), api.CardMemory)
+		d.undone(t, card.ID)
+		d.ask(t, "hello")
+		d.heard(t, "hello", `[Update: Sam undid your removal from me.md of "- Likes tea"]`)
+	})
+
 	t.Run("cards.67 a retried run applies each change once", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t, "CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=2s")
 		me := filepath.Join(d.home, "memory", "me.md")
 		writeFile(t, me, _meStarter+"- Likes tea\n")
 		d.r.newRoutine(t, api.NewRoutine{Name: "Old brief", Schedule: "daily 18:00", Prompt: "Say goodnight."})
+		byID := func(name string) string {
+			d.r.newRoutine(t, api.NewRoutine{Name: name, Schedule: "daily 18:00", Prompt: "Say goodnight."})
+			return "r" + column(t, d.home, "SELECT id FROM timers WHERE name = '"+name+"'")[0]
+		}
 		calls := append(fiveCalls(), editMe("Likes tea", "Likes green tea"),
-			setRoutine("Old brief", "daily 18:00", "Say goodnight.", `,"remove":true`))
+			setRoutine("Old brief", "daily 18:00", "Say goodnight.", `,"remove":true`),
+			setRoutine(byID("Late brief"), "daily 18:00", "Say goodnight.", `,"remove":true`),
+			setRoutine(byID("Early brief"), "daily 18:00", "Say goodnight.", `,"rename_to":"Dawn"`))
 		queue := func(try int) {
 			for i, c := range calls {
 				d.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{
@@ -394,21 +410,23 @@ func TestUndo(t *testing.T) {
 		snap := d.feed.until(t, "the retry commits", committed(2))
 
 		got := d.results(t)
-		if len(got) != 7 {
-			t.Fatalf("results %q, want seven", got)
+		if len(got) != 9 {
+			t.Fatalf("results %q, want nine", got)
 		}
 		wantFive(t, got[:5])
 		equal(t, "the edit, retried", got[5], "Saved.")
 		equal(t, "the removal, retried", got[6], "Set.")
-		if len(snap.Cards) != 7 {
-			t.Errorf("cards %+v, want seven", snap.Cards)
+		equal(t, "the removal by id, retried", got[7], "Set.")
+		equal(t, "the rename by id, retried", got[8], "Set.")
+		if len(snap.Cards) != 9 {
+			t.Errorf("cards %+v, want nine", snap.Cards)
 		}
 		body := readFile(t, me)
 		if strings.Count(body, "Likes oat milk") != 1 || strings.Count(body, "Likes green tea") != 1 {
 			t.Errorf("me.md %q, want each change once", body)
 		}
 		if names := column(t, d.home, "SELECT name FROM timers WHERE kind != 'system' ORDER BY name"); !slices.Equal(names,
-			[]string{"Morning brief", "check-ravi"}) {
+			[]string{"Dawn", "Morning brief", "check-ravi"}) {
 			t.Errorf("timers %v", names)
 		}
 	})
