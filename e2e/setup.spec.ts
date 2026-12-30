@@ -597,14 +597,13 @@ test("setup.40 a source with no working sign-in has no Turn on: the card says to
   await expect(turnOn(page, "Slack")).toHaveCount(0);
   await page.screenshot({ path: "test-results/setup-needs-signed-out.png" });
   await lacks(page).getByRole("button", { name: "Open Settings" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Settings" }).getByText("Sign in again in Claude Code (/mcp)"),
-  ).toBeVisible();
-  await reef.hook("signed-in");
-  await page
+  const slack = page
     .getByRole("dialog", { name: "Settings" })
-    .getByRole("button", { name: "Check Slack again" })
-    .click();
+    .getByRole("region", { name: "Slack" });
+  await slack.getByRole("button", { name: "Connect Slack" }).click();
+  const link = slack.getByRole("link", { name: "Page didn't open?" });
+  await page.request.get((await link.getAttribute("href")) ?? "");
+  await expect(slack.getByText("Signed in to Example")).toBeVisible();
   await page.keyboard.press("Escape");
   await turnOn(page, "Slack").click();
   await expect(lacks(page)).toHaveCount(0);

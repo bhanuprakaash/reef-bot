@@ -2,8 +2,8 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
-// open). The flows that run a routine (timers.28, briefs.26, briefs.6) have fake Slack as Claude
-// Code's connector, Slack on for Reef, and this model script, which a flow lets go on by calling
+// open). The flows that run a routine (timers.28, briefs.26, briefs.6) have a fake Slack signed
+// in, Slack on for Reef, and this model script, which a flow lets go on by calling
 // reef.release():
 //   call 1: a tool call mcp__owner__notify_owner, input {"text":"Sam is waiting on the on-call swap.","items":[]}
 //   call 2: the text "Done.", held until reef.release() is called

@@ -149,8 +149,12 @@ export async function getConnections(): Promise<Connection[]> {
   return (await request("GET", "/api/connections")).json();
 }
 
-export async function refreshConnections(): Promise<Connection[]> {
-  return (await request("POST", "/api/connections/refresh")).json();
+export async function signInSlack(): Promise<Connection> {
+  return (await request("POST", "/api/connections/slack/sign-in")).json();
+}
+
+export async function signOutSlack(): Promise<void> {
+  await request("DELETE", "/api/connections/slack");
 }
 
 export async function signInGitHub(): Promise<Connection> {
