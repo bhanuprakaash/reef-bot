@@ -41,9 +41,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **Everything is local under `~/.reef/`** (`reef.db`, `memory/`, `bots/<id>/`, `work/`, `jobs/`,
   `logs/`). `work/` is every bot run's shared working folder, so untrusted; auto-memory is off in
   every engine spec reefd builds (bot run, tidy, Send, job), or `claude`'s own memory would leak
-  between bots and skip the `me.md` card.
-  Code-job folders and verifier checkouts sit outside it, because the job sandbox makes
-  the home unreadable.
+  between bots and skip the `me.md` card. Code-job folders and verifier checkouts sit outside it,
+  because the job sandbox makes the home unreadable.
 - **`logs/reefd.log` rotates by size, checked on every write:** at 10 MB it becomes `reefd.log.1`, `.1`
   becomes `.2`, and so on; 3 old files are kept (about 40 MB in all). Engine stderr goes through the
   same writer, so one file stays in time order. A size check at start-up alone would never rotate a
@@ -143,22 +142,20 @@ outside effect, but for that draft PR and those web searches.
 - **The bot's call never runs.** The gate denies it, stores the card and returns a fixed JSON result:
   `pending_approval`, the card's kind, and what the session read when the card waits only for that.
 - **A click flips pending to answered in one conditional write, committed before the action,** so a
-  second click does nothing. The action runs on reefd's context, so a closed page can't cut it
-  off; a Send's engine runs on its bot's, so deleting the bot stops it and waits for it before the
-  bot leaves the store, and the card ends as the Send did. At start-up
-  an `answered` card becomes `unsure` and is never acted on again: a send that may have gone out
-  beats a duplicate.
+  second click does nothing. The action runs on reefd's context, so a closed page can't cut it off;
+  a Send's engine runs on its bot's, so deleting the bot stops it and waits for it before the bot
+  leaves the store, and the card ends as the Send did. At start-up an `answered` card becomes
+  `unsure` and is never acted on again: a send that may have gone out beats a duplicate.
 - **A card ends only by a click, a newer card that replaces it, or as stale;** never by a chat reply.
-- **An ended card starts no run, with one exception:** Set on a bot's first persona starts one, so the
-  bot begins the job without the owner writing again. The persona, the card's end and the run's event
-  are one transaction. The card is the only approval of the job; a
-  typed yes saves nothing.
+- **An ended card starts no run, with one exception:** Set on a bot's first persona starts one, so
+  the bot begins the job without the owner writing again. The persona, the card's end and the run's
+  event are one transaction. The card is the only approval of the job; a typed yes saves nothing.
 - **A retried run finds its own card** by kind, key and owner message, never by `tool_use_id`.
 - **A send card shows Slack's name for its channel id,** kept from any bot's Slack reads, as the name on
   the card was only the bot's word. A name counts only at the start of a result's line, where a message's
   text never is: each of its lines starts with `> `.
 - **A Send run is narrow:** only Slack, no resume, and `canUseTool` allows one `slack_send_message`
-  whose input equals the card's. reefd holds no Slack token.
+  whose input equals the card's.
 - **A Send run has a chat run's time limit;** at it the card is unsure if Slack's send was called,
   else failed, and is never sent again.
 - **Always cards:** sends, `me.md` changes (the owner's own file), routine changes (a planted routine
@@ -228,7 +225,9 @@ carry instructions.
   `ToolSearch` call first, one more model call before a search.
 - **Which connectors are down is read from `mcpServerStatus` at the end of the run:** a server
   still `pending` is never down, so it adds no failed line and the next run resumes the session.
-- **Connector configs carry sign-in headers:** kept in memory, never logged.
+- **Slack signs in through the owner's browser** with PKCE and no client secret, for read scopes and
+  `chat:write`. reefd calls Slack only to sign in and to ask whether a token is rejected, and gives
+  a run Slack's server with the token in a header. Such headers are kept in memory, never logged.
 - **No `WebFetch` in a bot's run:** a fetched address can leak what the bot knows.
 
 ## Jobs
@@ -306,8 +305,9 @@ carry instructions.
 ## Server and UI
 
 - **reefd listens on `127.0.0.1` only and refuses any Host that isn't its own** (DNS rebinding).
-- **The API needs the per-launch token,** swapped for an HttpOnly cookie. Any request but GET and HEAD
-  whose `Origin` isn't reefd's own gets 403. Tauri plugin calls are allowed only from
+- **The API needs the per-launch token,** swapped for an HttpOnly cookie. Slack's redirect to
+  `/oauth/slack` alone needs none: its single-use, 10-minute state is the check. Any request but GET
+  and HEAD whose `Origin` isn't reefd's own gets 403. Tauri plugin calls are allowed only from
   `http://127.0.0.1:*` (the capability files carry no comments, so this line is the record).
 - **Live views pull state, never replay events;** the server decides every order.
 - **Model text renders as limited markdown:** no raw HTML, no images, links only http, https, mailto.
