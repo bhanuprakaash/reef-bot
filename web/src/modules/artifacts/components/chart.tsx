@@ -141,7 +141,7 @@ function Plot({ kind, still, ...data }: Data & { kind: string }) {
     });
   });
   const ends = spans.flat().map((s) => s.to);
-  const marks = ticks(Math.min(0, ...ends), Math.max(0, ...ends));
+  const marks = ticks(Math.min(0, ...ends), Math.max(0, ...ends), ends.every(Number.isInteger));
   const [low, high] = [marks[0], marks[marks.length - 1]];
   const big = Math.max(-low, high) >= 10_000;
   // The room beside the marks' own width also holds the wider font an exported file falls back to.

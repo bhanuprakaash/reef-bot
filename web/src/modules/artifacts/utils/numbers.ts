@@ -1,8 +1,9 @@
 // ticks are round numbers that cover min to max, four steps or a few more.
-export function ticks(min: number, max: number): number[] {
+export function ticks(min: number, max: number, whole: boolean): number[] {
   const rough = (max - min || 1) / 4;
   const power = 10 ** Math.floor(Math.log10(rough));
-  const step = power * ([1, 2, 2.5, 5].find((m) => m * power >= rough) ?? 10);
+  const steps = [1, 2, 2.5, 5].map((m) => m * power);
+  const step = steps.find((s) => s >= rough && (!whole || Number.isInteger(s))) ?? 10 * power;
   const from = Math.floor(min / step);
   const to = Math.max(Math.ceil(max / step), from + 1);
   // toPrecision drops a float's tail: 3 × 0.1 is 0.3.

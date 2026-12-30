@@ -615,6 +615,10 @@ test("art.42 a part Reef can't draw says why in its place and the rest is drawn;
   ]);
   await expect(dialog.getByText("Before", { exact: true })).toBeVisible();
   await expect(dialog.getByText("After", { exact: true })).toBeVisible();
+  // Whole numbers get whole steps: 9 of something has no 2.5.
+  await expect(dialog.getByRole("application", { name: "Applied" }).locator("svg text")).toHaveText(
+    ["0", "5", "10", "Oct", "Nov"],
+  );
   await page.goBack();
 
   await page.getByRole("link", { name: /broken\.view\.json/ }).click();
