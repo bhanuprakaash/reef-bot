@@ -347,6 +347,27 @@ func TestJobsPush(t *testing.T) {
 			equal(t, "the push jobs shows", p.shownPush(t, 3), _azurePR)
 			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
 		})
+		t.Run("the tests a verifier found are not in the PR", func(t *testing.T) {
+			t.Parallel()
+			dir, path := forge(t)
+			c := newCoder(t, path)
+			bare, remote, release := c.bareRemote(), "https://github.com/acme/widgets.git", make(chan struct{})
+			gitIn(t, c.repo, "remote", "add", "origin", remote)
+			c.job("F32", commits(), holds(release))
+			c.verifier("F32", bash("toolu_v1", "test -f a.txt"), finishes("## Checks\ntest -f a.txt\n## Verdict\npass\nIt is there."))
+			c.say("add a.txt", startCall("F32 add a.txt", c.repo))
+			c.wakes("It ended.")
+			p := pushed{c: c, id: c.soleJob(t), bare: bare, forge: dir}
+			gitIn(t, c.repo, "config", "url."+bare+".insteadOf", remote)
+			close(release)
+			c.ended(t, 3)
+			equal(t, "the push jobs shows", p.shownPush(t, 3), _githubPR)
+			equal(t, "the checks", verdictOf(t, c.home, p.id).checks, `[{"command":"test -f a.txt","exit":0}]`)
+			if got := calls(p.forge); !strings.Contains(got, "\n--body=Goal: F32 add a.txt\n\nVerifier verdict: pass\nGH_TOKEN=") &&
+				!strings.Contains(got, "\n--body=Goal: F32 add a.txt\n\nVerifier verdict: pass\n--- ") {
+				t.Errorf("gh's calls %q, want a body of the goal and the verdict only", got)
+			}
+		})
 		t.Run("the brief's ref that the remote has is the PR's base", func(t *testing.T) {
 			t.Parallel()
 			p := forgedJobFrom(t, "release", "R32", "https://github.com/acme/widgets.git", nil)

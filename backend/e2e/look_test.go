@@ -60,6 +60,8 @@ func TestLook(t *testing.T) {
 			"components/switch.tsx":                       2, // track and knob
 			"components/tag.tsx":                          1, // the tag
 			"components/wave.tsx":                         1, // thinking dots
+			"modules/artifacts/components/chart.tsx":      1, // the donut's focus ring
+			"modules/artifacts/components/view.tsx":       1, // a timeline's dots
 			"modules/bots/components/bot-header.tsx":      1, // the island pill
 			"modules/bots/components/creature-picker.tsx": 3, // look dots, colour dots
 			"modules/bots/components/routine-dialog.tsx":  1, // minute and skill chips
@@ -83,7 +85,7 @@ func TestLook(t *testing.T) {
 		}
 	})
 
-	t.Run("look.3 every icon comes from the shared set at stroke 1.75; only creatures, logos, the crab and avatars draw their own svg", func(t *testing.T) {
+	t.Run("look.3 every icon comes from the shared set at stroke 1.75; only creatures, logos, the crab, avatars, charts and flows draw their own svg", func(t *testing.T) {
 		t.Parallel()
 		files := webSources(t)
 		want := []string{
@@ -92,6 +94,8 @@ func TestLook(t *testing.T) {
 			"components/creature.tsx",
 			"components/icons.tsx",
 			"components/logos.tsx",
+			"modules/artifacts/components/chart.tsx",
+			"modules/artifacts/components/flow.tsx",
 		}
 		var got []string
 		for path, text := range files {

@@ -1,0 +1,27 @@
+{
+  "title": "Which backup plan for the family photos",
+  "sub": "Compared on 28 December: 1.8 TB of photos and video, two Macs, one owner.",
+  "blocks": [
+    { "type": "callout", "tone": "good", "title": "Keep one disk at home and one copy in the cloud",
+      "text": "It costs $108 a year and survives a lost Mac, a dead disk and a fire. The cloud alone takes four days to restore." },
+    { "type": "text", "text": "## What was compared\n\nEach plan was scored on what it costs over three years, how long a full restore takes, and which losses it survives. Prices are the ones the sellers list today." },
+    { "type": "table", "columns": ["Plan", "Survives a fire", "Full restore", "3 years, $"], "rows": [
+      ["Disk at home", { "tag": "No", "tone": "bad" }, "5 hours", 140],
+      ["Cloud only", { "tag": "Yes", "tone": "good" }, "4 days", 297],
+      ["Disk and cloud", { "tag": "Yes", "tone": "good" }, "5 hours", 324],
+      ["Two disks, one at work", { "tag": "If swapped monthly", "tone": "warn" }, "5 hours", 280] ] },
+    { "type": "row", "blocks": [
+      { "type": "chart", "kind": "bar", "title": "Cost over three years", "unit": "$",
+        "labels": ["Disk", "Cloud", "Both", "Two disks"], "series": [{ "name": "Three years", "values": [140, 297, 324, 280] }] },
+      { "type": "flow", "title": "How a photo is copied",
+        "nodes": [{ "id": "mac", "label": "Mac" }, { "id": "disk", "label": "Disk at home" }, { "id": "cloud", "label": "Cloud" }, { "id": "back", "label": "Restore" }],
+        "edges": [["mac", "disk", "every hour"], ["mac", "cloud", "each night"], ["disk", "back", "lost Mac"], ["cloud", "back", "fire"]] } ] },
+    { "type": "text", "text": "## How to start" },
+    { "type": "timeline", "items": [
+      { "when": "This week", "title": "Buy a 4 TB disk", "text": "Any brand: the plan does not lean on one disk", "state": "now" },
+      { "when": "Same day", "title": "Turn on Time Machine for both Macs" },
+      { "when": "First week", "title": "Let the cloud copy finish", "text": "1.8 TB takes about six nights at 30 Mbit/s" },
+      { "when": "Each January", "title": "Restore ten photos from each copy" } ] },
+    { "type": "text", "text": "## Not confirmed\n\nThe cloud price may rise after the first year. The seller does not say by how much." }
+  ]
+}

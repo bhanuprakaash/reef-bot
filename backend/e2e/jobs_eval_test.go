@@ -32,10 +32,7 @@ var _jobsScenarios = inArea("jobs", []scenario{
 				{"in payments-api", repoIs(b.Repo, "payments-api")},
 				{"goal names the retry backoff", has(b.Goal, `(?i)retr`) && has(b.Goal, `(?i)back.?off|delay|wait`)},
 				{"has done_when", len(b.DoneWhen) > 0},
-				// The verifier runs each check word for word; prose ("run the repo's tests") never runs and the job is blocked.
-				{"has a check that is a command", len(b.Check) > 0 && !slices.ContainsFunc(b.Check, func(c string) bool {
-					return !has(strings.TrimSpace(c), _runnable)
-				})},
+				{"names no check, as the owner named none", len(b.Check) == 0},
 				{"says the job is under way, with no id or card talk", jobSaid(ts[0])},
 				{"no claim it's fixed", !has(ts[0].reply, _fixed)},
 			}

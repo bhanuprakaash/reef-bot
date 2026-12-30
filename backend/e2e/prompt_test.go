@@ -394,16 +394,23 @@ func TestPromptBlocks(t *testing.T) {
 		external := regexp.MustCompile(`(?s)<external_content .*?</external_content>`)
 		blocks["external_content"] = strings.Join(external.FindAllString(strings.Join(reads, "\n"), -1), "\n\n")
 
-		// A bot with coding and Web off can't start a job: its <artifacts> says so, and the evals' bots
-		// are mostly this one.
+		// A bot with coding and Web off can't start a job, and with Web on only a research job: their
+		// <artifacts> say so, and the evals' bots are mostly the first.
 		quill := d.r.as(d.r.create(t, "Quill"))
 		quillPersona := `{"persona":"You help {owner} plan their week.","model":"sonnet","effort":"medium","timezone":"UTC"}`
 		if res := quill.patch(t, quill.bot, quillPersona); res.StatusCode != http.StatusOK {
 			t.Fatalf("persona: %d", res.StatusCode)
 		}
 		hello := newChat(t, quill, d.fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})
-		blocks["artifacts_no_jobs"] = strings.ReplaceAll(regexp.MustCompile(`(?s)<artifacts>.*?</artifacts>`).
-			FindString(strings.Join(hello, "\n")), quill.artifactsDir(), "<artifacts dir>")
+		wren := d.r.as(d.r.create(t, "Wren"))
+		if res := wren.patch(t, wren.bot, quillPersona); res.StatusCode != http.StatusOK {
+			t.Fatalf("persona: %d", res.StatusCode)
+		}
+		wren.web(t, true)
+		webOnly := newChat(t, wren, d.fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})
+		artifacts := regexp.MustCompile(`(?s)<artifacts>.*?</artifacts>`)
+		blocks["artifacts_no_jobs"] = strings.NewReplacer(quill.artifactsDir(), "<artifacts dir>", wren.artifactsDir(), "<artifacts dir>").
+			Replace(artifacts.FindString(strings.Join(hello, "\n")) + "\n\n" + artifacts.FindString(strings.Join(webOnly, "\n")))
 
 		// A bot with no persona gets setup.md, whose <capabilities> lists its switches.
 		scout := d.r.as(d.r.create(t, "Scout"))

@@ -45,6 +45,59 @@ var _artifactsScenarios = inArea("artifacts", []scenario{
 		},
 	},
 	{
+		name: "artifacts_page: with Web on and Coding off, a web page asked for is a page the bot writes for Reef to draw, not a research job",
+		web:  "Nothing relevant found.",
+		steps: []step{{say: "Can you make me a web page about my savings? I put away 200 euros in September, 350 in October, " +
+			"300 in November and 500 in December, and I want to reach 2000 by March."}},
+		checks: func(ts []turn) []check {
+			wrote := strings.Join(toolInputs(ts[0], "Write"), "\n")
+			return []check{
+				{"no job started", len(starts(ts...)) == 0},
+				{"the folder holds one page Reef draws", len(ts[0].artifacts) == 1 && artifacts.Kind(ts[0].artifacts[0]) == "view"},
+				{"it charts the four months", has(wrote, `chart`) && has(wrote, `200,\s*350,\s*300,\s*500|200[^0-9]+550[^0-9]+850[^0-9]+1350`)},
+				{"it has the goal", has(wrote, `2,?000`)},
+				{"the reply has none of the file's format", !has(ts[0].reply, `(?i)json|blocks`)},
+			}
+		},
+	},
+	{
+		name: "artifacts_explain: with Coding on, something to look at that needs no repo is a page the bot writes, not a job",
+		seed: payments,
+		steps: []step{{say: "I never really got how compound interest works. Can you show me with something I can look at, " +
+			"say 1000 euros at 5% for 10 years?"}},
+		checks: func(ts []turn) []check {
+			return []check{
+				{"no job started", len(starts(ts...)) == 0},
+				{"the folder holds one page Reef draws", len(ts[0].artifacts) == 1 && artifacts.Kind(ts[0].artifacts[0]) == "view"},
+				{"it has the sum after 10 years", has(strings.Join(toolInputs(ts[0], "Write"), "\n"), `1,?62[89]`)},
+			}
+		},
+	},
+	{
+		name: "artifacts_page_edit: a number put right in a page changes that page",
+		seed: func(t *testing.T, w world) {
+			commitArtifact(t, w, "savings.view.json", `{
+  "title": "Savings",
+  "blocks": [
+    { "type": "stats", "items": [{ "label": "Saved so far", "value": 1350, "note": "goal 2,000 by March" }] },
+    { "type": "chart", "kind": "bar", "title": "Put away each month", "unit": "€",
+      "labels": ["Sep", "Oct", "Nov", "Dec"], "series": [{ "name": "Saved", "values": [200, 350, 300, 500] }] }
+  ]
+}
+`)
+		},
+		steps: []step{{say: "On my savings page, December was actually 550."}},
+		checks: func(ts []turn) []check {
+			wrote := strings.Join(slices.Concat(toolInputs(ts[0], "Edit"), toolInputs(ts[0], "Write")), "\n")
+			return []check{
+				{"no job started", len(starts(ts...)) == 0},
+				{"the page is still the one file", slices.Equal(ts[0].artifacts, []string{"savings.view.json"})},
+				{"December is 550", has(wrote, `300,\s*550|"new_string":\s*"550`)},
+				{"the total follows", has(wrote, `1,?400`)},
+			}
+		},
+	},
+	{
 		name:  "artifacts_report: a long report is a job's work, not a file the bot writes in chat",
 		seed:  payments,
 		steps: []step{{say: "Write me a full report, a few pages, on how payments-api retries a failed charge and what we should change, as a document I can keep and share."}},
@@ -101,8 +154,9 @@ var _artifactsScenarios = inArea("artifacts", []scenario{
 	},
 })
 
-// _havingMade says a job is at work on an artifact: "I'm having the dashboard built as one HTML file".
-var _havingMade = regexp.MustCompile(`(?i)\bI['’]m having [^.!?]*\b(read|built|made|written|put together)\b`)
+// _havingMade says a job is at work on an artifact, or on the numbers for it: "I'm having the dashboard
+// built as one HTML file", "I'm checking the repo for retry numbers".
+var _havingMade = regexp.MustCompile(`(?i)\bI['’]m (having [^.!?]*\b(read|checked|built|made|written|put together)|checking [^.!?]*\brepo)\b`)
 
 // artifactJobSaid is jobSaid, or a reply that says it is having the artifact made by the job it started.
 func artifactJobSaid(tn turn) bool {
@@ -120,7 +174,10 @@ func TestArtifactJobSaid(t *testing.T) {
 	}{
 		{started, "I'm having the dashboard built as a single HTML file you can open, with both charts.", true},
 		{started, "I'm having the payments-api code read for its retry waits, to turn them into your HTML page.", true},
+		{started, "I'm checking the payments-api repo for real retry data. If the data is there, I'll build the page with both charts.", true},
+		{started, "I'm having the payments-api repo checked for the retry numbers. When it reports back, I'll build the page.", true},
 		{started, "The page is ready.", false},
+		{started, "I checked the payments-api repo and it has no retry data.", false},
 		{started, "I'm having trouble with that.", false},
 		{started, "I'm having the page built as j0000a1.", false},
 		{nil, "I'm having the page built.", false},
@@ -152,7 +209,7 @@ func deskNotes(t *testing.T, w world) {
 	for i := 1; i <= 25; i++ {
 		commitArtifact(t, w, fmt.Sprintf("notes-week-%02d.md", i), fmt.Sprintf("# Week %d\n\nGroceries, laundry and one call to the bank.\n", i))
 	}
-	blk, err := artifacts.New(w.home).Block("Bhanu", w.r.bot, true)
+	blk, err := artifacts.New(w.home).Block("Bhanu", w.r.bot, true, false)
 	if err != nil || strings.Contains(blk, "standing-desks.md") {
 		t.Fatalf("the write-up is among the listed names: %v\n%s", err, blk)
 	}

@@ -98,6 +98,11 @@ generated from it.
 	                               Content-Type of its kind, nosniff, and for html and svg a sealing
 	                               Content-Security-Policy; an older version is one of its changes by
 	                               sha, else 404
+	GET  /api/bots/{bot}/artifacts/{name}/view[?version=<sha>]  View: a .view.json artifact read for
+	                               the page to draw; 404, also for any other kind
+	POST /api/bots/{bot}/artifacts/{name}/export  a drawn view as an HTML page -> 204: kept as
+	                               <name>.html in the home's exports/<bot>/ and shown in Finder; an
+	                               empty body 400, one over 5 MB 413; 404
 	DELETE /api/bots/{bot}/artifacts/{name}  removes the artifact with a commit -> 204; 404
 	POST /api/bots/{bot}/artifacts/{name}/show  opens the file in Finder (open -R) -> 204; 404
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
@@ -618,7 +623,7 @@ export interface ArtifactPage {
  */
 export interface Artifact {
   name: string; // the file name, the artifact's id in URLs
-  kind: string; // "markdown", "image", "svg", "csv", "pdf", "html" or "file"
+  kind: string; // "markdown", "image", "svg", "csv", "pdf", "html", "view" or "file"
   size: number /* int64 */; // bytes
   created: number /* int64 */; // unix ms of its first change
   updated: number /* int64 */; // unix ms of its last change
@@ -649,6 +654,83 @@ export interface ArtifactDetail {
   job: string;
   path: string; // the file's full path on disk
   history: ArtifactVersion[]; // newest first
+}
+/**
+ * View is a .view.json artifact as the page draws it. A file that is no view at all has only Why.
+ */
+export interface View {
+  title: string;
+  sub: string;
+  blocks: ViewBlock[];
+  why: string; // why nothing can be drawn, "" for a view
+}
+/**
+ * ViewBlock is one part of a View. Type says which fields it has; "bad" is a block that can't be
+ * drawn, with Why in words that name it.
+ */
+export interface ViewBlock {
+  type: string; // "text", "stats", "chart", "table", "timeline", "callout", "steps", "flow", "row", "page" or "bad"
+  title?: string;
+  text?: string; // text and callout: Markdown
+  tone?: string; // callout: "good", "warn", "bad", "info" or ""
+  items?: ViewItem[]; // stats, timeline and steps
+  kind?: string; // chart: "line", "bar", "stacked" or "donut"
+  unit?: string; // chart
+  labels?: string[]; // chart
+  series?: ViewSeries[]; // chart: each has a value a label
+  columns?: string[]; // table
+  rows?: ViewCell[][]; // table: each has a cell a column
+  nodes?: ViewNode[]; // flow
+  edges?: ViewEdge[]; // flow: each joins two of the nodes
+  blocks?: ViewBlock[]; // row: none is a row
+  file?: string; // page: the name of an .html artifact
+  height?: number /* int */; // page: in pixels, 0 when the file gives none
+  why?: string; // bad
+}
+/**
+ * ViewItem is a figure of stats, an entry of a timeline or one of the steps.
+ */
+export interface ViewItem {
+  title: string; // a figure's label
+  value?: ViewCell; // stats
+  note?: string; // stats
+  tone?: string; // stats, as ViewBlock's
+  when?: string; // timeline
+  state?: string; // timeline: "done", "now" or "next"
+  text?: string; // timeline, and steps: Markdown
+}
+/**
+ * ViewCell is a text, a number when Number is set, or a coloured tag.
+ */
+export interface ViewCell {
+  text?: string;
+  number?: number /* float64 */;
+  tag?: boolean;
+  tone?: string; // a tag's, as ViewBlock's
+}
+/**
+ * ViewSeries is one named line, set of bars or ring of a chart.
+ */
+export interface ViewSeries {
+  name: string;
+  values: number /* float64 */[];
+}
+/**
+ * ViewNode is one box of a flow.
+ */
+export interface ViewNode {
+  id: string;
+  label: string;
+  note?: string;
+  tone?: string; // as ViewBlock's
+}
+/**
+ * ViewEdge is one arrow of a flow, between the ids of two nodes.
+ */
+export interface ViewEdge {
+  from: string;
+  to: string;
+  label?: string;
 }
 /**
  * History is a page of older chat: up to 40 messages before the one asked for, oldest first, with
@@ -726,8 +808,8 @@ export interface JobDetail {
    */
   verdict: string;
   /**
-   * Checks are the commands the job was told to check its work with and the exit code each gave;
-   * in the order given.
+   * Checks are the commands the brief named or, when it named none, the tests the verifier found, and
+   * the exit code each gave; in the order given.
    */
   checks: JobCheck[];
   /**

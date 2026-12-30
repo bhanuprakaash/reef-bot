@@ -4,7 +4,7 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 lives with the evals, not here.
 
 - `art.1` A bot's `Read`, `Edit`, `Write` and `Glob` are allowed only inside its own `artifacts/` folder; any other path is denied.
-- `art.2` A `Write` or `Edit` over 8 KB is denied with "Too big for chat: start a job to make it."
+- `art.2` A `Write` or `Edit` over 8 KB is denied with "Too big for chat: start a job to make it.", and of a `.view.json` with "Too big for one go: write a smaller page, then add to it with Edit."
 - `art.3` Each change to an artifact is a commit in the folder's git repo and leaves a notice in chat that opens the artifact.
 - `art.4` ~~Files a job leaves in its `artifacts/` folder become new artifacts of its bot when it ends; one over 25 MB is skipped and the job-end reply says so; a job never changes an existing artifact.~~ Retired: replaced by `art.21`.
 - `art.5` A research job's report, done or partial, is saved as an artifact named for its question, and the job-end reply links it.
@@ -13,10 +13,10 @@ lives with the evals, not here.
 - `art.8` An artifact opens in a dialog over the page it was opened from, with its kind, times and History; an older version opens read-only.
 - `art.9` An HTML artifact runs in a sealed frame with no fetches and no access to Reef; the dialog fits the window and the page scrolls inside.
 - `art.10` Deleting a bot moves its artifacts to `~/.reef/deleted/`.
-- `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "Pages and drawings come from a job: start a job to make it."
+- `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "You can't write .html or .svg. Write <name>.view.json for Reef to draw; a page that needs its own code comes from a coding job."
 - `art.12` A bot's `Write` or `Edit` of a file whose name has anything but letters, digits, `-`, `_`, `.` and spaces, starts with `.`, `:` or `-`, or is over 100 bytes is denied with the rule.
 - `art.13` A run goes on when the bot's artifacts folder can't be made: its `<known>` leaves out the `<artifacts>` block.
-- `art.14` A bot that can start a research job (Web on, Coding off) is told in `<artifacts>` to hand big or visual files to a job, not that it can't start one.
+- `art.14` ~~A bot that can start a research job (Web on, Coding off) is told in `<artifacts>` to hand big or visual files to a job, not that it can't start one.~~ Retired: replaced by `art.48`.
 - `art.15` A job's file whose name holds a newline or a control character becomes an artifact under a safe name: each such character becomes `-`.
 - `art.16` The artifact routes answer the list, one artifact's detail with History, its content (an older one with `?version=`, sent `nosniff`), and Show in Finder (`open -R` on its file); an unknown name or version is a 404.
 - `art.17` At start-up reefd removes a stale `.git/index.lock` from each bot's artifacts repo, so the bot's next `Write` commits and shows its notice.
@@ -43,3 +43,12 @@ lives with the evals, not here.
 - `art.38` A click on a contents link in an opened page scrolls to its part, and Close still takes one step back to where the page was opened.
 - `art.39` The dialog of an opened page says "no network" only in a window with WebRTC off, as the Mac app's is.
 - `art.40` A job that replaces an artifact differing from its last commit commits that first: History shows the owner's edit as "You updated <name>" ("You added <name>" for a file they made), readable as it was, then the job's version. When that commit fails the owner's file stays and the job's is not saved.
+- `art.41` A `.view.json` artifact opens as a page Reef draws: figures, charts, tables, timelines, steps and flows. Pointing at a chart, or its arrow keys, reads its numbers; a `page` part runs the `.html` artifact it names in the sealed frame.
+- `art.42` A part Reef can't draw says why in its place and the rest is drawn; a file that is no page at all says why, then shows its text.
+- `art.43` A bot's `Write` or `Edit` that would leave a `.view.json` Reef can't draw is refused with each fault named, and the file stays as it was.
+- `art.44` An opened page Reef draws loads nothing from outside Reef: its text shows no HTML and no images.
+- `art.45` Export on a page Reef draws saves it as one `.html` file in `~/.reef/exports/<bot>/` and shows it in Finder. The file runs no script and loads nothing, shows every step and each chart's numbers, and names a `page` part's file.
+- `art.46` The card of a page Reef draws shows it small, and runs no `page` part; one Reef can't read shows its type.
+- `art.47` A code or explore job is told the format of a page Reef draws, and that a page of its own may load Reef's chart library.
+- `art.48` A bot with Web on and Coding off is told in `<artifacts>` that a research job writes only a report, and to make a page itself.
+- `art.49` A page Reef draws goes by its name without `.view.json` in the chat, also in the bot's reply, the lists, its dialog and History.

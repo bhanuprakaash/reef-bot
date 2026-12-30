@@ -8,22 +8,26 @@ import { OpenFailed } from "@/components/open-failed";
 import { Block, Placeholder } from "@/components/placeholder";
 import { getArtifact, missing } from "@/lib/api-client";
 import { DeleteArtifact } from "@/modules/artifacts/components/delete-artifact";
+import { ExportView } from "@/modules/artifacts/components/export-view";
 import { noWebRTC } from "@/modules/artifacts/components/html-frame";
 import { ShowInFinder } from "@/modules/artifacts/components/show-in-finder";
-import { Viewer } from "@/modules/artifacts/components/viewer";
-import { kindIcon, kindLabel } from "@/utils/artifact";
+import { useView, Viewer } from "@/modules/artifacts/components/viewer";
+import { kindIcon, kindLabel, shownName } from "@/utils/artifact";
 import { past } from "@/utils/time";
 
 function Header({
   bot,
   artifact,
+  older,
   onDeleted,
 }: {
   bot: Bot;
   artifact: ArtifactDetail;
+  older: boolean;
   onDeleted: () => void;
 }) {
   const { kind, job, history } = artifact;
+  const view = useView(bot.id, artifact.name, undefined, kind === "view" && !older);
   return (
     <header className="flex flex-none items-center gap-3.5 pr-15 pb-4 pl-6">
       <span className="flex size-11 flex-none items-center justify-center rounded-xl bg-s3 text-ink-2">
@@ -31,7 +35,7 @@ function Header({
       </span>
       <div className="flex min-w-0 flex-1 flex-col leading-snug">
         <h1 title={artifact.name} className="truncate text-xl font-medium">
-          {artifact.name}
+          {shownName(artifact.name)}
         </h1>
         <p className="truncate text-xs text-ink-2">
           {[
@@ -48,6 +52,11 @@ function Header({
       {kind !== "file" && (
         <div className="flex flex-col items-end gap-1">
           <ShowInFinder botId={bot.id} name={artifact.name} />
+        </div>
+      )}
+      {!older && view.data && !view.data.why && (
+        <div className="flex flex-col items-end gap-1">
+          <ExportView botId={bot.id} name={artifact.name} view={view.data} />
         </div>
       )}
       <DeleteArtifact botId={bot.id} name={artifact.name} onDeleted={onDeleted} />
@@ -79,7 +88,7 @@ function History({
               aria-current={(version ?? artifact.history[0].version) === h.version}
               className={`${(version ?? artifact.history[0].version) === h.version ? selectedRow : row} flex flex-col px-2 py-1.5 leading-snug`}
             >
-              <span className="truncate text-13">{h.change}</span>
+              <span className="truncate text-13">{shownName(h.change)}</span>
               <span className="text-xs text-ink-2">{past(h.at, timezone)}</span>
             </Link>
           </li>
@@ -116,7 +125,7 @@ export function ArtifactDialog({ bot, name }: { bot: Bot; name: string }) {
   const frame = sealed || artifact?.kind === "pdf";
   return (
     <Modal
-      label={name}
+      label={shownName(name)}
       onClose={close}
       className="h-[calc(100vh-48px)] max-w-[min(1200px,calc(100vw-48px))] overflow-hidden p-0!"
     >
@@ -129,14 +138,17 @@ export function ArtifactDialog({ bot, name }: { bot: Bot; name: string }) {
           />
         )}
         {!artifact && !error && (
-          <Placeholder label={`Loading ${name}`} className="flex flex-col gap-3 px-6 pt-1">
+          <Placeholder
+            label={`Loading ${shownName(name)}`}
+            className="flex flex-col gap-3 px-6 pt-1"
+          >
             <Block className="h-5 w-52" />
             <Block className="h-2.5 w-80" />
           </Placeholder>
         )}
         {artifact && (
           <>
-            <Header bot={bot} artifact={artifact} onDeleted={close} />
+            <Header bot={bot} artifact={artifact} older={Boolean(version)} onDeleted={close} />
             <div className="flex min-h-0 flex-1 gap-4 px-6">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-s0">
                 {version && (
@@ -147,7 +159,7 @@ export function ArtifactDialog({ bot, name }: { bot: Bot; name: string }) {
                     <Icon name="clock" size={14} />
                     <span className="font-medium">Older version · read only</span>
                     <span className="min-w-0 flex-1 truncate text-ink-2">
-                      {artifact.history[older].change} ·{" "}
+                      {shownName(artifact.history[older].change)} ·{" "}
                       {past(artifact.history[older].at, bot.timezone)}
                     </span>
                     <Link to={{ search: "" }} replace state={state} className={`${quiet} text-xs`}>

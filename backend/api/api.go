@@ -93,6 +93,11 @@
 //	                               Content-Type of its kind, nosniff, and for html and svg a sealing
 //	                               Content-Security-Policy; an older version is one of its changes by
 //	                               sha, else 404
+//	GET  /api/bots/{bot}/artifacts/{name}/view[?version=<sha>]  View: a .view.json artifact read for
+//	                               the page to draw; 404, also for any other kind
+//	POST /api/bots/{bot}/artifacts/{name}/export  a drawn view as an HTML page -> 204: kept as
+//	                               <name>.html in the home's exports/<bot>/ and shown in Finder; an
+//	                               empty body 400, one over 5 MB 413; 404
 //	DELETE /api/bots/{bot}/artifacts/{name}  removes the artifact with a commit -> 204; 404
 //	POST /api/bots/{bot}/artifacts/{name}/show  opens the file in Finder (open -R) -> 204; 404
 //	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input
@@ -484,7 +489,7 @@ type ArtifactPage struct {
 // Artifact is one file a bot made for the owner.
 type Artifact struct {
 	Name    string `json:"name"`    // the file name, the artifact's id in URLs
-	Kind    string `json:"kind"`    // "markdown", "image", "svg", "csv", "pdf", "html" or "file"
+	Kind    string `json:"kind"`    // "markdown", "image", "svg", "csv", "pdf", "html", "view" or "file"
 	Size    int64  `json:"size"`    // bytes
 	Created int64  `json:"created"` // unix ms of its first change
 	Updated int64  `json:"updated"` // unix ms of its last change
@@ -511,6 +516,76 @@ type ArtifactDetail struct {
 	Job     string            `json:"job"`
 	Path    string            `json:"path"`    // the file's full path on disk
 	History []ArtifactVersion `json:"history"` // newest first
+}
+
+// View is a .view.json artifact as the page draws it. A file that is no view at all has only Why.
+type View struct {
+	Title  string      `json:"title"`
+	Sub    string      `json:"sub"`
+	Blocks []ViewBlock `json:"blocks"`
+	Why    string      `json:"why"` // why nothing can be drawn, "" for a view
+}
+
+// ViewBlock is one part of a View. Type says which fields it has; "bad" is a block that can't be
+// drawn, with Why in words that name it.
+type ViewBlock struct {
+	Type    string       `json:"type"` // "text", "stats", "chart", "table", "timeline", "callout", "steps", "flow", "row", "page" or "bad"
+	Title   string       `json:"title,omitempty"`
+	Text    string       `json:"text,omitempty"`    // text and callout: Markdown
+	Tone    string       `json:"tone,omitempty"`    // callout: "good", "warn", "bad", "info" or ""
+	Items   []ViewItem   `json:"items,omitempty"`   // stats, timeline and steps
+	Kind    string       `json:"kind,omitempty"`    // chart: "line", "bar", "stacked" or "donut"
+	Unit    string       `json:"unit,omitempty"`    // chart
+	Labels  []string     `json:"labels,omitempty"`  // chart
+	Series  []ViewSeries `json:"series,omitempty"`  // chart: each has a value a label
+	Columns []string     `json:"columns,omitempty"` // table
+	Rows    [][]ViewCell `json:"rows,omitempty"`    // table: each has a cell a column
+	Nodes   []ViewNode   `json:"nodes,omitempty"`   // flow
+	Edges   []ViewEdge   `json:"edges,omitempty"`   // flow: each joins two of the nodes
+	Blocks  []ViewBlock  `json:"blocks,omitempty"`  // row: none is a row
+	File    string       `json:"file,omitempty"`    // page: the name of an .html artifact
+	Height  int          `json:"height,omitempty"`  // page: in pixels, 0 when the file gives none
+	Why     string       `json:"why,omitempty"`     // bad
+}
+
+// ViewItem is a figure of stats, an entry of a timeline or one of the steps.
+type ViewItem struct {
+	Title string    `json:"title"`           // a figure's label
+	Value *ViewCell `json:"value,omitempty"` // stats
+	Note  string    `json:"note,omitempty"`  // stats
+	Tone  string    `json:"tone,omitempty"`  // stats, as ViewBlock's
+	When  string    `json:"when,omitempty"`  // timeline
+	State string    `json:"state,omitempty"` // timeline: "done", "now" or "next"
+	Text  string    `json:"text,omitempty"`  // timeline, and steps: Markdown
+}
+
+// ViewCell is a text, a number when Number is set, or a coloured tag.
+type ViewCell struct {
+	Text   string   `json:"text,omitempty"`
+	Number *float64 `json:"number,omitempty"`
+	Tag    bool     `json:"tag,omitempty"`
+	Tone   string   `json:"tone,omitempty"` // a tag's, as ViewBlock's
+}
+
+// ViewSeries is one named line, set of bars or ring of a chart.
+type ViewSeries struct {
+	Name   string    `json:"name"`
+	Values []float64 `json:"values"`
+}
+
+// ViewNode is one box of a flow.
+type ViewNode struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Note  string `json:"note,omitempty"`
+	Tone  string `json:"tone,omitempty"` // as ViewBlock's
+}
+
+// ViewEdge is one arrow of a flow, between the ids of two nodes.
+type ViewEdge struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Label string `json:"label,omitempty"`
 }
 
 // History is a page of older chat: up to 40 messages before the one asked for, oldest first, with
@@ -565,8 +640,8 @@ type JobDetail struct {
 	Error string `json:"error"`
 	// Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
 	Verdict string `json:"verdict"`
-	// Checks are the commands the job was told to check its work with and the exit code each gave;
-	// in the order given.
+	// Checks are the commands the brief named or, when it named none, the tests the verifier found, and
+	// the exit code each gave; in the order given.
 	Checks []JobCheck `json:"checks"`
 	// Push is the outcome of the push as stored, "" until there is one: the PR's URL, "pushed, no
 	// PR (…)", "pushed, PR not opened: …", "pushed, PR not checked: …" or "not pushed: …". PR is the

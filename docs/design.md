@@ -39,7 +39,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 ## Storage
 
 - **Everything is local under `~/.reef/`** (`reef.db`, `memory/`, `bots/<id>/`, `work/`, `jobs/`,
-  `logs/`). `work/` is every bot run's shared working folder, so untrusted; auto-memory is off in
+  `exports/<id>/`, `logs/`). `work/` is every bot run's shared working folder, so untrusted; auto-memory is off in
   every engine spec reefd builds (bot run, tidy, Send, job), or `claude`'s own memory would leak
   between bots and skip the checks on `me.md`. Code-job folders and verifier checkouts sit outside it,
   because the job sandbox makes the home unreadable.
@@ -70,7 +70,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a
   test home never touches the owner's.
 - **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and
-  each start moves the folders of a bot that is gone.
+  each start moves the folders of a bot that is gone. The pages the owner exported stay.
 
 ## Runs and sessions
 
@@ -255,8 +255,8 @@ carry instructions.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
-  uses that sha; a verifier on another model, with no edit tools, runs every `check`; our code reads
-  the exit codes.
+  uses that sha; a verifier on another model, with no edit tools, runs every `check`, or, with none, the
+  repo's own tests: its word says which runs were the tests, our code reads the exit codes.
 - **A code job's run keeps its phase:** the report is stored as the verifier starts and the verified
   sha as the push starts, so a restart runs only the verifier or only the push, which needs no `claude`.
   Past its session a job keeps its report, verdict and checks, whatever ends it.
@@ -289,17 +289,17 @@ carry instructions.
 - **A bot gets file tools only for files directly in its own `artifacts/` folder;** the gate and a
   `PreToolUse` hook check the resolved path (symlinks followed, no dotfiles, no subfolders).
 - **A bot can't write `.html`, `.htm` or `.svg`;** those are a job's, since a page can exfiltrate
-  and a job holds none of the bot's memory or the owner's context.
+  and a job holds none of the bot's memory or the owner's context. A bot may write a `.view.json`:
+  data Go checks and Reef draws. Only an `.html` artifact it names runs, sealed as below; Export has none.
 - **The artifacts folder is a git repo with none of the owner's git settings, file names never read
   as patterns, and no remote.** An SVG shows only through `<img>`, never inline or in a frame.
 - **A job adds artifacts or updates one in place, a new version in its history, never deletes one;**
   files opened no-follow, regular, size-capped, up to the bot's artifact budget. An owner's edit is
   committed before a job replaces the file. Only the owner deletes one, as a commit: history stays.
 - **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest.
-- **An HTML artifact runs only once opened, sealed in its dialog's frame:** `sandbox="allow-scripts"`,
-  never `allow-same-origin`, with our CSP. On its card no script runs: WebKit runs a frame's scripts
-  on the window's own thread, so an endless one freezes Reef. Reef's own page has `frame-src 'self'`,
-  so no frame can leave for another site. The content route sends `nosniff` and `CSP: sandbox`.
+- **An HTML artifact runs only once opened, sealed in a dialog's frame:** `sandbox="allow-scripts"`,
+  never `allow-same-origin`, with our CSP. Its card runs no script: an endless one freezes WebKit.
+  `frame-src 'self'` keeps frames off other sites. The content route sends `nosniff` and `CSP: sandbox`.
 - **The app's window reaches only `127.0.0.1`, WebRTC and early connections off,** as no CSP stops
   those: private WebKit settings, skipped if macOS lacks them. "No network" shows only with WebRTC off.
 

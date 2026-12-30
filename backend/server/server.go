@@ -83,6 +83,8 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("GET /api/bots/{bot}/artifacts/{name}/content", s.artifactContent)
 	mux.HandleFunc("DELETE /api/bots/{bot}/artifacts/{name}", s.deleteArtifact)
 	mux.HandleFunc("POST /api/bots/{bot}/artifacts/{name}/show", s.showArtifact)
+	mux.HandleFunc("GET /api/bots/{bot}/artifacts/{name}/view", s.artifactView)
+	mux.HandleFunc("POST /api/bots/{bot}/artifacts/{name}/export", s.exportArtifact)
 	mux.HandleFunc("POST /api/bots/{bot}/messages", s.send)
 	mux.HandleFunc("GET /api/bots/{bot}/messages", s.history)
 	mux.HandleFunc("POST /api/bots/{bot}/stop", s.stop)
@@ -688,11 +690,86 @@ func (s *server) showArtifact(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if out, err := exec.CommandContext(r.Context(), "open", "-R", d.Path).CombinedOutput(); err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Errorf("open %s: %w: %s", d.Path, err, out))
+	reveal(w, r, d.Path)
+}
+
+// reveal selects the file at path in Finder -> 204.
+func reveal(w http.ResponseWriter, r *http.Request, path string) {
+	if out, err := exec.CommandContext(r.Context(), "open", "-R", path).CombinedOutput(); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("open %s: %w: %s", path, err, out))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// artifactView answers api.View for a .view.json artifact, or the query's version of it;
+// run.ErrNoBot or run.ErrNoArtifact -> 404, also for another kind.
+func (s *server) artifactView(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	body, err := s.wk.ArtifactContent(botID(r), name, r.URL.Query().Get("version"))
+	if err == nil && artifacts.Kind(name) != "view" {
+		err = run.ErrNoArtifact
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, artifacts.ParseView(body))
+}
+
+// exportArtifact keeps the body, a view as the page drew it, as <name>.html in the home's
+// exports/<bot>/ and selects it in Finder -> 204; an empty body -> 400, one over 5 MB -> 413;
+// run.ErrNoBot or run.ErrNoArtifact -> 404, also for another kind.
+func (s *server) exportArtifact(w http.ResponseWriter, r *http.Request) {
+	d, err := s.wk.Artifact(botID(r), r.PathValue("name"))
+	if err == nil && d.Kind != "view" {
+		err = run.ErrNoArtifact
+	}
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	page, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		writeError(w, http.StatusRequestEntityTooLarge, errors.New("the page is over 5 MB"))
+		return
+	case err != nil:
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	case len(page) == 0:
+		writeError(w, http.StatusBadRequest, errors.New("body: want the drawn page"))
+		return
+	}
+	path := filepath.Join(s.home, "exports", strconv.FormatInt(botID(r), 10),
+		d.Name[:len(d.Name)-len(".view.json")]+".html")
+	if err := replaceFile(path, page); err != nil {
+		fail(w, err)
+		return
+	}
+	reveal(w, r, path)
+}
+
+// replaceFile puts body at path, whole or not at all, readable by the owner alone.
+func replaceFile(path string, body []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", dir, err)
+	}
+	f, err := os.CreateTemp(dir, ".export-*")
+	if err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	_, err = f.Write(body)
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), path)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
 }
 
 // stop decodes api.StopRequest -> 204, also when the run already ended.

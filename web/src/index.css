@@ -56,6 +56,14 @@
   --color-bot-blue: #3f83f8;
   --color-bot-purple: #8f5cf5;
   --color-bot-pink: #ec4f9a;
+  /* A chart's series, in this order and never repeated. Each and the next differ on s1 with
+     a colour vision deficiency too; not every pair does. */
+  --color-chart-1: #3f83f8;
+  --color-chart-2: #f26b2e;
+  --color-chart-3: #35a394;
+  --color-chart-4: #c98a12;
+  --color-chart-5: #e0508f;
+  --color-chart-6: #8f6cf5;
   --color-sleep-body: #4a4a4e;
   /* The type scale of the sidebar, the chat and the side panel, one token per role; line heights are
      whole pixels, so a size keeps one rhythm everywhere. Tailwind's own sizes are off.

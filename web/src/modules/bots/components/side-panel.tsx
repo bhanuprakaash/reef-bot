@@ -21,7 +21,7 @@ import { BotCreature, botVars } from "@/modules/bots/components/bot-creature";
 import { JobPanel, panelBody } from "@/modules/bots/components/job-panel";
 import { JobTag } from "@/modules/bots/components/job-state";
 import { useNow } from "@/modules/bots/hooks/use-now";
-import { artifactPath, artifactsTab, fromChat, kindIcon } from "@/utils/artifact";
+import { artifactPath, artifactsTab, fromChat, kindIcon, shownName } from "@/utils/artifact";
 import { took } from "@/utils/job";
 import { describeSchedule } from "@/utils/schedule";
 import { past, stamp, when } from "@/utils/time";
@@ -499,7 +499,7 @@ export function SidePanel({
                         className={line}
                       >
                         <RowIcon name={kindIcon(a.kind)} className="text-ink-2" />
-                        <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                        <span className="min-w-0 flex-1 truncate">{shownName(a.name)}</span>
                         <span className="flex-none text-meta text-ink-3">
                           {past(a.updated, bot.timezone)}
                         </span>

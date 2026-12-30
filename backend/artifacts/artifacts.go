@@ -547,8 +547,9 @@ func (a *Artifacts) Retire(botID int64, at time.Time) error {
 }
 
 // Block is the `<artifacts>` block of a run's first message, with its leading newline: the folder,
-// the newest names, and what to do with a big or visual one. jobs is whether the bot can start a job.
-func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) {
+// the newest names, and what to do with a big or visual one. coding and web are whether the bot's
+// Coding and Web are on, which say what a job of its can make.
+func (a *Artifacts) Block(owner string, botID int64, coding, web bool) (string, error) {
 	if err := a.Ensure(botID); err != nil {
 		return "", err
 	}
@@ -562,11 +563,15 @@ func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) 
 	}
 	limit := "never use them to look for anything elsewhere."
 	rule := "Make small text artifacts yourself; you can't start a job, so say so for anything bigger."
-	if jobs {
+	switch {
+	case coding:
 		limit = "never use them to look for a repo, a file or data elsewhere: a job can."
-		rule = "Hand charts, HTML, PDFs, spreadsheets, long reports and full rewrites to a job (start), " +
-			"and its brief asks it for the finished file: you can't write .html or .svg yourself. Edit small " +
-			"text artifacts yourself."
+		rule = "Hand to a job (start) a page whose facts are in a repo or that needs its own code (sliders, a " +
+			"game), PDFs, spreadsheets, long reports and full rewrites, and its brief asks it for the finished " +
+			"file: you can't write .html or .svg yourself. Edit small text artifacts yourself."
+	case web:
+		rule = "A research job writes a long report and nothing else: no page, PDF or spreadsheet. Make small " +
+			"text artifacts yourself, and say so for what neither of you can make."
 	}
 	newest := ""
 	if len(names) > 0 {
@@ -576,7 +581,8 @@ func (a *Artifacts) Block(owner string, botID int64, jobs bool) (string, error) 
 		newest += "; " + strconv.Itoa(len(all)-_listed) + " older ones are not listed: Glob the folder for them."
 	}
 	return "\n<artifacts>\nThe files you made for " + owner + ", in " + a.Dir(botID) + ". Read, Edit, Write " +
-		"and Glob work in that folder only, up to 8 KB a Write or Edit; " + limit + " " + rule +
+		"and Glob work in that folder only, up to 8 KB a Write or Edit; " + limit + " " +
+		strings.ReplaceAll(ViewText, "{owner}", owner) + " " + rule +
 		" You can't delete an artifact: " + owner + " deletes it from its page in Reef." + newest +
 		"\n</artifacts>", nil
 }
@@ -586,6 +592,9 @@ const _listed = 20
 
 // Kind is what the file's extension says it is.
 func Kind(name string) string {
+	if strings.HasSuffix(strings.ToLower(name), ".view.json") {
+		return "view"
+	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".md", ".markdown":
 		return "markdown"
@@ -628,6 +637,8 @@ func ContentType(name string) string {
 		return "application/pdf"
 	case "html":
 		return "text/html; charset=utf-8"
+	case "view":
+		return "application/json"
 	}
 	return "application/octet-stream"
 }

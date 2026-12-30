@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/button";
 import { Icon } from "@/components/icons";
 import { deleteArtifact } from "@/lib/api-client";
-import { artifactListKey } from "@/utils/artifact";
+import { artifactListKey, shownName } from "@/utils/artifact";
 
 // DeleteArtifact asks in place. A name is as long as the owner's file: it is cut short here, so that
 // the title beside it keeps its room and Delete stays clear of Close.
@@ -29,7 +29,7 @@ export function DeleteArtifact({
     <div className="flex flex-col items-end">
       {confirming ? (
         <div className="flex items-center gap-x-2">
-          <span className="max-w-50 truncate text-sm">Delete {name}?</span>
+          <span className="max-w-50 truncate text-sm">Delete {shownName(name)}?</span>
           <Button variant="secondary" onClick={() => setConfirming(false)}>
             Cancel
           </Button>
@@ -40,7 +40,7 @@ export function DeleteArtifact({
       ) : (
         <Button variant="danger" onClick={() => setConfirming(true)}>
           <Icon name="trash" size={14} />
-          <span className="max-w-50 truncate">Delete {name}</span>
+          <span className="max-w-50 truncate">Delete {shownName(name)}</span>
         </Button>
       )}
       {remove.error && (

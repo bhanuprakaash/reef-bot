@@ -31,6 +31,7 @@ import type {
   UpdateBot,
   UpdateRoutine,
   Usage,
+  View,
 } from "@/api.gen";
 
 // RequestError's message is what the owner may see. reason is the server's own text for a 4xx, shown
@@ -54,11 +55,16 @@ export const lostConnection = new RequestError("Reef lost its connection. Try ag
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   let res: Response;
+  // A string is a page's HTML; anything else goes as JSON.
+  const html = typeof body === "string";
   try {
     res = await fetch(path, {
       method,
-      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers:
+        body === undefined
+          ? undefined
+          : { "Content-Type": html ? "text/html" : "application/json" },
+      body: html || body === undefined ? body : JSON.stringify(body),
     });
   } catch {
     throw lostConnection;
@@ -302,6 +308,17 @@ export async function getArtifactText(
   version?: string,
 ): Promise<string> {
   return (await request("GET", artifactContentUrl(botId, name, version))).text();
+}
+
+export async function getView(botId: number, name: string, version?: string): Promise<View> {
+  const query = version ? `?version=${version}` : "";
+  return (
+    await request("GET", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}/view${query}`)
+  ).json();
+}
+
+export async function exportView(botId: number, name: string, html: string): Promise<void> {
+  await request("POST", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}/export`, html);
 }
 
 export async function deleteArtifact(botId: number, name: string): Promise<void> {

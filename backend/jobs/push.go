@@ -144,16 +144,18 @@ func findPR(ctx context.Context, j store.Job, gh, az []string, sha string) (stri
 
 // draft opens the draft PR of the job's branch with gh (gh is the GitHub remote's match, whose
 // second item is `owner/repo`) or az (az is the Azure DevOps organization, project and repo) and
-// returns its URL. Its title and description are the goal, the verdict and the checks: nothing the
-// job wrote.
+// returns its URL. Its title and description are the goal, the verdict and the brief's checks. The
+// tests a verifier found stay out: it reads them from files the job can write.
 func draft(ctx context.Context, j store.Job, b Brief, end store.JobEnd, gh, az []string) (string, error) {
 	base, err := defaultBranch(ctx, j.Repo, j.Remote, b.Ref)
 	if err != nil {
 		return "", err
 	}
 	var results []string
-	for _, c := range readChecks(end.Checks) {
-		results = append(results, c.Command+": "+c.result())
+	if len(b.Check) > 0 {
+		for _, c := range readChecks(end.Checks) {
+			results = append(results, c.Command+": "+c.result())
+		}
 	}
 	title := short(b.Goal, 70)
 	body := paragraphs("Goal: "+b.Goal, "Verifier verdict: "+end.Verdict, bullets("Checks:", results))

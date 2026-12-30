@@ -35,7 +35,7 @@ import { BotText } from "@/modules/chat/components/markdown";
 import { FirstQuestion, SetupQuestion } from "@/modules/chat/components/setup-question";
 import { type ChatState, itemKey, keys } from "@/modules/chat/hooks/use-chat";
 import { useSetupQuestions } from "@/modules/chat/hooks/use-setup-questions";
-import { artifactPath, fromChat } from "@/utils/artifact";
+import { artifactPath, fromChat, shownName } from "@/utils/artifact";
 
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 const column = "mx-auto w-full max-w-190 px-7";
@@ -70,13 +70,14 @@ function noticeOf(
     };
   }
   if (n.file.startsWith("artifacts/")) {
-    const name = n.file.slice("artifacts/".length);
+    const file = n.file.slice("artifacts/".length);
+    const name = shownName(file);
     return {
       words:
         n.tool === "not_committed"
           ? `Couldn't save ${name} to History`
           : `${n.tool === "Edit" ? "Updated" : "Added"} ${name}`,
-      icon: "file",
+      icon: name === file ? "file" : "chart",
       open: "artifact",
     };
   }
