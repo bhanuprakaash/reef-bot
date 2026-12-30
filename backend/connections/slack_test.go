@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"testing"
 	"time"
@@ -94,6 +96,38 @@ func TestSlackRefresh(t *testing.T) {
 		}
 		if n := refreshes(); n != 1 {
 			t.Errorf("%d refresh requests, want 1", n)
+		}
+	})
+
+	t.Run("slack.19 a refresh Slack refuses because the owner's app is gone drops the tokens; a code refused so is a failed sign-in", func(t *testing.T) {
+		c, _, home := signedIn(t, fakeslack.Config{SignInLife: 30 * time.Minute})
+		gone := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"ok":false,"error":"invalid_client_id"}`))
+		}))
+		t.Cleanup(gone.Close)
+		t.Setenv("REEF_SLACK_URL", gone.URL)
+
+		if run := c.ForRun(context.Background(), []string{Slack}); !slices.Equal(run.SignedOut, []string{Slack}) {
+			t.Errorf("the run is signed out of %q, want Slack", run.SignedOut)
+		}
+		kept := SlackRecord{ClientID: "1111111111.2222222222", Team: fakeslack.Team}
+		if got, err := ReadSlack(home); err != nil || got != kept {
+			t.Errorf("the record is %+v, %v, want the tokens dropped, the Client ID and team kept", got, err)
+		}
+
+		conn, err := c.SignInSlack("127.0.0.1:1", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := url.Parse(conn.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.CompleteSlack(context.Background(), page.Query().Get("state"), "code", ""); err == nil {
+			t.Error("the sign-in was completed")
+		}
+		if got, want := c.List()[0].Error, "Slack's sign-in didn't finish: connect Slack again."; got != want {
+			t.Errorf("Slack's error is %q, want %q", got, want)
 		}
 	})
 

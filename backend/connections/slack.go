@@ -308,7 +308,7 @@ func slackCreateURL() string {
 			"name": "Reef", "description": "Lets Reef on your Mac read Slack and send what you approve",
 		},
 		"oauth_config": map[string]any{
-			"redirect_urls": []string{"http://localhost", "http://127.0.0.1"},
+			"redirect_urls": []string{"http://localhost"},
 			"scopes":        map[string]any{"user": strings.Fields(_slackScope)},
 			"pkce_enabled":  true,
 		},

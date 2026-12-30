@@ -414,9 +414,19 @@ test("settings.37 Connections signs Slack in from its 64 px row with its logo an
   await page.request.get((await link.getAttribute("href")) ?? "");
   await expect(card.getByText("Signed in to Example")).toBeVisible();
 
+  // The owner's Slack app may be gone, so a sign-in under way can be signed out of.
   await more.click();
+  await page.getByRole("menuitem", { name: "Sign in again" }).click();
+  await expect(card.getByText("Finish in your browser")).toBeVisible();
+  await more.click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Sign out"]);
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(card.getByText("Not signed in")).toBeVisible();
+  await card.getByRole("button", { name: "Connect Slack" }).click();
+  await expect(card.getByRole("link", { name: "Create your Slack app" })).toHaveAttribute(
+    "href",
+    /^https:\/\/api\.slack\.com\/apps\?new_app=1&manifest_json=/,
+  );
 
   await dialog.getByRole("textbox", { name: "Search connections" }).fill("gmail");
   await expect(card).toHaveCount(0);
@@ -483,9 +493,20 @@ test("settings.38 Connect Slack takes the Client ID of the owner's own app, with
   await field.press("Enter");
   const link = card.getByRole("link", { name: "Page didn't open?" });
   await expect(link).toHaveAttribute("href", /client_id=1111111111\.2222222222&/);
+
+  // Back on the page later, the waiting first sign-in still has its form.
+  await settings(page, reef, "Connections");
+  await expect(card.getByText("Finish in your browser")).toBeVisible();
+  await expect(field).toBeVisible();
+  await field.fill("not-a-client-id");
+  await field.press("Enter");
+  await expect(card.getByRole("alert")).toHaveText(
+    "That isn't a Slack Client ID. It looks like 1234567890.1234567890.",
+  );
   await page.request.get((await link.getAttribute("href")) ?? "");
   await expect(card.getByText("Signed in to Example")).toBeVisible();
   await expect(field).toHaveCount(0);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
 
   await card.getByRole("button", { name: "More for Slack" }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();

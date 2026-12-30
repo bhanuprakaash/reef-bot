@@ -569,7 +569,7 @@ func TestSlack(t *testing.T) {
 		if err := json.Unmarshal([]byte(`{
 			"display_information": {"name": "Reef", "description": "Lets Reef on your Mac read Slack and send what you approve"},
 			"oauth_config": {
-				"redirect_urls": ["http://localhost", "http://127.0.0.1"],
+				"redirect_urls": ["http://localhost"],
 				"scopes": {"user": ["search:read.public", "search:read.private", "search:read.mpim", "search:read.im",
 					"search:read.files", "search:read.users", "channels:history", "groups:history", "mpim:history",
 					"im:history", "channels:read", "groups:read", "mpim:read", "im:read", "users:read",

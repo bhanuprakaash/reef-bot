@@ -91,7 +91,15 @@ export function Connections() {
       <ConnectionList>
         {shown.map((p) => {
           const connection = data?.find((c) => c.name === p.id);
-          if (connection) return <ProvidedRow key={p.id} provider={p} connection={connection} />;
+          // Remounted as it connects: what the row held of the sign-in, a refused id too, is done with.
+          if (connection)
+            return (
+              <ProvidedRow
+                key={`${p.id} ${connection.status === ConnectionConnected}`}
+                provider={p}
+                connection={connection}
+              />
+            );
           return (
             !data && (
               <ConnectionRow
@@ -145,8 +153,7 @@ function ProvidedRow({
   const expired = status === ConnectionNeedsAuth;
   const signingIn = status === ConnectionSigningIn;
   const [settingUp, setSettingUp] = useState(false);
-  // Signed in, the form is done with: a later sign-out starts from the button again.
-  if (settingUp && connected) setSettingUp(false);
+  const setup = settingUp || (provider.id === "slack" && signingIn && !login);
   const state = connected
     ? { words: provider.signedIn(login), tone: "text-ok" }
     : signingIn
@@ -176,9 +183,9 @@ function ProvidedRow({
         signingIn && code ? (
           <DeviceCode code={code} url={url} />
         ) : (
-          (settingUp || error) && (
+          (setup || error) && (
             <div className="flex flex-col gap-3">
-              {settingUp && (
+              {setup && (
                 <SlackSetup
                   createUrl={status === ConnectionMissing ? url : undefined}
                   busy={signIn.isPending}
@@ -200,7 +207,7 @@ function ProvidedRow({
           Page didn't open?
         </a>
       )}
-      {!connected && !signingIn && !settingUp && (
+      {!connected && !signingIn && !setup && (
         <Button
           variant="secondary"
           className="h-7!"
@@ -213,7 +220,7 @@ function ProvidedRow({
           {expired ? "Sign in again" : `Connect ${name}`}
         </Button>
       )}
-      {(connected || expired) && (
+      {(connected || expired || (signingIn && login)) && (
         <MoreMenu
           label={`More for ${name}`}
           items={connected ? [again, signOutItem] : [signOutItem]}

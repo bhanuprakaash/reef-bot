@@ -220,7 +220,7 @@ func (c *Connections) oauth(ctx context.Context, endpoint string, form url.Value
 			return errPending
 		case "slow_down":
 			return fmt.Errorf("%w: %w", errPending, errSlowDown)
-		case "bad_refresh_token", "invalid_refresh_token", "token_revoked", "token_expired":
+		case "bad_refresh_token", "invalid_refresh_token", "token_revoked", "token_expired", "invalid_client_id":
 			return errBadRefresh
 		case "expired_token", "access_denied":
 			return fmt.Errorf("%w: %s", errSignInEnded, failure.Error)
