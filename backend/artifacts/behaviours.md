@@ -43,5 +43,10 @@ lives with the evals, not here.
 - `art.38` A click on a contents link in an opened page scrolls to its part, and Close still takes one step back to where the page was opened.
 - `art.39` The dialog of an opened page says "no network" only in a window with WebRTC off, as the Mac app's is.
 - `art.40` A job that replaces an artifact differing from its last commit commits that first: History shows the owner's edit as "You updated <name>" ("You added <name>" for a file they made), readable as it was, then the job's version. When that commit fails the owner's file stays and the job's is not saved.
+- `art.41` A `.view.json` artifact opens as a page Reef draws: figures, charts, tables, timelines, steps and flows. Pointing at a chart, or its arrow keys, reads its numbers; a `page` part runs the `.html` artifact it names in the sealed frame.
+- `art.42` A part Reef can't draw says why in its place and the rest is drawn; a file that is no page at all says why, then shows its text.
 - `art.43` A bot's `Write` or `Edit` that would leave a `.view.json` Reef can't draw is refused with each fault named, and the file stays as it was.
+- `art.44` An opened page Reef draws loads nothing from outside Reef: its text shows no HTML and no images.
+- `art.45` Export on a page Reef draws saves it as one `.html` file in `~/.reef/exports/<bot>/` and shows it in Finder. The file runs no script and loads nothing, shows every step and each chart's numbers, and names a `page` part's file.
+- `art.46` The card of a page Reef draws shows it small, and runs no `page` part; one Reef can't read shows its type.
 - `art.47` A code or explore job is told the format of a page Reef draws, and that a page of its own may load Reef's chart library.

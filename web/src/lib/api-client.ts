@@ -53,13 +53,16 @@ export const lostConnection = new RequestError("Reef lost its connection. Try ag
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
   let res: Response;
-  // A Blob goes as it is, with its own type; anything else as JSON.
-  const json = body !== undefined && !(body instanceof Blob);
+  // A string is a page's HTML; anything else goes as JSON.
+  const html = typeof body === "string";
   try {
     res = await fetch(path, {
       method,
-      headers: json ? { "Content-Type": "application/json" } : undefined,
-      body: json ? JSON.stringify(body) : (body as Blob | undefined),
+      headers:
+        body === undefined
+          ? undefined
+          : { "Content-Type": html ? "text/html" : "application/json" },
+      body: html || body === undefined ? body : JSON.stringify(body),
     });
   } catch {
     throw lostConnection;
@@ -303,8 +306,7 @@ export async function getView(botId: number, name: string, version?: string): Pr
 }
 
 export async function exportView(botId: number, name: string, html: string): Promise<void> {
-  const page = new Blob([html], { type: "text/html" });
-  await request("POST", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}/export`, page);
+  await request("POST", `/api/bots/${botId}/artifacts/${encodeURIComponent(name)}/export`, html);
 }
 
 export async function deleteArtifact(botId: number, name: string): Promise<void> {

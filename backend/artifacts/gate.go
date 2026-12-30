@@ -81,9 +81,10 @@ func (a *Artifacts) Check(botID int64, tool string, input json.RawMessage) strin
 	if tool == "Edit" {
 		old, _ := a.Content(botID, name, "") // no file yet is an empty one
 		n := strings.Count(string(old), in.OldString)
-		// Claude Code's Edit refuses these, but for curly quotes and CRLF, which it matches loosely: a
-		// page left broken that way names its bad block.
-		if n == 0 || n > 1 && !in.ReplaceAll {
+		switch {
+		case n == 0: // Claude Code matches quotes and CRLF loosely, so its Edit could still go ahead unchecked
+			return "old_string is not in the file exactly as written: Read it and copy the text."
+		case n > 1 && !in.ReplaceAll: // its Edit refuses this
 			return ""
 		}
 		page = strings.ReplaceAll(string(old), in.OldString, in.NewString)

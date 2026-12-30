@@ -119,7 +119,7 @@ func readBlock(raw any, where string, inRow bool) api.ViewBlock {
 			b.Blocks = append(b.Blocks, readBlock(p, fmt.Sprintf("%s, part %d", where, i+1), true))
 		}
 	case "page":
-		b.Title, b.File = f.need("title"), f.need("file")
+		b.File = f.need("file")
 		if Kind(b.File) != "html" || hidden(b.File) || b.File != filepath.Base(b.File) {
 			f.wrong("file", "the name of an .html artifact")
 		}

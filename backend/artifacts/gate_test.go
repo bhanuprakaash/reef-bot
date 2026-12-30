@@ -98,6 +98,8 @@ func TestCheck_view(t *testing.T) {
 		refused = "Reef can't draw this page, so it was not saved:\n"
 		noText  = "Block 1 (text): text must be a string."
 		gauge   = `Block 2, part 1: Reef has no block "gauge".`
+
+		notThere = "old_string is not in the file exactly as written: Read it and copy the text."
 	)
 	if err := os.WriteFile(filepath.Join(a.Dir(1), "page.view.json"), []byte(good), 0o600); err != nil {
 		t.Fatal(err)
@@ -128,12 +130,11 @@ func TestCheck_view(t *testing.T) {
 			refused + noText + "\nBlock 2 (text): text must be a string."},
 		{"an Edit of two matches without replace_all is Claude Code's to refuse", "Edit",
 			edit("page.view.json", `"text":`, `"tex":`, false), ""},
-		{"an Edit of text that isn't there is Claude Code's to refuse", "Edit",
-			edit("page.view.json", "nowhere", "{", false), ""},
+		{"art.43 an Edit of text that isn't there as written", "Edit",
+			edit("page.view.json", "nowhere", "{", false), notThere},
 		{"art.43 an Edit that makes the file", "Edit", edit("made.view.json", "", "{}", false),
 			refused + "This file needs a title and a list of blocks."},
-		{"an Edit of a file that isn't there is Claude Code's to refuse", "Edit",
-			edit("gone.view.json", "a", "b", false), ""},
+		{"art.43 an Edit of a file that isn't there", "Edit", edit("gone.view.json", "a", "b", false), notThere},
 	} {
 		input, err := json.Marshal(tt.input)
 		if err != nil {

@@ -211,7 +211,7 @@ function Sealed({ botId, file, block }: { botId: number; file: string; block: Vi
       className="-mx-4 -mb-4 overflow-hidden rounded-b-xl"
       style={{ height: block.height || 360 }}
     >
-      {html.data !== undefined && <HtmlFrame html={html.data} title={block.title} />}
+      {html.data !== undefined && <HtmlFrame html={html.data} title={block.title || file} />}
     </div>
   );
 }
@@ -219,14 +219,15 @@ function Sealed({ botId, file, block }: { botId: number; file: string; block: Vi
 // A page block runs its file only in the opened dialog: a card only names it.
 function Page({ botId, block, mode }: { botId: number; block: ViewBlock; mode: Mode }) {
   const file = block.file ?? "";
+  const title = block.title || file;
   if (mode === "export")
     return (
       <p className="rounded-xl border border-line-2 bg-s1 p-4">
-        {block.title}: open {file} in Reef to use it.
+        {title}: open {file} in Reef to use it.
       </p>
     );
   return (
-    <Card title={block.title}>
+    <Card title={title}>
       {mode === "card" ? (
         <p className="text-13 text-ink-2">Open to use.</p>
       ) : (

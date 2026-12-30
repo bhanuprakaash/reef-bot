@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -61,8 +62,29 @@ var seededArtifacts = map[string][]artifactEdit{
 	"art.36":     {{"fares.csv", "city,fare\nLima,410\n"}},
 	"art.38":     {{"guide.html", contentsPage}},
 	"art.39":     {{"dashboard.html", "<h1>Offers</h1>\n"}},
+	"art.41":     samplePages(),
+	"art.42": {
+		{"half.view.json", `{"title":"Half","blocks":[{"type":"text","text":"Before"},{"type":"gauge"},{"type":"chart","kind":"bar","labels":["a","b"],"series":[{"name":"s","values":[1]}]},{"type":"text","text":"After"}]}`},
+		{"broken.view.json", `{"title":"Broken"`},
+	},
+	"art.44": {{"loads.view.json", `{"title":"Loads","blocks":[{"type":"text","text":"Seen ![pic](http://elsewhere.example/a.png) <img src=\"http://elsewhere.example/b.png\"> <script>fetch(\"http://elsewhere.example/c\")</script>"},{"type":"callout","title":"<img src=http://elsewhere.example/d.png>","text":"[a link](http://elsewhere.example/e)"},{"type":"table","columns":["<b>c</b>"],"rows":[["<img src=http://elsewhere.example/f.png>"]]}]}`}},
+	"art.45": samplePages(),
+	"art.46": append(samplePages(), artifactEdit{"broken.view.json", `{"title":"Broken"`}),
 	"profile.15": append(manyArtifacts(270), manyPages(30)...),
 	"art.32":     {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
+}
+
+// samplePages are three pages Reef draws, and the .html page one of them holds.
+func samplePages() []artifactEdit {
+	pages := []artifactEdit{{"loan-numbers.html", `<!doctype html><h1>Loan</h1><p id="out"></p><script>out.textContent = "ran as " + origin</script>`}}
+	for _, name := range []string{"dashboard.view.json", "explainer.view.json", "report.view.json"} {
+		text, err := os.ReadFile(filepath.Join("..", "artifacts", "testdata", name))
+		if err != nil {
+			panic(err)
+		}
+		pages = append(pages, artifactEdit{name, string(text)})
+	}
+	return pages
 }
 
 // manyPages are n small web pages, which a card draws in a frame.

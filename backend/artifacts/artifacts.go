@@ -561,19 +561,17 @@ func (a *Artifacts) Block(owner string, botID int64, coding, web bool) (string, 
 	for _, art := range all[:min(len(all), _listed)] {
 		names = append(names, art.Name)
 	}
-	limit := "never use them to look for a repo, a file or data elsewhere: a job can."
-	var rule string
+	limit := "never use them to look for anything elsewhere."
+	rule := "Make small text artifacts yourself; you can't start a job, so say so for anything bigger."
 	switch {
 	case coding:
+		limit = "never use them to look for a repo, a file or data elsewhere: a job can."
 		rule = "Hand to a job (start) a page whose facts are in a repo or that needs its own code (sliders, a " +
 			"game), PDFs, spreadsheets, long reports and full rewrites, and its brief asks it for the finished " +
 			"file: you can't write .html or .svg yourself. Edit small text artifacts yourself."
 	case web:
 		rule = "A research job writes a long report and nothing else: no page, PDF or spreadsheet. Make small " +
 			"text artifacts yourself, and say so for what neither of you can make."
-	default:
-		limit = "never use them to look for anything elsewhere."
-		rule = "Make small text artifacts yourself; you can't start a job, so say so for anything bigger."
 	}
 	newest := ""
 	if len(names) > 0 {

@@ -72,7 +72,7 @@ func TestParseView(t *testing.T) {
 			`{"type":"table","columns":[` + of(20, `"c"`) + `],"rows":[` + of(1000, `[`+of(20, "1")+`]`) + `]}`,
 			`{"type":"table","columns":["c"],"rows":[]}`,
 			`{"type":"flow","nodes":[` + strings.Join(nodes, ",") + `],"edges":[]}`,
-			`{"type":"page","title":"p","file":"a.html","height":120}`,
+			`{"type":"page","file":"a.html","height":120}`,
 			`{"type":"page","title":"p","file":"a.html","height":900}`,
 			`{"type":"row","blocks":[` + of(92, `{"type":"text","text":"t"}`) + `]}`,
 		}
@@ -146,7 +146,8 @@ func TestParseView(t *testing.T) {
 				"Block 2, part 1 (row): a row can't hold a row."},
 			{"an empty row", `{"type":"row","blocks":[]}`, "Block 2 (row): blocks must be a list of blocks."},
 			{"an unknown part", `{"type":"row","blocks":[{"type":"gauge"}]}`, `Block 2, part 1: Reef has no block "gauge".`},
-			{"a page with no title", `{"type":"page","file":"a.html"}`, "Block 2 (page): title must be a string."},
+			{"a page with a number for a title", `{"type":"page","title":7,"file":"a.html"}`,
+				"Block 2 (page): title must be a string."},
 			{"a page in a folder", `{"type":"page","title":"p","file":"../a.html"}`,
 				"Block 2 (page): file must be the name of an .html artifact."},
 			{"a page that is no .html", `{"type":"page","title":"p","file":"a.md"}`,

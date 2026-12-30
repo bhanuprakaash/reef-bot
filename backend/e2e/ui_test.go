@@ -604,6 +604,11 @@ func TestUI(t *testing.T) {
 		{"art.37", nil},
 		{"art.38", nil},
 		{"art.39", nil},
+		{"art.41", nil},
+		{"art.42", nil},
+		{"art.44", nil},
+		{"art.45", nil},
+		{"art.46", nil},
 		{"jobs.45", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
@@ -719,6 +724,13 @@ func TestUI(t *testing.T) {
 		}
 		if f.id == "art.8" {
 			equal(t, "what Show in Finder opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+filepath.Join(r.artifactsDir(), "job-hunt.md")+"\n")
+		}
+		if f.id == "art.45" {
+			file := filepath.Join(r.home, "exports", fmt.Sprint(r.bot), "explainer.html")
+			equal(t, "what Export opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+file+"\n")
+			if page := readFile(t, file); !strings.HasPrefix(page, "<!doctype html>") {
+				t.Errorf("the exported page begins %.40q", page)
+			}
 		}
 		if jf.after != nil {
 			jf.after(t, r, fake)

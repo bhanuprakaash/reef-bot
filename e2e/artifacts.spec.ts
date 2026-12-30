@@ -1,5 +1,7 @@
+import { writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { chromium, type Page } from "@playwright/test";
-import { expect, type Reef, test } from "./fixtures";
+import { expect, opened, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open); backend/e2e/ui_artifacts_test.go makes the artifacts Reef's folder holds when the app opens.
@@ -17,6 +19,10 @@ import { expect, type Reef, test } from "./fixtures";
 //   art.37: note-00.md to note-59.md.
 //   art.38: guide.html, a tall page with a contents link to a part further down.
 //   art.39: dashboard.html.
+//   art.41, art.45, art.46: the pages of backend/artifacts/testdata, and loan-numbers.html, which one of
+//     them holds; art.46 has broken.view.json too. The Go side checks what art.45's Export saved.
+//   art.42: half.view.json, with two parts Reef can't draw, and broken.view.json.
+//   art.44: loads.view.json, whose words try to load things.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
 const profileTab = /\/bots\/\d+\/profile\?tab=Artifacts$/;
@@ -552,4 +558,136 @@ test("art.39 the dialog of an opened page says no network only in a window with 
   });
   await page.reload();
   await expect(dialog.getByText("Runs sealed: no network, no Reef, no cookies.")).toBeVisible();
+});
+
+test("art.41 a page Reef draws opens with its figures, charts, tables, timelines, steps and flows, and runs the page it holds sealed", async ({
+  page,
+  reef,
+}, testInfo) => {
+  await open(page, reef);
+  await toArtifact(page, "dashboard.view.json");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Job hunt" })).toBeVisible();
+  await expect(dialog.getByText("4 more than last month")).toBeVisible();
+  await expect(dialog.getByText("No reply, 12 days")).toBeVisible();
+  await expect(dialog.getByText("Answer Northwind")).toBeVisible();
+  await opened(dialog);
+  await page.screenshot({ path: testInfo.outputPath("page-dashboard.png") });
+
+  const chart = dialog.getByRole("application", { name: "Applications and replies a week" });
+  const box = await chart.boundingBox();
+  await chart.hover({ position: { x: (box?.width ?? 0) - 40, y: 80 } });
+  await expect(chart.locator("[aria-live]")).toHaveText("Dec 153Applications1Replies");
+  await page.mouse.move(0, 0);
+  await chart.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(chart.locator("[aria-live]")).toHaveText("Oct 205Applications1Replies");
+  await page.goBack();
+
+  await page.getByRole("link", { name: /report\.view\.json/ }).click();
+  await expect(dialog.getByRole("heading", { name: "What was compared" })).toBeVisible();
+  await expect(
+    dialog.getByRole("img", {
+      name: "How a photo is copied: Mac to Disk at home, every hour; Mac to Cloud, each night; Disk at home to Restore, lost Mac; Cloud to Restore, fire",
+    }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("application", { name: "Cost over three years" })).toBeVisible();
+  await page.goBack();
+
+  await page.getByRole("link", { name: /explainer\.view\.json/ }).click();
+  await dialog.getByRole("button", { name: "2. Interest comes first" }).click();
+  await expect(dialog.getByText("At the start you owe the most")).toBeVisible();
+  const frame = dialog.locator("iframe");
+  await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+  await expect(frame.contentFrame().getByText("ran as null")).toBeVisible();
+});
+
+test("art.42 a part Reef can't draw says why in its place and the rest is drawn; a file that is no page says why and shows its text", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await toArtifact(page, "half.view.json");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("note")).toHaveText([
+    'This part can\'t be shown. Block 2: Reef has no block "gauge".',
+    "This part can't be shown. Block 3 (chart): each series needs one value a label.",
+  ]);
+  await expect(dialog.getByText("Before", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("After", { exact: true })).toBeVisible();
+  await page.goBack();
+
+  await page.getByRole("link", { name: /broken\.view\.json/ }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "This file is not valid JSON: unexpected end of JSON input.",
+  );
+  await expect(dialog.locator("pre")).toHaveText('{"title":"Broken"');
+  await expect(dialog.getByRole("button", { name: "Export" })).toHaveCount(0);
+});
+
+test("art.44 an opened page Reef draws loads nothing from outside Reef, and shows no HTML and no images", async ({
+  page,
+  reef,
+}) => {
+  const asked: string[] = [];
+  page.on("request", (r) => asked.push(new URL(r.url()).origin));
+  await open(page, reef);
+  await toArtifact(page, "loads.view.json");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Seen")).toBeVisible();
+  await expect(dialog.getByRole("cell")).toHaveText("<img src=http://elsewhere.example/f.png>");
+  await expect(dialog.getByRole("link", { name: "a link" })).toBeVisible();
+  await expect(dialog.locator("img, script, iframe")).toHaveCount(0);
+  expect(new Set(asked)).toEqual(new Set([new URL(reef.url).origin]));
+});
+
+test("art.45 Export saves a page Reef draws as one file that opens without Reef, runs no script and loads nothing", async ({
+  page,
+  reef,
+  browser,
+}, testInfo) => {
+  await open(page, reef);
+  await toArtifact(page, "explainer.view.json");
+  const dialog = page.getByRole("dialog");
+  const saved = page.waitForResponse(/\/export$/);
+  await dialog.getByRole("button", { name: "Export" }).click();
+  const answer = await saved;
+  expect(answer.status()).toBe(204);
+
+  const file = testInfo.outputPath("explainer.html");
+  await writeFile(file, answer.request().postData() ?? "");
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const alone = await context.newPage();
+  const asked: string[] = [];
+  alone.on("request", (r) => asked.push(r.url()));
+  await alone.goto(pathToFileURL(file).href);
+  await expect(alone).toHaveTitle("How a home loan is paid off");
+  await expect(alone.getByText("The bank picks one monthly amount")).toBeVisible();
+  await expect(alone.getByText("An extra payment goes to the loan alone")).toBeVisible();
+  await expect(
+    alone.getByText("Try your own numbers: open loan-numbers.html in Reef to use it."),
+  ).toBeVisible();
+  await expect(alone.locator("script, iframe, button")).toHaveCount(0);
+  await expect(alone.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)");
+  expect(asked).toEqual([pathToFileURL(file).href]);
+  await alone.screenshot({ path: testInfo.outputPath("page-exported.png"), fullPage: true });
+  await context.close();
+});
+
+test("art.46 the card of a page Reef draws shows it small and runs no page it holds; one Reef can't read shows its type", async ({
+  page,
+  reef,
+}, testInfo) => {
+  await open(page, reef);
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  await expect(previewOf(page, /dashboard\.view\.json/).locator("h1")).toHaveText("Job hunt");
+  await expect(previewOf(page, /report\.view\.json/).locator("h1")).toHaveText(
+    "Which backup plan for the family photos",
+  );
+  const explainer = previewOf(page, /explainer\.view\.json/);
+  await expect(explainer.getByText("Open to use.")).toBeAttached();
+  await expect(explainer.locator("iframe")).toHaveCount(0);
+  await expect(previewOf(page, /broken\.view\.json/)).toHaveText("JSON");
+  await page.screenshot({ path: testInfo.outputPath("page-cards.png") });
 });

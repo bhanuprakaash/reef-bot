@@ -770,7 +770,7 @@ func TestBlock_webOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"never use them to look for a repo, a file or data elsewhere: a job can. When Sam would rather look than read",
+		"never use them to look for anything elsewhere. When Sam would rather look than read",
 		"only numbers you have. A research job writes a long report and nothing else: no page, PDF or " +
 			"spreadsheet. Make small text artifacts yourself, and say so for what neither of you can make. " +
 			"You can't delete an artifact",
