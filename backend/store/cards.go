@@ -71,9 +71,11 @@ type NewCard struct {
 type Told func(c Card) string
 
 // _notReasked leaves out a card the owner discarded when run ? holds a message they sent after that, as
-// they may be asking for it. A send is never left out: cards.8.
+// they may be asking for it. A send is never left out: cards.8. Event ids give the order, as both can
+// come in one millisecond.
 const _notReasked = ` AND NOT (c.kind != 'send' AND c.state = 'discarded' AND EXISTS (SELECT 1 FROM events m
-	WHERE m.bot_id = c.bot_id AND m.run_id = ? AND m.source = 'chat' AND m.created_at > c.updated_at))`
+	JOIN events d ON d.bot_id = c.bot_id AND d.source = 'card' AND d.source_id = 'c' || c.id AND m.id > d.id
+	WHERE m.bot_id = c.bot_id AND m.run_id = ? AND m.source = 'chat'))`
 
 // AddCard stores a pending card for the run unless the run already has it: a card of the same
 // kind and key whose after_event the run took, which a retried run finds again. existing is that

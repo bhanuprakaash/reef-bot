@@ -177,8 +177,11 @@ func TestCards_retryFindsItsCard(t *testing.T) {
 		if !existing || got.ID != c.ID {
 			t.Errorf("the retry's card %+v, existing %v, want the discarded card %d", got, existing, c.ID)
 		}
-		time.Sleep(2 * time.Millisecond) // the message is stamped in whole milliseconds
 		if err := s.AddMessage(t.Context(), bot, "m2", "do keep that"); err != nil {
+			t.Fatal(err)
+		}
+		// A quick message can come in the millisecond of the discard.
+		if _, err := s.db.ExecContext(t.Context(), "UPDATE events SET created_at = (SELECT updated_at FROM cards)"); err != nil {
 			t.Fatal(err)
 		}
 		if _, got, existing = again(retry.RunID); existing == asked || (got.ID == c.ID) == asked {
