@@ -1682,19 +1682,19 @@
           "count": 1
         }
       ],
-      "grader_model": "claude-haiku-5-5",
+      "grader_model": "",
       "inputs": "4a6add968ed205c5ec46929ecbcb19f99b4238cd4b37279de3362ca8608945c6",
-      "latency_ms_max": 10860,
-      "latency_ms_p50": 10256,
+      "latency_ms_max": 12536,
+      "latency_ms_p50": 10854,
       "model": "claude-sonnet-5-6",
-      "passed": 2,
-      "runs": 3,
+      "passed": 5,
+      "runs": 6,
       "tier": "regression",
-      "tokens_per_run": 13073,
+      "tokens_per_run": 13074,
       "tool_calls_per_run": 1,
       "toolsearch_calls_per_run": 0,
       "turns_per_run": 2,
-      "usd_per_run": 0.024491666666666665
+      "usd_per_run": 0.024337
     },
     "TestEval/artifacts_page_edit: a number put right in a page changes that page": {
       "area": "artifacts",
@@ -3073,17 +3073,17 @@
       ],
       "grader_model": "",
       "inputs": "8ab4d424d6ef859c1fa8360dcef3089ecc3aa1c68f9b2a5632fec89438b37548",
-      "latency_ms_max": 14539,
-      "latency_ms_p50": 10810,
+      "latency_ms_max": 15820,
+      "latency_ms_p50": 11711,
       "model": "claude-sonnet-5-6",
-      "passed": 2,
-      "runs": 3,
+      "passed": 5,
+      "runs": 6,
       "tier": "regression",
-      "tokens_per_run": 4348,
-      "tool_calls_per_run": 6.333333333333333,
+      "tokens_per_run": 4467,
+      "tool_calls_per_run": 6.666666666666667,
       "toolsearch_calls_per_run": 0,
-      "turns_per_run": 3,
-      "usd_per_run": 0.022843433333333333
+      "turns_per_run": 3.3333333333333335,
+      "usd_per_run": 0.024886999999999996
     },
     "TestEvalTidy/207 A 2,000-line people.md is merged to one line per person and keeps every open promise, date and link": {
       "area": "tidy",
