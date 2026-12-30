@@ -35,6 +35,7 @@ var (
 
 // record is a stored sign-in, as the refresh reads it.
 type record[R any] interface {
+	comparable
 	tokens() (access, refresh string, expires time.Time)
 	// lost is the record without its tokens: who signed in stays.
 	lost() R
@@ -155,14 +156,15 @@ func refresh[R record[R]](ctx context.Context, c *Connections, p provider[R]) (s
 }
 
 // drop drops the stored tokens of a connection that rejected token, as a refused refresh does, and
-// is true; it is false, and changes nothing, when another token has replaced that one since, as a
-// refresh by another bot does: that sign-in is fine.
+// is true, also when another run's drop came first. It is false, and changes nothing, when another
+// token has replaced that one since, as a refresh by another bot does, or the owner signed out.
 func drop[R record[R]](c *Connections, p provider[R], token string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	rec, err := p.read(c.home)
 	if access, _, _ := rec.tokens(); err == nil && access != token {
-		return false
+		var none R
+		return access == "" && rec != none
 	}
 	if err == nil {
 		err = p.write(c.home, rec.lost())

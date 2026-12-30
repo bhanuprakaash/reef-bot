@@ -22,7 +22,7 @@ lives with the evals, not here.
 - `slack.16` A Slack tool on neither list has no schema in the request, and a call to it is denied at the gate.
 - `slack.17` Connect signs the owner in to Slack in the browser, with PKCE and no client secret, and keeps the token in the keychain under an entry named for the home (`slack:<home>`).
 - `slack.18` The browser's return needs no cookie. A wrong or reused state is refused and leaves the open sign-in alone, one over 10 minutes old is dropped, and a refusal at Slack shows on the row.
-- `slack.19` A due token is refreshed before a run, once for all who need it. A token or refresh that Slack rejects drops the sign-in, and the next reply gets the sign-in line, once.
+- `slack.19` A due token is refreshed before a run, once for all who need it. A token or refresh that Slack rejects drops the sign-in, and the next chat reply gets the sign-in line, once, also when a routine found it.
 - `slack.20` Sign out deletes the token; the bots keep their Slack switch.
 
 ## GitHub

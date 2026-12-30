@@ -714,6 +714,12 @@ func (wk *Worker) engineFor(c store.Claim) engine.Config {
 func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res engine.Result,
 	pl prompt.Plan, outside store.Reads, t toolset) error {
 	meta := store.Meta{CostUSD: res.CostUSD - pl.Spent, Duration: res.Duration, Turns: res.Turns}
+	var rejected []string // asked after a timer run too: a bot that only has routines finds a lost sign-in
+	for _, name := range res.Down {
+		if token, ok := t.tokens[name]; ok && wk.conn.Rejected(ctx, name, token) {
+			rejected = append(rejected, name)
+		}
+	}
 	if c.Timer == nil {
 		answer, asked, err := wk.store.Answer(ctx, c.RunID)
 		if err != nil {
@@ -722,12 +728,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		if asked {
 			res.Reply, res.LastTool = answer, ""
 		}
-		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
-		for _, name := range res.Down {
-			if token, ok := t.tokens[name]; ok && wk.conn.Rejected(ctx, name, token) {
-				signIn = append(signIn, name)
-			}
-		}
+		signIn := slices.Concat(res.NeedsAuth, t.signedOut, rejected)
 		noSlack := wk.noSlack(c, res, t, signIn) // before the quiet ones leave signIn
 		signIn = slices.DeleteFunc(signIn, func(name string) bool { return wk.quiet(c, t, name) })
 		base := pl.Base

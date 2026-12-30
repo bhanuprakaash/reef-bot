@@ -168,7 +168,7 @@ type Run struct {
 	// Tokens are the tokens the run's servers got, by connection name; one with no token has none.
 	Tokens map[string]string
 	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
-	// server for them: "github".
+	// server for them.
 	SignedOut []string
 }
 

@@ -21,7 +21,7 @@ import (
 
 const (
 	// _slackClientID is Reef's public Slack app: a sign-in with PKCE, no secret.
-	_slackClientID = ""
+	_slackClientID = "4481473092404.13038166131953"
 	_slackScope    = "search:read.public search:read.private search:read.mpim search:read.im " +
 		"search:read.files search:read.users channels:history groups:history mpim:history im:history " +
 		"channels:read groups:read mpim:read im:read users:read users:read.email " +
@@ -31,6 +31,8 @@ const (
 
 	// _slackSignInWindow is how long a sign-in waits for the owner at Slack before it is dropped.
 	_slackSignInWindow = 10 * time.Minute
+	// _slackExchangeLimit is how long Reef's own requests after that may take.
+	_slackExchangeLimit = 30 * time.Second
 )
 
 // slackSigning is a browser sign-in waiting for Slack to send the owner back.
@@ -175,6 +177,9 @@ func (c *Connections) CompleteSlack(ctx context.Context, state, code, denied str
 	s.spent = true
 	c.mu.Unlock()
 
+	// The code works once, so the owner closing the tab doesn't cut the exchange.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), _slackExchangeLimit)
+	defer cancel()
 	rec, err := c.exchangeSlack(ctx, s, code, denied)
 
 	c.mu.Lock()
@@ -187,7 +192,7 @@ func (c *Connections) CompleteSlack(ctx context.Context, state, code, denied str
 		err = writeSlack(c.home, rec)
 	}
 	switch {
-	case denied != "":
+	case denied == "access_denied":
 		c.slackError = "Slack didn't allow the sign-in."
 	case err != nil:
 		c.log.Warn("Slack sign-in failed", "err", err)
@@ -198,7 +203,7 @@ func (c *Connections) CompleteSlack(ctx context.Context, state, code, denied str
 
 func (c *Connections) exchangeSlack(ctx context.Context, s *slackSigning, code, denied string) (SlackRecord, error) {
 	if denied != "" {
-		return SlackRecord{}, errSignInEnded
+		return SlackRecord{}, fmt.Errorf("%w: %q", errSignInEnded, denied)
 	}
 	start := time.Now().UTC()
 	var reply tokenReply

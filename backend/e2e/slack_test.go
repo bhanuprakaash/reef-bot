@@ -469,6 +469,31 @@ func TestSlack(t *testing.T) {
 		}
 	})
 
+	t.Run("slack.19 a routine whose Slack token was revoked drops the sign-in, and the next chat reply has the line", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		slack := newSlack(t, fake, fakeslack.Config{})
+		r := start(t, t.TempDir(), fake)
+		r.connect(t, `["slack"]`)
+		talk := newTalk(t, r, fake)
+		routine := r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+		slack.Revoke()
+
+		fake.Queue(fakeapi.Reply{Text: "Nothing."})
+		r.runNow(t, routine.ID)
+		timerRunsEnded(t, r.home, fake, 1)
+		if got := r.connections(t)[0].Status; got != "needs-auth" {
+			t.Fatalf("Slack is %s after the routine, want needs-auth", got)
+		}
+		talk.say(t)
+		snap := talk.feed.until(t, "the reply", func(s api.Snapshot) bool {
+			return len(s.Messages) > 0 && strings.HasPrefix(s.Messages[len(s.Messages)-1].Text, "Done.")
+		})
+		if got := snap.Messages[len(snap.Messages)-1].Text; got != "Done.\n\n"+_signIn {
+			t.Errorf("reply %q, want the sign-in line", got)
+		}
+	})
+
 	t.Run("slack.20 sign out deletes the token and the bots keep their switch", func(t *testing.T) {
 		t.Parallel()
 		r, _, _ := startSlack(t, fakeslack.Config{})

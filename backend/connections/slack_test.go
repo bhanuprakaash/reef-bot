@@ -126,6 +126,15 @@ func TestSlackRefresh(t *testing.T) {
 		if got, err := ReadSlack(home); err != nil || got != (SlackRecord{Team: fakeslack.Team}) {
 			t.Errorf("the record is %+v, %v, want the tokens dropped and the team kept", got, err)
 		}
+		if !c.SlackRejected(ctx, "xoxe.xoxp-1") {
+			t.Error("another run dropped the same token first, want this run to get the sign-in line too")
+		}
+		if err := c.SignOutSlack(); err != nil {
+			t.Fatal(err)
+		}
+		if c.SlackRejected(ctx, "xoxe.xoxp-1") {
+			t.Error("the owner signed out, want no sign-in line")
+		}
 
 		if err := writeSlack(home, rec); err != nil {
 			t.Fatal(err)
