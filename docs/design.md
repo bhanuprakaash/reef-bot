@@ -225,9 +225,9 @@ carry instructions.
   `ToolSearch` call first, one more model call before a search.
 - **Which connectors are down is read from `mcpServerStatus` at the end of the run:** a server
   still `pending` is never down, so it adds no failed line and the next run resumes the session.
-- **Slack signs in through the owner's browser** with PKCE and no client secret, for read scopes and
-  `chat:write`. reefd calls Slack only to sign in and to ask whether a token is rejected, and gives
-  a run Slack's server with the token in a header. Such headers are kept in memory, never logged.
+- **Slack signs in through the owner's browser** with their own Slack app (Reef ships no Client ID),
+  PKCE and no secret, for read scopes and `chat:write`. reefd calls Slack only to sign in and to ask
+  whether a token is rejected. A run's server gets it in a header, kept in memory, never logged.
 - **No `WebFetch` in a bot's run:** a fetched address can leak what the bot knows.
 
 ## Jobs
