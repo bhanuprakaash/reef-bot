@@ -629,8 +629,8 @@ type JobDetail struct {
 	Error string `json:"error"`
 	// Verdict is the verifier's: "pass", "fail" or "blocked"; "" until it has run.
 	Verdict string `json:"verdict"`
-	// Checks are the commands the job was told to check its work with and the exit code each gave;
-	// in the order given.
+	// Checks are the commands the brief named or, when it named none, the tests the verifier found, and
+	// the exit code each gave; in the order given.
 	Checks []JobCheck `json:"checks"`
 	// Push is the outcome of the push as stored, "" until there is one: the PR's URL, "pushed, no
 	// PR (…)", "pushed, PR not opened: …", "pushed, PR not checked: …" or "not pushed: …". PR is the

@@ -37,7 +37,11 @@ var (
 	_checksHeading = regexp.MustCompile(`(?m)^## Checks\b:?`)
 	// _bullet is the list mark a line under it may start with, _none the line of a repo with no tests.
 	_bullet = regexp.MustCompile(`^([-*]|\d+\.)\s+`)
-	_none   = regexp.MustCompile(`(?i)^none\b`)
+	_none   = regexp.MustCompile(`(?i)^none\.?(\s*[(–—-].*)?$`)
+	// _quoted is the text of a command whose operators don't act on its exit code, _masked what in the
+	// rest makes that code another command's: a pipe, "||", ";", a new line or "&" (not "&&", "2>&1" or "&>").
+	_quoted = regexp.MustCompile(`(?s)\\.|'[^']*'|"(?:\\.|[^"\\])*"|\$\([^()]*\)`)
+	_masked = regexp.MustCompile(`[|;\n]|(?:^|[^&>])&(?:$|[^&>])`)
 )
 
 // check is a command of the brief or, when it names none, one the verifier listed; Exit is nil while
@@ -252,6 +256,13 @@ func (r *Runner) verify(ctx context.Context, j store.Job, b Brief, model, verifi
 	if len(b.Check) == 0 {
 		listed, said := listedChecks(res.Reply)
 		for _, cmd := range listed {
+			if _masked.MatchString(_quoted.ReplaceAllString(cmd, "")) {
+				if v.verdict == _pass {
+					v.verdict = _blocked
+				}
+				v.summary += "\nIts exit code is not the tests' own: " + cmd
+				continue
+			}
 			v.checks = append(v.checks, check{Command: cmd, Exit: seen[cmd].Exit})
 		}
 		if !said && v.verdict == _pass {

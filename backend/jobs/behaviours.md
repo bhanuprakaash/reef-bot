@@ -86,7 +86,7 @@ lives with the evals, not here.
 - `jobs.50` ~~A code job that moves a ref other than its own branch (`git update-ref refs/heads/main`) fails with the ref named, with no verifier and no push; another job's `reef/` branch moving doesn't fail it.~~ Retired: the sandbox refuses the write, so no ref moves; replaced by `jobs.67`.
 - `jobs.29` The verifier has no edit tools and can't commit, branch or tag; a check may write in its checkout.
 - `jobs.118` With no `check` in the brief the verifier is told to find the repo's own tests, and those it lists are the job's checks, each once, with the exit codes our code read; `done` when all exit 0.
-- `jobs.119` A listed test that exited non-zero fails the job though the verifier says pass, also when a later run of it passed; a listed command that never ran, or a pass that doesn't say what it ran, blocks it.
+- `jobs.119` A listed test that exited non-zero fails the job though the verifier says pass, also when a later run of it passed; a listed command that never ran, or whose exit code is not the tests' own (a pipe, `||`, `;` or `&`), or a pass that doesn't say what it ran, blocks it.
 - `jobs.120` A repo with no tests (`none`) is judged on the acceptance lines and has no checks.
 
 - `jobs.54` A code job whose branch is still at its base (it committed nothing) fails with "committed nothing: …": no verifier, no push.

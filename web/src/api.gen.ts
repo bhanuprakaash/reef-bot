@@ -797,8 +797,8 @@ export interface JobDetail {
    */
   verdict: string;
   /**
-   * Checks are the commands the job was told to check its work with and the exit code each gave;
-   * in the order given.
+   * Checks are the commands the brief named or, when it named none, the tests the verifier found, and
+   * the exit code each gave; in the order given.
    */
   checks: JobCheck[];
   /**
