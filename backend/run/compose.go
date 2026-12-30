@@ -1370,14 +1370,14 @@ var _sentences = map[string]string{
 	"read_progress":     "Opening a saved draft…",
 	"save_progress":     "Saving a draft…",
 	"drop_progress":     "Removing a draft…",
-	"set_persona":       "Proposing your job…",
+	"set_persona":       "Writing up your job…",
 	"ask":               "Thinking of a question…",
 	"read_skill":        "Opening one of your skills…",
 	"set_skill":         "Saving a skill…",
 	"schedule_followup": "Setting a follow-up…",
 	"list_timers":       "Checking your routines and follow-ups…",
 	"cancel_followup":   "Cancelling a follow-up…",
-	"set_routine":       "Preparing a routine for your approval…",
+	"set_routine":       "Preparing a routine…",
 }
 
 // sentence is the status line for a tool call ("server.tool"), written by our code; a tool without
