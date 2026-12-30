@@ -72,3 +72,7 @@ lives with the evals, not here.
 - `cards.71` A change whose run read from outside between the gate and the call waits on a card, and the call's result says so, not as an error.
 - `cards.72` A held result of a follow-up, skill or job card, a `people.md` card or the setup persona's card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.
 - `cards.73` A change that applied at once and that the bot makes again in the same turn, after changing it back, applies nothing; the call says it was already made in this turn.
+- `cards.74` A card that applied at once shows what it wrote ("Remembered: <text>", "Forgot: <old>", or the kind's usual words) with Show and Undo: Show opens into view, read only, what the card would have shown while waiting; Undo puts it back with no confirm, and the line reads "Undone: <words>" with Show and no Undo, also after a reload.
+- `cards.75` A refused Undo says "Couldn't undo: <why>." with the texts "Before", "What the bot saved" and "Now" ("None" for none; a long one scrolls) and keeps Undo; an Undo that doesn't reach Reef says so.
+- `cards.76` A card the owner clicked has no Show and no Undo.
+- `cards.77` A routine card that applied at once and names a source that is off has Turn on while it can be undone.

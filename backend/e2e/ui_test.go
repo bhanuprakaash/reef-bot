@@ -144,6 +144,8 @@ func TestUI(t *testing.T) {
 		"cards.50": func(*testing.T, *fakeslack.Server) {},
 		"cards.60": func(*testing.T, *fakeslack.Server) {},
 		"cards.61": func(*testing.T, *fakeslack.Server) {},
+		"cards.76": func(*testing.T, *fakeslack.Server) {},
+		"cards.77": func(*testing.T, *fakeslack.Server) {},
 		// The flows whose change has to wait read #eng first.
 		"bots.36":   func(*testing.T, *fakeslack.Server) {},
 		"cards.20":  func(*testing.T, *fakeslack.Server) {},
@@ -436,6 +438,32 @@ func TestUI(t *testing.T) {
 			return append(out, fakeapi.Reply{Text: "Cards are up."}, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_sent",
 				Name: "mcp__slack__slack_send_message", Input: `{"channel_id":"U_LENA","message":"Offer letter"}`}},
 				fakeapi.Reply{Text: "Sent."})
+		}},
+		{"cards.74", func(chan struct{}) []fakeapi.Reply {
+			_, at, _ := inDays(2)
+			var out []fakeapi.Reply
+			for i, c := range []call{
+				remember("me.md", "Likes oat milk"),
+				editMe("- Reviews PRs at 9\n", ""),
+				setPersona("You keep Sam on top of Slack. You also track #releases."),
+				setRoutine("Morning brief", "weekdays 08:30", "Say good morning.", ""),
+				scheduleCall("check-ravi", at, "Did Ravi reply?"),
+				setSkillCall("status-update", "Writes the status update.",
+					"1. Read loops.md.\n2. Blocked first, then Shipped."),
+			} {
+				out = append(out, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: c.name, Input: c.input}})
+			}
+			return append(out, fakeapi.Reply{Text: "All done."})
+		}},
+		{"cards.75", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{saved(1, "me.md", "Likes oat milk"), {Text: "All done."}}
+		}},
+		{"cards.76", func(chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Tool: &outside}, saved(1, "me.md", "Likes oat milk"), {Text: "All done."}}
+		}},
+		{"cards.77", func(chan struct{}) []fakeapi.Reply {
+			c := setRoutine("Eng brief", "daily 09:00", "Read #eng and tell Sam what is new.", "")
+			return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "All done."}}
 		}},
 		{"cards.21", stack},
 		{"cards.22", stack},
