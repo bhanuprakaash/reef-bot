@@ -434,7 +434,13 @@ function Card({
           className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-ui tabular-nums ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
         >
           <Icon name={tones[ended.tone].icon} size={14} />
-          <span className={card.job ? "min-w-0 max-w-110 truncate" : "min-w-0"}>{ended.words}</span>
+          <span
+            className={
+              card.job && card.state === CardDone ? "min-w-0 max-w-110 truncate" : "min-w-0"
+            }
+          >
+            {ended.words}
+          </span>
           {card.state === CardStale && (
             <button
               type="button"

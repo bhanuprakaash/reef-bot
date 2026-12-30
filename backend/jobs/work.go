@@ -311,7 +311,7 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 	return spec
 }
 
-// work runs a run of the job and ends the job as it ended, unless the owner stopped it (Stop wrote
+// work runs a run of the job and ends the job as it ended, unless it was stopped (Stop wrote
 // that) or reefd is quitting (the job stays running for the next start to resume). A job its bot's
 // switches no longer allow before its session ends failed with why, running nothing; after it, the
 // job is verified as usual and not pushed. A code job gets its clone as it leaves the queue, and its

@@ -335,20 +335,21 @@ func uiFixtures() map[string]uiFixture {
 		}},
 		"jobs.62": {seed: func(t *testing.T, r *reefd) {
 			chat(1)(t, r)
-			// After m1: a pending follow-up to research job jabc125, and two the owner sent, the first stored with no goal.
-			for _, q := range []string{
-				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
-					SELECT bot_id, run_id, id, 'job', 'f1', 'Also compare the prices',
-					'{"job":"jabc125","kind":"research","goal":"Find the cheapest fares","events":[]}',
-					'pending', NULL, created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`,
-				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
-					SELECT bot_id, run_id, id, 'job', 'f2', 'Check the 2025 numbers too', '{"job":"jabc125","events":[]}',
-					'done', 'Sent.', created_at + 400, created_at + 600 FROM events WHERE source_id = 'm1'`,
-				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
-					SELECT bot_id, run_id, id, 'job', 'f3', 'And the hotels', '{"job":"jabc125","kind":"research","goal":"Find the cheapest fares","events":[]}',
-					'done', 'Sent.', created_at + 450, created_at + 600 FROM events WHERE source_id = 'm1'`,
+			// After m1: a pending follow-up to a research job and one to a code job, two the owner sent, the
+			// first stored with no goal, and one that failed.
+			const busy = "Job jabc126 is waiting for a slot with the owner's last message; send more once it runs."
+			long := "Find the cheapest fares from Bangalore to Delhi, " + strings.Repeat("with and without a bag, ", 9)
+			for i, c := range []struct{ kind, goal, text, state, result string }{
+				{"research", long, "Also compare the prices", "pending", ""},
+				{"code", "Fix the retry", "Also add a test", "pending", ""},
+				{"", "", "Check the 2025 numbers too", "done", "Sent."},
+				{"research", long, "And the hotels", "done", "Sent."},
+				{"code", "Fix the retry", "And the docs", "failed", busy},
 			} {
-				exec(t, r, q)
+				exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'job', ?, ?, json_object('job', 'jabc125', 'kind', ?, 'goal', ?, 'events', json('[]')),
+					?, ?, created_at + ?, created_at + 600 FROM events WHERE source_id = 'm1'`,
+					fmt.Sprintf("f%d", i), c.text, c.kind, c.goal, c.state, c.result, 400+i)
 			}
 		}},
 		"avatar.3": {seed: func(t *testing.T, r *reefd) {

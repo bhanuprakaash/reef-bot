@@ -22,7 +22,7 @@ export function JobReply({
           <button
             key={j.id}
             type="button"
-            aria-label={`Open job ${j.goal || j.id}, ${stateLabel(j.state)}`}
+            aria-label={`Open job ${j.goal || jobName(j.kind)}, ${stateLabel(j.state)}`}
             onClick={() => onOpen(j.id)}
             className={`${badge} max-w-110 min-w-0`}
           >

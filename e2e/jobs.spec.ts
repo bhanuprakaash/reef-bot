@@ -128,6 +128,12 @@ test("jobs.57 a job-end reply carries a badge with the job's goal, its state and
     await expect(other).toHaveText(`${goal}· done`);
     await expect(other.getByRole("img", crab)).toBeVisible();
   }
+
+  await reef.hook();
+  await page.reload();
+  for (const name of ["coding", "explore", "research"]) {
+    await expect(page.getByRole("button", { name: `Open job ${name} job, done` })).toBeVisible();
+  }
 });
 
 test("jobs.107 a job open in the side panel lists each run's files not saved, with Show in Finder", async ({
@@ -232,16 +238,26 @@ test("jobs.62 a follow-up card says it continues its research job, with Send", a
   reef,
 }) => {
   await open(page, reef);
-  const pending = page.locator('article[data-card][data-state="pending"]');
+  const cards = page.locator('article[data-card][data-state="pending"]');
+  await expect(cards).toHaveCount(2);
+  const [pending, code] = [cards.first(), cards.last()];
   await expect(pending.getByText("More work for a research job", { exact: true })).toBeVisible();
-  await expect(pending).toContainText("GoalFind the cheapest fares");
+  await expect(code.getByText("More work for a coding job", { exact: true })).toBeVisible();
+  const goal = pending.getByText(/^Find the cheapest fares/);
+  const oneLine = (await code.getByText("Fix the retry").boundingBox())?.height ?? 0;
+  expect((await goal.boundingBox())?.height).toBeCloseTo(2 * oneLine, 0);
   await expect(pending.getByRole("img", crab)).toBeVisible();
   await expect(pending).toContainText("Not sent yet");
   await expect(pending.getByRole("button")).toHaveText(["Send", "Discard"]);
-  await expect(page.locator('[data-card][data-state="done"]')).toHaveText([
-    "Sent to the research job",
-    "Sent to: Find the cheapest fares",
-  ]);
+
+  const sent = page.locator('[data-card][data-state="done"]');
+  await expect(sent).toHaveText(["Sent to the research job", /^Sent to: Find the cheapest fares/]);
+  expect((await sent.last().boundingBox())?.height).toBeLessThanOrEqual(36);
+  const failed = page.locator('[data-card][data-state="failed"]');
+  await expect(failed).toContainText("send more once it runs.");
+  const why = failed.getByText(/^Not done — /);
+  expect(await why.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
   await pending.getByRole("button", { name: "Discard" }).click();
   await expect(page.locator('[data-card][data-state="discarded"]')).toHaveText("Discarded");
 });

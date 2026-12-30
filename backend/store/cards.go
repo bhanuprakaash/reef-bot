@@ -77,9 +77,9 @@ const _notReasked = ` AND NOT (c.kind != 'send' AND c.state = 'discarded' AND EX
 
 // AddCard stores a pending card for the run unless the run already has it: a card of the same
 // kind and key whose after_event the run took, which a retried run finds again. existing is that
-// card, in its state now, and nothing is stored; one that is no send, and that the owner discarded and has written since, is not it.
-// Otherwise the bot's older pending cards that n replaces end as replaced, each telling the bot by
-// told, in the same transaction. The run must still hold its events.
+// card, in its state now, and nothing is stored; one that is no send, and that the owner discarded and
+// has written since, is not it. Otherwise the bot's older pending cards that n replaces end as
+// replaced, each telling the bot by told, in the same transaction. The run must still hold its events.
 func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 	told Told) (c Card, existing bool, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {

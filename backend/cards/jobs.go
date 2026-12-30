@@ -51,7 +51,8 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 	})
 }
 
-// ProposeJobFollowUp turns the bot's follow_up of job j, made after an outside read, into a card: a research job's words leave the Mac as search queries, and a code job's work is pushed to its
+// ProposeJobFollowUp turns the bot's follow_up of job j, made after an outside read, into a
+// card: a research job's words leave the Mac as search queries, and a code job's work is pushed to its
 // PR.
 func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner string, j store.Job, words string,
 	events []int64, read store.Reads) (protocol.CanUseToolResult, error) {
