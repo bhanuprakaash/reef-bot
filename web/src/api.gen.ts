@@ -242,6 +242,15 @@ export interface CreateBot {
  */
 export const MostPinned = 15;
 /**
+ * CodeJobSlots is how many code jobs run at once; the rest are queued.
+ */
+export const CodeJobSlots = 3;
+/**
+ * OtherJobSlots is how many explore and research jobs run at once, beside the code jobs, which are
+ * heavy; the rest are queued.
+ */
+export const OtherJobSlots = 2;
+/**
  * UpdateBot changes the fields that are set. Pinned true pins the bot if it is not pinned; false
  * unpins it. With MostPinned bots pinned, or more from before there was a limit, a new pin is refused.
  */

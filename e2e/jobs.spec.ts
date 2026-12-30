@@ -15,6 +15,7 @@ import { expect, type Reef, test } from "./fixtures";
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
 //     "Job E" are queued behind them. reef.hook(state) with state done|failed|needs_input|stuck|stopped has the
 //     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
+//   jobs.116: "Research A" and "Research B" work until the session ends; "Research C" is queued.
 //   jobs.107: "Fix the payments retry backoff" in payments-api leaves the folder site and ends with "Your
 //     retry fix is done.", one model call more than a code job's six. reef.hook() has it read as
 //     followed up, its second run having left trace.log.
@@ -288,7 +289,7 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
   const queued = job.getByText("Queued · 1 ahead", { exact: true });
   await expect(queued).toHaveCSS("color", colours.label);
   await expect(
-    job.getByText("Starts when a slot frees: at most 3 jobs run at once."),
+    job.getByText("Starts when a slot frees: at most 3 code jobs run at once."),
   ).toBeVisible();
   await expect(job.getByText("payments-api · code · Sonnet", { exact: true })).toBeVisible();
   await crabStill();
@@ -423,6 +424,36 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
     "href",
     "https://github.com/acme/payments-api/pull/41",
   );
+  // A follow-up that was not pushed says so beside the PR an earlier run opened.
+  await reef.hook("unpushed");
+  await page.reload();
+  await openPanel();
+  await side.getByRole("button", { name: /^View all jobs/ }).click();
+  await section("All jobs").getByRole("button").filter({ hasText: goal }).click();
+  await expect(jobRegion(page).getByText("Draft PR #41", { exact: true })).toBeVisible();
+  await expect(
+    jobRegion(page).getByText("not pushed: Coding is off for this bot", { exact: true }),
+  ).toBeVisible();
+});
+
+test("jobs.116 a queued research job's panel names the limit of its own kind", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await allowWeb(page, reef);
+  for (const g of ["Research A", "Research B", "Research C"]) await startJob(page, reef, g);
+
+  await page.getByRole("button", { name: "Show side panel" }).click();
+  await panel(page)
+    .getByRole("region", { name: "Up next", exact: true })
+    .getByRole("button", { name: /^Research C/ })
+    .click();
+  await expect(
+    jobRegion(page).getByText(
+      "Starts when a slot frees: at most 2 explore and research jobs run at once.",
+    ),
+  ).toBeVisible();
 });
 
 test("jobs.85 a job that failed its checks shows why in the side panel, beside the report it wrote", async ({

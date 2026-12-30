@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -1109,6 +1110,31 @@ func TestWork_codingTurnedOff(t *testing.T) {
 				g.barred = func() string { return _codingOff }
 				notPushed(t, g, g.run(true))
 			})
+		}
+	})
+}
+
+func TestWork_stepOfEachPhase(t *testing.T) {
+	t.Run("jobs.115 an open page gets each phase as its step", func(t *testing.T) {
+		g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+		var mu sync.Mutex
+		var steps []string
+		g.updated = func() {
+			j, _, err := g.st.Job(context.Background(), g.bot, "j000001")
+			if err != nil {
+				t.Error(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			steps = append(steps, Row(j).Step)
+		}
+		g.run(false)
+		mu.Lock()
+		defer mu.Unlock()
+		for _, want := range []string{"verifying", "pushing"} {
+			if !slices.Contains(steps, want) {
+				t.Errorf("the steps the page was sent are %q, want one %q", steps, want)
+			}
 		}
 	})
 }

@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import {
   type Bot,
+  CodeJobSlots,
   type Job,
   JobDone,
   JobFailed,
@@ -11,6 +12,7 @@ import {
   JobRunning,
   JobStopped,
   JobStuck,
+  OtherJobSlots,
 } from "@/api.gen";
 import { Button, iconButton, link } from "@/components/button";
 import { Crab } from "@/components/crab";
@@ -142,7 +144,11 @@ export function JobPanel({
         <div className="mt-3 flex flex-1 flex-col gap-2.5 text-ui">
           {waiting && (
             <span className="text-ink-2">
-              Starts when a slot frees: at most 3 jobs run at once.
+              Starts when a slot frees: at most{" "}
+              {job.kind === "code"
+                ? `${CodeJobSlots} code`
+                : `${OtherJobSlots} explore and research`}{" "}
+              jobs run at once.
             </span>
           )}
           {job.state === JobRunning && job.step && (
@@ -171,15 +177,14 @@ export function JobPanel({
                   <span className={d.verdict === "pass" ? "text-ok" : "text-del"}>{d.verdict}</span>
                 </Fact>
               )}
-              {d.pr ? (
+              {d.pr && (
                 <Fact label="PR">
                   <a href={d.pr} target="_blank" rel="noreferrer" className={link}>
                     {prName(d.pr)}
                   </a>
                 </Fact>
-              ) : (
-                d.push && <Fact label="Push">{d.push}</Fact>
               )}
+              {d.push && d.push !== d.pr && <Fact label="Push">{d.push}</Fact>}
               {job.ended > 0 && ranRuns !== 0 && (
                 <Fact label="Ran">
                   <span className="tabular-nums">{ran.join(" · ")}</span>

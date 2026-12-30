@@ -136,6 +136,14 @@ func jobsFlows() map[string]jobsFlow {
 				}
 			},
 		},
+		// Two research jobs work until the session ends and a third is queued behind them.
+		"jobs.116": {jobs: func(chan struct{}) []uiJob {
+			return []uiJob{
+				{goal: "Research A", repo: "payments-api", kind: "research", hold: make(chan struct{})},
+				{goal: "Research B", repo: "payments-api", kind: "research", hold: make(chan struct{})},
+				{goal: "Research C", repo: "payments-api", kind: "research", queued: true},
+			}
+		}},
 		// Three jobs work until the session ends and a fourth is queued behind them; the bot sets a
 		// follow-up first (the flow's own replies).
 		"panel.5": {
@@ -163,6 +171,14 @@ func jobsFlows() map[string]jobsFlow {
 				}
 			},
 			hook: func(t *testing.T, r *reefd, state string) {
+				if state == "unpushed" { // read after "done", which left the PR
+					_, err := openDB(t, r.home).Exec(`UPDATE jobs SET push = 'not pushed: Coding is off for this bot'
+						WHERE id = (SELECT id FROM jobs ORDER BY created_at, rowid LIMIT 1)`)
+					if err != nil {
+						t.Error(err)
+					}
+					return
+				}
 				const done = `[{"command":"make test","exit":0}]`
 				const failed = `[{"command":"make test","exit":1}]`
 				const pr = "https://github.com/acme/payments-api/pull/41"

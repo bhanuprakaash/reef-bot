@@ -449,6 +449,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 				r.broke(err)
 				return
 			}
+			r.update(j.Bot)
 			end, sha = r.verified(ctx, j, b, set.JobModel, set.VerifierModel, set.VerifierUSD, &alive, end)
 		}
 		if end.State == store.JobDone { // the work is verified: neither stuck time nor a limit cuts the push
@@ -468,6 +469,7 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 				r.broke(err)
 				return
 			}
+			r.update(j.Bot)
 			end.USD = 0 // the phase kept it
 			why, err := r.allowed(write, j.Bot, j.Kind)
 			switch {

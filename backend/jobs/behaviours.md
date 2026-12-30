@@ -161,5 +161,7 @@ lives with the evals, not here.
 - `jobs.90` The report of a job stopped in the queue doesn't say how long its run took.
 - `jobs.62` A follow-up card to a research job is titled "Follow-up to Research N", with the crab, and its buttons are Send and Discard; an ended one reads "Sent to Research N", and Discard ends it as "Discarded".
 - `jobs.85` A job that failed after its session, such as on a check that exited non-zero, shows why in its detail and in the side panel ("Why"), beside the report it wrote.
+- `jobs.115` An open page gets each phase of a code job, verifying and pushing, as its step.
+- `jobs.116` A queued job's panel names its own kind's limit: 3 code jobs, or 2 explore and research jobs.
 - `jobs.63` A job's badge sits centred in the chat column above its reply, as a brief's badge does, in the bot's own colour.
 - `jobs.64` ~~Each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches.~~ Retired: a gone job's artifacts folder is removed too, so it no longer survives a start; replaced by `jobs.83`.

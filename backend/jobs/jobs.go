@@ -20,15 +20,12 @@ import (
 	"sync"
 	"time"
 
+	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/engine"
 	"reefbot/protocol"
 	"reefbot/store"
 )
-
-// _codeSlots is how many code jobs run at once, and _otherSlots how many explore and research jobs;
-// the rest are queued. Code jobs are heavy, so the others start beside them.
-const _codeSlots, _otherSlots = 3, 2
 
 // _tidyAfter is how long a job's folder, and what it left in not-saved, stay once it has ended.
 const _tidyAfter = 3 * 24 * time.Hour
@@ -223,9 +220,9 @@ func (r *Runner) recover() error {
 // busy is what a queued job of this kind waits on.
 func busy(kind string) string {
 	if kind == KindCode {
-		return fmt.Sprintf("%d code jobs are already running", _codeSlots)
+		return fmt.Sprintf("%d code jobs are already running", api.CodeJobSlots)
 	}
-	return fmt.Sprintf("%d explore and research jobs are already running", _otherSlots)
+	return fmt.Sprintf("%d explore and research jobs are already running", api.OtherJobSlots)
 }
 
 // pump starts the queued jobs while their pool has a free slot.
@@ -241,7 +238,7 @@ func (r *Runner) start() {
 	if r.ctx == nil || r.ctx.Err() != nil {
 		return
 	}
-	js, err := r.st.StartQueued(r.ctx, _codeSlots, _otherSlots)
+	js, err := r.st.StartQueued(r.ctx, api.CodeJobSlots, api.OtherJobSlots)
 	if err != nil {
 		r.broke(err)
 		return
