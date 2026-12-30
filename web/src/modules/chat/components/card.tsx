@@ -73,6 +73,9 @@ const isNamed = (label: string, name: string) =>
     (n) => plain(label).startsWith(n) && /^\s*($|[,(:])/.test(plain(label).slice(n.length)),
   );
 
+// A job in the words of a card's line: "coding job". No explore job gets a card.
+const jobName = (kind: string) => `${kind === "code" ? "coding" : "research"} job`;
+
 // How an ended card ends: one line of words and the tone it is drawn in.
 function outcome(card: CardData, zone: string): { tone: Tone; words: string } | undefined {
   const edited = card.final && card.final !== card.text;
@@ -91,8 +94,8 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
       if (card.followup) return ok(`Follow-up set: ${when(card.followup.at, zone)}`);
       const lead = edited ? "Edited and " : "";
       const job = card.job;
-      if (job?.job) return ok(`Sent to ${kindLabel(job.kind)} ${job.job}`);
-      if (job) return ok(`Started ${kindLabel(job.kind)} ${job.started ?? ""}`.trim());
+      if (job?.job) return ok(`Sent to the ${jobName(job.kind)}`);
+      if (job) return ok(`Started the ${jobName(job.kind)}`);
       switch (card.kind) {
         case CardSend:
           return ok(
@@ -101,7 +104,7 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
               : `Sent to ${card.name || card.label || card.channel} · ${at}`,
           );
         case CardMemory:
-          return ok(`${lead ? "Edited and saved to" : "Saved to"} ${card.file}`);
+          return ok(lead ? "Edited and remembered" : "Remembered");
         case CardSkill:
           return ok(`${lead ? "Edited and saved skill" : "Saved skill"} ${card.skill?.name}`);
         default:
@@ -121,7 +124,7 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
           card.kind === CardSend
             ? "May have been sent — check Slack"
             : card.kind === CardMemory
-              ? `May have been saved — check ${card.file}`
+              ? "May have been saved — check Shared memory in Settings"
               : card.kind === CardPersona
                 ? "May have been set — check the persona"
                 : card.kind === CardSkill
@@ -378,7 +381,7 @@ function Card({
   );
   const title = job ? (
     job.job ? (
-      `Follow-up to ${kindLabel(job.kind)} ${job.job}`
+      `More work for a ${jobName(job.kind)}`
     ) : (
       `${kindLabel(job.kind)} job`
     )
@@ -401,9 +404,7 @@ function Card({
   ) : card.kind === CardSend ? (
     "Slack message"
   ) : card.kind === CardMemory ? (
-    <>
-      Wants to {card.old ? "change" : "add to"} <span className="font-mono">{card.file}</span>
-    </>
+    `Wants to ${card.old ? "change what it remembers" : "remember this"}`
   ) : (
     "Job and voice"
   );
@@ -512,6 +513,11 @@ function Card({
           </>
         ) : (
           <>
+            {job?.goal && (
+              <Line label="Goal" first>
+                {job.goal}
+              </Line>
+            )}
             {job?.repo && (
               <Line label="Repo" first>
                 {job.repo} · <span className="font-mono">{job.path}</span>
@@ -524,7 +530,9 @@ function Card({
                 <Added text={shown} old={card.old ?? ""} />
               </p>
             ) : (
-              <p className={`${body} ${job?.repo ? "border-t border-line" : ""}`}>{shown}</p>
+              <p className={`${body} ${job?.repo || job?.goal ? "border-t border-line" : ""}`}>
+                {shown}
+              </p>
             )}
             {card.kind === CardMemory && card.old && (
               <p className="border-t border-line px-3 py-2 text-meta text-ink-2">

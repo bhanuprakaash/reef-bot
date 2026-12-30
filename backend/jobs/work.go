@@ -531,7 +531,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	if b, err := os.ReadFile(filepath.Join(from, _kept)); err == nil {
 		end.Artifacts = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	}
-	if name := reportName(goal(j)); j.Kind == KindResearch && answered(end) && len(end.Artifacts) == 0 {
+	if name := reportName(Goal(j)); j.Kind == KindResearch && answered(end) && len(end.Artifacts) == 0 {
 		err := os.MkdirAll(from, 0o700)
 		if err == nil {
 			err = os.WriteFile(filepath.Join(from, name), []byte(end.Report), 0o600)

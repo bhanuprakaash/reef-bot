@@ -98,7 +98,7 @@ func TestPropose(t *testing.T) {
 				return ProposeJob(ctx, st, c.RunID, "Sam", "Add a.txt", JobStart{Repo: "app", Path: "/work/app"}, slack)
 			}, want("job", `,"read":["slack"]`)},
 			{"a job's follow-up", func() (protocol.CanUseToolResult, error) {
-				return ProposeJobFollowUp(ctx, st, c.RunID, "Sam", "j1", "research", "Fares to Delhi?", nil, slack)
+				return ProposeJobFollowUp(ctx, st, c.RunID, "Sam", store.Job{ID: "j1", Kind: "research"}, "Fares to Delhi?", nil, slack)
 			}, want("job", `,"read":["slack"]`)},
 		} {
 			got, err := tt.do()

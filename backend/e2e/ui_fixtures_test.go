@@ -338,7 +338,8 @@ func uiFixtures() map[string]uiFixture {
 			// After m1: a pending follow-up to research job jabc125, and one the owner sent.
 			for _, q := range []string{
 				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
-					SELECT bot_id, run_id, id, 'job', 'f1', 'Also compare the prices', '{"job":"jabc125","events":[]}',
+					SELECT bot_id, run_id, id, 'job', 'f1', 'Also compare the prices',
+					'{"job":"jabc125","kind":"research","goal":"Find the cheapest fares","events":[]}',
 					'pending', NULL, created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`,
 				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
 					SELECT bot_id, run_id, id, 'job', 'f2', 'Check the 2025 numbers too', '{"job":"jabc125","events":[]}',

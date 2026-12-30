@@ -887,7 +887,7 @@ export interface JobChange {
   path: string;
   kind: string; // code, explore or research
   job?: string; // the job a follow-up card continues
-  started?: string; // the job a done start card started
+  goal?: string; // that job's goal; none on a card stored before cards had it
   /**
    * Ref, Check, Minutes and USD are the ref a start card's job begins from, the commands its
    * verifier runs and its limits, each only when the brief has it.

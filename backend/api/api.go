@@ -647,11 +647,11 @@ type Card struct {
 
 // JobChange is the job a job card starts or continues.
 type JobChange struct {
-	Repo    string `json:"repo"` // the repo it works in, by name and path; "" for research and a follow-up
-	Path    string `json:"path"`
-	Kind    string `json:"kind"`              // code, explore or research
-	Job     string `json:"job,omitempty"`     // the job a follow-up card continues
-	Started string `json:"started,omitempty"` // the job a done start card started
+	Repo string `json:"repo"` // the repo it works in, by name and path; "" for research and a follow-up
+	Path string `json:"path"`
+	Kind string `json:"kind"`           // code, explore or research
+	Job  string `json:"job,omitempty"`  // the job a follow-up card continues
+	Goal string `json:"goal,omitempty"` // that job's goal; none on a card stored before cards had it
 	// Ref, Check, Minutes and USD are the ref a start card's job begins from, the commands its
 	// verifier runs and its limits, each only when the brief has it.
 	Ref     string   `json:"ref,omitempty"`

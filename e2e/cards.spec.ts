@@ -297,6 +297,7 @@ test("cards.21 pending me.md cards after one message show as one card that steps
 }) => {
   await askStack(page, reef);
   await expect(card(page)).toHaveCount(1);
+  await expect(stack(page).getByText("Wants to remember this", { exact: true })).toBeVisible();
   await expect(stack(page)).toContainText("Likes oat milk");
   await expect(stack(page).getByRole("button", { name: "Back" })).toBeDisabled();
   await page.screenshot({ path: "test-results/cards-stack.png" });
@@ -305,6 +306,9 @@ test("cards.21 pending me.md cards after one message show as one card that steps
   await expect(stack(page)).toContainText("2 of 3");
   await expect(stack(page)).toContainText("Reviews PRs at 10");
   await expect(stack(page)).toContainText("Replaces: Reviews PRs at 9");
+  await expect(
+    stack(page).getByText("Wants to change what it remembers", { exact: true }),
+  ).toBeVisible();
 
   await stack(page).getByRole("button", { name: "Edit", exact: true }).click();
   await expect(stack(page).getByRole("textbox", { name: "Card text" })).toHaveValue(
@@ -332,7 +336,7 @@ test("cards.22 answering the change on screen ends that card alone and the stack
 }) => {
   await askStack(page, reef);
   await stack(page).getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(card(page).first()).toHaveText("Saved to me.md");
+  await expect(card(page).first()).toHaveText("Remembered");
   await expect(stack(page)).toHaveCount(1);
   await expect(stack(page)).toContainText("1 of 2");
   await expect(stack(page)).toContainText("Reviews PRs at 10");
@@ -399,7 +403,7 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
   await expect(card(page).nth(0)).toHaveText("Not done — me.md could not be written");
   await expect(card(page).nth(0)).toHaveCSS("color", "rgb(241, 154, 157)");
   await expect(card(page).nth(1)).toContainText("Stale — redraft?");
-  await expect(card(page).nth(2)).toHaveText("Saved to me.md");
+  await expect(card(page).nth(2)).toHaveText("Remembered");
   await expect(stack(page)).toHaveCount(0);
   expect(await meText(page, reef)).toMatch(
     new RegExp(`^${meHead}- Reviews PRs at noon\\n- ${day}: Prefers tea\\n$`),
@@ -419,8 +423,8 @@ test("cards.34 a failed last answer of Approve all shows its error under the car
   );
   await stack(page).getByRole("button", { name: "Approve all" }).click();
 
-  await expect(card(page).nth(0)).toHaveText("Saved to me.md");
-  await expect(card(page).nth(1)).toHaveText("Saved to me.md");
+  await expect(card(page).nth(0)).toHaveText("Remembered");
+  await expect(card(page).nth(1)).toHaveText("Remembered");
   await expect(page.getByRole("alert")).toHaveText(
     "Couldn't do that: Something went wrong in Reef. Try again.",
   );

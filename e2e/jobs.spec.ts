@@ -207,10 +207,9 @@ test("jobs.61 a job card names its kind with the crab and Start, and Start start
   await reef.answering(7);
   await expect(bot(page, "The retry fix is done.")).toBeVisible();
   const ended = page.locator('[data-card][data-state="done"]');
-  await expect(ended).toHaveText(/^Started Code j[0-9a-f]{6}$/);
-  const id = (await ended.textContent())?.match(/j[0-9a-f]{6}/)?.[0];
+  await expect(ended).toHaveText("Started the coding job");
   await expect(
-    bot(page, "The retry fix is done.").getByRole("button", { name: `Open job ${id}` }),
+    bot(page, "The retry fix is done.").getByRole("button", { name: /^Open job j[0-9a-f]{6}$/ }),
   ).toBeVisible();
 
   await allowWeb(page, reef);
@@ -231,12 +230,13 @@ test("jobs.62 a follow-up card says it continues its research job, with Send", a
 }) => {
   await open(page, reef);
   const pending = page.locator('article[data-card][data-state="pending"]');
-  await expect(pending.getByText("Follow-up to Research jabc125", { exact: true })).toBeVisible();
+  await expect(pending.getByText("More work for a research job", { exact: true })).toBeVisible();
+  await expect(pending).toContainText("GoalFind the cheapest fares");
   await expect(pending.getByRole("img", crab)).toBeVisible();
   await expect(pending).toContainText("Not sent yet · needs your OK");
   await expect(pending.getByRole("button")).toHaveText(["Send", "Discard"]);
   await expect(page.locator('[data-card][data-state="done"]')).toHaveText(
-    "Sent to Research jabc125",
+    "Sent to the research job",
   );
   await pending.getByRole("button", { name: "Discard" }).click();
   await expect(page.locator('[data-card][data-state="discarded"]')).toHaveText("Discarded");

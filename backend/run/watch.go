@@ -338,13 +338,10 @@ func apiCard(c store.Card) api.Card {
 		card.Skill = &ch
 	case api.CardJob:
 		in, brief := cards.JobOf(c), cards.BriefOf(c)
-		card.Job = &api.JobChange{Repo: in.Repo, Path: in.Path, Kind: cards.JobKind(c), Job: in.Job,
+		card.Job = &api.JobChange{Repo: in.Repo, Path: in.Path, Kind: cards.JobKind(c), Job: in.Job, Goal: in.Goal,
 			Ref: brief.Ref, Check: brief.Check}
 		if l := brief.Limits; l != nil {
 			card.Job.Minutes, card.Job.USD = l.Minutes, l.USD
-		}
-		if in.Job == "" && c.State == api.CardDone {
-			card.Job.Started = jobs.StartedID(c.Result)
 		}
 	}
 	return card
