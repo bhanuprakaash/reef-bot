@@ -125,7 +125,7 @@ func uiFixtures() map[string]uiFixture {
 			"Hard  \nbreak\n\n"+
 			"- first bullet\n- second bullet\n\n1. step one\n2. step two\n\n> a quoted line\n\n"+
 			"```go\nfmt.Println(\"fenced\")\n```\n\n"+
-			"# Not a heading\n| a | b |\n|---|---|\n<b>raw</b> <img src=x onerror=alert(1)>")},
+			"# Not a heading\n\n| Attempt | Wait |\n|---|---|\n| 1 | `2 s` |\n\nhttps://example.com/bare ~approx~ <b>raw</b> <img src=x onerror=alert(1)>")},
 		"chat.48": {seed: said("draft it", "Draft below\n\n---\n\nHi team\n---\nThanks\n\n***\n\nBye\n\n___\n\nEnd")},
 		"chat.36": {seed: chat(30)},
 		"chat.49": {seed: chat(30)},

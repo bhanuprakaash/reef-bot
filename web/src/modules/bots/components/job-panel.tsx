@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import {
   type Bot,
+  CodeJobSlots,
   type Job,
   JobDone,
   JobFailed,
@@ -11,10 +12,12 @@ import {
   JobRunning,
   JobStopped,
   JobStuck,
+  OtherJobSlots,
 } from "@/api.gen";
 import { Button, iconButton, link } from "@/components/button";
 import { Crab } from "@/components/crab";
 import { Icon } from "@/components/icons";
+import { MarkdownView } from "@/components/markdown-view";
 import { models } from "@/components/model-choice";
 import { getJob, showNotSaved, stopJob } from "@/lib/api-client";
 import { useNow } from "@/modules/bots/hooks/use-now";
@@ -22,8 +25,8 @@ import { stateLabel, took } from "@/utils/job";
 
 export const panelBody = "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5";
 
-const note =
-  "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 whitespace-pre-wrap text-ink/85 [overflow-wrap:anywhere]";
+const report =
+  "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 text-ink/85 [overflow-wrap:anywhere] [&_h1]:text-base";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -142,7 +145,11 @@ export function JobPanel({
         <div className="mt-3 flex flex-1 flex-col gap-2.5 text-ui">
           {waiting && (
             <span className="text-ink-2">
-              Starts when a slot frees: at most 3 jobs run at once.
+              Starts when a slot frees: at most{" "}
+              {job.kind === "code"
+                ? `${CodeJobSlots} code`
+                : `${OtherJobSlots} explore and research`}{" "}
+              jobs run at once.
             </span>
           )}
           {job.state === JobRunning && job.step && (
@@ -163,7 +170,7 @@ export function JobPanel({
               )}
               {why && (
                 <Fact label="Why">
-                  <span className="text-del">{why}</span>
+                  <span className={job.state === JobStopped ? "" : "text-del"}>{why}</span>
                 </Fact>
               )}
               {d.verdict && (
@@ -171,15 +178,14 @@ export function JobPanel({
                   <span className={d.verdict === "pass" ? "text-ok" : "text-del"}>{d.verdict}</span>
                 </Fact>
               )}
-              {d.pr ? (
+              {d.pr && (
                 <Fact label="PR">
                   <a href={d.pr} target="_blank" rel="noreferrer" className={link}>
                     {prName(d.pr)}
                   </a>
                 </Fact>
-              ) : (
-                d.push && <Fact label="Push">{d.push}</Fact>
               )}
+              {d.push && d.push !== d.pr && <Fact label="Push">{d.push}</Fact>}
               {job.ended > 0 && ranRuns !== 0 && (
                 <Fact label="Ran">
                   <span className="tabular-nums">{ran.join(" · ")}</span>
@@ -205,7 +211,11 @@ export function JobPanel({
               </Button>
             </div>
           ))}
-          {d?.report && <div className={note}>{d.report}</div>}
+          {d?.report && (
+            <div className={report}>
+              <MarkdownView text={d.report} lines />
+            </div>
+          )}
           {job.state === JobNeedsInput && (
             <span className="text-ink-2">Answer in the chat; the job picks up from here.</span>
           )}

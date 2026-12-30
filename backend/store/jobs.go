@@ -61,7 +61,7 @@ type Job struct {
 	Brief        string // the bot's brief, JSON
 	Repo         string // the repo's path; "" for a research job
 	State        string
-	Session      string // the model session, "" until its init message
+	Session      string // the model session, "" until the model's first reply
 	Branch       string
 	Base         string // the commit it started from
 	RunNo        int    // 1, and one more for each follow-up
@@ -94,8 +94,8 @@ type NewJob struct {
 }
 
 // JobEnd is how a run of a job ended. Verdict, Checks (JSON) and Verifier are what the verifier
-// found, empty when it did not run; USD is what the verifier cost. Push and PR are what the push left, empty
-// when it did not run: they keep the job's earlier ones.
+// found, empty when it did not run; USD is what the verifier cost. Push and PR are what the push left, or
+// why there was none, empty when the run never got to it: they keep the job's earlier ones.
 type JobEnd struct {
 	State    string
 	Report   string
@@ -291,8 +291,8 @@ func (f *followUp) UnmarshalJSON(b []byte) error {
 }
 
 // QueueFollowUp queues the job's next run with the owner's words, and keeps the ids of the owner
-// messages it answers: ErrBusy when it is queued or running. Its ended_at is cleared, so the tidy
-// leaves its folder while it waits.
+// messages it answers: ErrBusy when it is queued or running. Why the last run had no push is
+// dropped, as it isn't this run's. Its ended_at is cleared, so the tidy leaves its folder while it waits.
 func (s *Store) QueueFollowUp(ctx context.Context, bot int64, id, words string, owner []int64) (Job, error) {
 	var j Job
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -310,7 +310,7 @@ func (s *Store) QueueFollowUp(ctx context.Context, bot int64, id, words string, 
 		}
 		now := nowMs()
 		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', run_no = run_no + 1,
-			follow_ups = json_insert(follow_ups, '$[#]', json(?)), error = NULL, ended_at = NULL,
+			follow_ups = json_insert(follow_ups, '$[#]', json(?)), error = NULL, push = pr, ended_at = NULL,
 			last_activity = NULL, last_event_at = ?, updated_at = ? WHERE id = ?`, string(entry), now, now, id)
 		if err != nil {
 			return fmt.Errorf("queue follow-up: %w", err)
@@ -420,9 +420,10 @@ func (s *Store) SetJobPhase(ctx context.Context, id, phase string, end JobEnd, s
 	return nil
 }
 
-// StopJob stops a queued or running job, with the report our code gives it, and returns the job's
-// state before; "" when it was neither, which it leaves alone. Nothing later overwrites stopped.
-func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was string, err error) {
+// StopJob stops a queued or running job and returns the job's state before; "" when it was neither,
+// which it leaves alone. In its session it gets report, our code's words; past it, it keeps its
+// report, verdict and checks, and its error is why and what was cut. Nothing later overwrites stopped.
+func (s *Store) StopJob(ctx context.Context, bot int64, id, report, why string) (was string, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, `SELECT state FROM jobs WHERE bot_id = ? AND id = ?
 			AND state IN ('queued', 'running')`, bot, id).Scan(&was)
@@ -432,9 +433,13 @@ func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was 
 			return fmt.Errorf("read job: %w", err)
 		}
 		now := nowMs()
-		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', phase = NULL, report = ?, ended_at = ?,
+		// Every value on the right is the row's as it was, phase included.
+		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'stopped', phase = NULL,
+			report = CASE WHEN phase IS NULL THEN ? ELSE report END,
+			error = CASE phase WHEN ? THEN ? WHEN ? THEN ? ELSE error END, ended_at = ?,
 			started_at = CASE WHEN state = 'queued' THEN ? ELSE started_at END, updated_at = ? WHERE id = ?`,
-			report, now, now, now, id)
+			report, PhaseVerifying, why+" while its work was being checked",
+			PhasePushing, why+" while its work was being pushed", now, now, now, id)
 		if err != nil {
 			return fmt.Errorf("stop job: %w", err)
 		}
@@ -445,7 +450,8 @@ func (s *Store) StopJob(ctx context.Context, bot int64, id, report string) (was 
 
 // EndJob ends a running job's run as end says, and stores the event that wakes the bot with wake as
 // its text, in the same transaction. A job that is not running, because it was stopped, is left as
-// it is: applied is false.
+// it is and wakes nothing: applied is false, and the files end names still get their notices, after
+// the bot's newest event.
 func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) (applied bool, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
@@ -458,8 +464,14 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 		if err != nil {
 			return fmt.Errorf("end job: %w", err)
 		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
+		n, err := res.RowsAffected()
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			// The sources are those a notice can follow in the chat.
+			return noticeFiles(ctx, tx, id, end, `e.bot_id = j.bot_id AND e.source IN ('chat', 'timer', 'job', 'start')
+				WHERE j.id = ? AND j.state = 'stopped' ORDER BY e.id DESC LIMIT 1`)
 		}
 		applied = true
 		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO events (bot_id, source, source_id, payload, created_at)
@@ -468,25 +480,29 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 		if err != nil {
 			return fmt.Errorf("tell the bot of job: %w", err)
 		}
-		for _, name := range end.Artifacts {
-			_, err = tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
-				SELECT e.id, 'job', ?, ? FROM events e JOIN jobs j ON e.source = 'job'
-				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
+		return noticeFiles(ctx, tx, id, end, `e.source = 'job' AND e.source_id = j.id || ':' || j.run_no
+			WHERE j.id = ?`)
+	})
+	return applied, err
+}
+
+// noticeFiles adds a notice for each artifact the job's end names, after the event that after picks:
+// the rest of a join of events e and jobs j, its one ? the job's id.
+func noticeFiles(ctx context.Context, tx *sql.Tx, id string, end JobEnd, after string) error {
+	now := nowMs()
+	for _, files := range []struct {
+		tool  string
+		names []string
+	}{{"job", end.Artifacts}, {"not_committed", end.Uncommitted}} {
+		for _, name := range files.names {
+			_, err := tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
+				SELECT e.id, ?, ?, ? FROM events e JOIN jobs j ON `+after, files.tool, "artifacts/"+name, now, id)
 			if err != nil {
 				return fmt.Errorf("notice job's artifact: %w", err)
 			}
 		}
-		for _, name := range end.Uncommitted {
-			_, err = tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
-				SELECT e.id, 'not_committed', ?, ? FROM events e JOIN jobs j ON e.source = 'job'
-				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
-			if err != nil {
-				return fmt.Errorf("notice job's uncommitted artifact: %w", err)
-			}
-		}
-		return nil
-	})
-	return applied, err
+	}
+	return nil
 }
 
 func (s *Store) jobs(ctx context.Context, where string, args ...any) (out []Job, err error) {
