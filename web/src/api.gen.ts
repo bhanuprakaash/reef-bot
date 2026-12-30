@@ -392,6 +392,7 @@ export interface JobBadge {
   id: string; // the job's id, "j" and six hex digits
   state: string;
   kind: string; // "code", "explore" or "research"
+  goal?: string; // what it was asked to do; "" on a reply stored before badges had it
 }
 /**
  * Brief is what the chat shows with a timer run's message: a badge with the timer's name and the

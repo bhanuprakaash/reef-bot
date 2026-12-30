@@ -27,7 +27,7 @@ import { TextArea } from "@/components/text-field";
 import { answerCard, said, sendMessage } from "@/lib/api-client";
 import { Live } from "@/modules/chat/components/live";
 import { Needs } from "@/modules/chat/components/needs";
-import { kindLabel } from "@/utils/job";
+import { jobName, kindLabel } from "@/utils/job";
 import { type DiffLine, diffLines } from "@/utils/line-diff";
 import { describeSchedule } from "@/utils/schedule";
 import { clock, when } from "@/utils/time";
@@ -73,9 +73,6 @@ const isNamed = (label: string, name: string) =>
     (n) => plain(label).startsWith(n) && /^\s*($|[,(:])/.test(plain(label).slice(n.length)),
   );
 
-// A job in the words of a card's line: "coding job". No explore job gets a card.
-const jobName = (kind: string) => `${kind === "code" ? "coding" : "research"} job`;
-
 // How an ended card ends: one line of words and the tone it is drawn in.
 function outcome(card: CardData, zone: string): { tone: Tone; words: string } | undefined {
   const edited = card.final && card.final !== card.text;
@@ -94,8 +91,9 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
       if (card.followup) return ok(`Follow-up set: ${when(card.followup.at, zone)}`);
       const lead = edited ? "Edited and " : "";
       const job = card.job;
-      if (job?.job) return ok(`Sent to the ${jobName(job.kind)}`);
-      if (job) return ok(`Started the ${jobName(job.kind)}`);
+      if (job?.job)
+        return ok(job.goal ? `Sent to: ${job.goal}` : `Sent to the ${jobName(job.kind)}`);
+      if (job) return ok(`Started: ${card.text}`);
       switch (card.kind) {
         case CardSend:
           return ok(
@@ -436,7 +434,7 @@ function Card({
           className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-ui tabular-nums ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
         >
           <Icon name={tones[ended.tone].icon} size={14} />
-          <span className="min-w-0">{ended.words}</span>
+          <span className={card.job ? "min-w-0 max-w-110 truncate" : "min-w-0"}>{ended.words}</span>
           {card.state === CardStale && (
             <button
               type="button"
@@ -515,7 +513,7 @@ function Card({
           <>
             {job?.goal && (
               <Line label="Goal" first>
-                {job.goal}
+                <span className="line-clamp-2">{job.goal}</span>
               </Line>
             )}
             {job?.repo && (

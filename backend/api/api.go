@@ -298,7 +298,8 @@ type Message struct {
 type JobBadge struct {
 	ID    string `json:"id"` // the job's id, "j" and six hex digits
 	State string `json:"state"`
-	Kind  string `json:"kind"` // "code", "explore" or "research"
+	Kind  string `json:"kind"`           // "code", "explore" or "research"
+	Goal  string `json:"goal,omitempty"` // what it was asked to do; "" on a reply stored before badges had it
 }
 
 // Brief is what the chat shows with a timer run's message: a badge with the timer's name and the

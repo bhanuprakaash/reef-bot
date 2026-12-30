@@ -335,7 +335,7 @@ func uiFixtures() map[string]uiFixture {
 		}},
 		"jobs.62": {seed: func(t *testing.T, r *reefd) {
 			chat(1)(t, r)
-			// After m1: a pending follow-up to research job jabc125, and one the owner sent.
+			// After m1: a pending follow-up to research job jabc125, and two the owner sent, the first stored with no goal.
 			for _, q := range []string{
 				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
 					SELECT bot_id, run_id, id, 'job', 'f1', 'Also compare the prices',
@@ -344,6 +344,9 @@ func uiFixtures() map[string]uiFixture {
 				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
 					SELECT bot_id, run_id, id, 'job', 'f2', 'Check the 2025 numbers too', '{"job":"jabc125","events":[]}',
 					'done', 'Sent.', created_at + 400, created_at + 600 FROM events WHERE source_id = 'm1'`,
+				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'job', 'f3', 'And the hotels', '{"job":"jabc125","kind":"research","goal":"Find the cheapest fares","events":[]}',
+					'done', 'Sent.', created_at + 450, created_at + 600 FROM events WHERE source_id = 'm1'`,
 			} {
 				exec(t, r, q)
 			}
