@@ -241,7 +241,7 @@ func (s *Skills) Save(botID int64, sk Skill) (changed bool, err error) {
 	if err != nil || old == body {
 		return false, err
 	}
-	return true, write(s.path(botID, sk.Name), body)
+	return true, s.put(botID, sk)
 }
 
 // Same is whether raw, a skill's whole SKILL.md, is what saving sk would write.
@@ -264,7 +264,7 @@ func (s *Skills) Apply(botID int64, sk Skill, old string) error {
 	case cur == render(sk):
 		return nil
 	}
-	return write(s.path(botID, sk.Name), render(sk))
+	return s.put(botID, sk)
 }
 
 // Create writes a skill the bot doesn't have yet, as the owner made it.
@@ -277,7 +277,7 @@ func (s *Skills) Create(botID int64, sk Skill) error {
 	if err := s.free(botID, sk.Name); err != nil {
 		return err
 	}
-	return write(s.path(botID, sk.Name), render(sk))
+	return s.put(botID, sk)
 }
 
 // Replace writes the owner's change to the bot's skill called was; a different name renames the
@@ -300,13 +300,30 @@ func (s *Skills) Replace(botID int64, was string, sk Skill) error {
 			return fmt.Errorf("rename skill: %w", err)
 		}
 	}
-	if err := write(s.path(botID, sk.Name), render(sk)); err != nil {
+	if err := s.put(botID, sk); err != nil {
 		if renamed {
 			_ = os.Rename(s.dir(botID, sk.Name), s.dir(botID, was))
 		}
 		return err
 	}
 	return nil
+}
+
+// put writes the skill's SKILL.md. What it replaces is kept first, byte for byte, in .old/ in the
+// skill's folder, so it moves with a rename and goes with a delete. The lock is held.
+func (s *Skills) put(botID int64, sk Skill) error {
+	body := render(sk)
+	old, err := os.ReadFile(s.path(botID, sk.Name)) // not raw, which reads a skill it can't use as none
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read the old skill: %w", err)
+	}
+	if err == nil && string(old) != body {
+		at := time.Now().UTC().Format("20060102T150405.000000000Z")
+		if err := write(filepath.Join(s.dir(botID, sk.Name), ".old", at+".md"), string(old)); err != nil {
+			return fmt.Errorf("keep the old skill: %w", err)
+		}
+	}
+	return write(s.path(botID, sk.Name), body)
 }
 
 // Remove deletes the bot's skill and its folder, or a folder that is no skill. ErrNoSkill when the

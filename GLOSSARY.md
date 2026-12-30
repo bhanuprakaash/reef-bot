@@ -26,7 +26,7 @@ meaning is easy to get wrong are here.
 - **Routine:** a run on the owner's schedule. **Follow-up:** a one-off run a bot set for itself,
   not a job's follow-up.
 - **Brief:** what a routine run tells the owner through `notify_owner`. **Brief status:** the line
-  Reef adds at its top (late, failed or half read), not the live status line.
+  Reef adds at its top (late, failed or half read, or an item it closed), not the live status line.
 - **Bookmark:** where a routine last read a source, or a Slack channel, up to. **Ledger:** what a
   bot's briefs reported, and what is still open.
 - **Tidy:** the nightly pass over a bot's memory: code drops repeats and archives, the model
