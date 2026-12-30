@@ -68,7 +68,7 @@ type Plan struct {
 	Spent  float64 // what the resumed session cost before this run; claude reports its total
 	Seen   map[string]string
 	// Outside is what the session this run resumes, or for the first run on a job the chat before it, has
-	// read from outside, and store.ReadChat when the run is sent an exchange whose run read: it starts
+	// read from outside, and store.ReadChat when the run is sent an exchange that is Outside: it starts
 	// the run's.
 	Outside store.Reads
 	// Base is the session's first model call's input tokens when it is a resumed one's; a new
@@ -146,8 +146,8 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	return p, nil
 }
 
-// carried is outside with store.ReadChat when a run that read from outside wrote one of the exchanges
-// the model is sent, as its words may be the outside text's.
+// carried is outside with store.ReadChat when one of the exchanges the model is sent is Outside, as
+// its words may be the outside text's.
 func carried(outside store.Reads, sent []store.Exchange) store.Reads {
 	if slices.ContainsFunc(sent, func(e store.Exchange) bool { return e.Outside }) {
 		return outside.With(store.ReadChat)
