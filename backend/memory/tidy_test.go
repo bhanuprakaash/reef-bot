@@ -415,11 +415,11 @@ func TestTidyCall(t *testing.T) {
 			{"an old that starts inside the link", "loops.md", "github.com/acme/api/pull/7, please.", "github.com.",
 				"this edit would drop from loops.md: " + other + ". Keep each in \"new\" and edit again; nothing was written."},
 			{"two things go, in the file's order", "loops.md", " " + stale + "\n- 2026-11-02: Kim is still waiting on the budget (" + link + ").\n- 2026-11-03: Review " + other + ", please.", "",
-				"this edit would drop from loops.md: " + stale + ", " + other + ". Keep each in \"new\" and edit again; nothing was written."},
+				"this edit would drop from loops.md: " + stale + ", " + other + ", 2026-11-02, 2026-11-03. Keep each in \"new\" and edit again; nothing was written."},
 			{"the file's name in another case", "Loops.md", "Review " + other + ", please.", "Review the PR.",
 				"this edit would drop from Loops.md: " + other + ". Keep each in \"new\" and edit again; nothing was written."},
-			{"a line that repeats a link goes while the link stays", "loops.md",
-				"- 2026-11-02: Kim is still waiting on the budget (" + link + ").\n", "", ""},
+			{"a line that repeats a link is merged away while the link stays", "loops.md",
+				" " + stale + "\n- 2026-11-02: Kim is still waiting on the budget (" + link + ").", " Still waiting on 2026-11-02. " + stale, ""},
 			{"the link is wrapped in code marks", "loops.md", "Review " + other + ", please.", "Review `" + other + "`, please.", ""},
 			{"the link is made bold", "loops.md", "Review " + other + ", please.", "Review **" + other + "**, please.", ""},
 			{"the link gets a label", "loops.md", "Review " + other + ", please.", "Review <" + other + "|the PR>, please.", ""},
@@ -466,6 +466,177 @@ func TestTidyCall(t *testing.T) {
 				t.Errorf("a chat run's edit: %q", got)
 			}
 		})
+	})
+
+	t.Run("memory.39 a tidy edit keeps each dated line of loops.md and done.md, and each person of people.md", func(t *testing.T) {
+		t.Parallel()
+		const (
+			kim    = "- 2026-12-20: Kim Park waits on the budget numbers.\n"
+			ines   = "- 2026-12-20: Ines asked for the forecast.\n"
+			stale  = " [stale: open since 2026-12-01]"
+			priya  = "- 2026-12-20: Priya Shah asked for X.\n"
+			ravi   = "- 2026-12-20: Ravi Menon asked for Y.\n"
+			asked  = "- 2026-12-19: Ravi Menon asked if Bhanu can walk him through the refund job.\n"
+			wants  = "- 2026-12-22: Ravi still wants the walkthrough; he suggested Wednesday 3pm.\n"
+			merged = "- 2026-12-19: Ravi Menon wants Bhanu to walk him through the refund job; on 2026-12-22 he suggested Wednesday 3pm.\n"
+			team   = "- 2026-12-04: Sam Lee: mobile team.\n"
+			ping   = "- 2026-12-23: Sam from the mobile team wants a ping before the beta cut.\n"
+			away   = "- 2026-12-15: Lena Ortiz is out of office until 2026-12-25.\n"
+			lena   = "- Lena Ortiz: payments SRE.\n"
+		)
+		for _, tt := range []struct {
+			name, file, body, old, new, want string // want is what the refusal names, "" when the edit passes
+		}{
+			{"two loops merge, both dates and the person kept", "loops.md", asked + wants, asked + wants, merged, ""},
+			{"two lines on a person merge and lose their dates", "people.md", team + ping, team + ping,
+				"- Sam Lee: mobile team; wants a ping before the beta cut.\n", ""},
+			{"an expired note goes while the person stays", "people.md", away + lena, away, "", ""},
+			{"one of two identical lines goes", "loops.md", kim + kim, kim + kim, kim, ""},
+			{"a dated loop is cut", "loops.md", kim, kim, "", "2026-12-20 Kim Park"},
+			{"a line of done.md is cut", "done.md", ines, ines, "", "2026-12-20"},
+			{"one of two loops of a date is cut", "loops.md", kim + ines, ines, "", "2026-12-20"},
+			{"one of two stale loops of a date is cut", "loops.md",
+				"- 2026-12-01: Kim Park waits." + stale + "\n- 2026-12-01: Ines waits." + stale + "\n",
+				"- 2026-12-01: Ines waits." + stale + "\n", "", "2026-12-01"},
+			{"two people's loops of a date merge into one person's", "loops.md", priya + ravi, priya + ravi,
+				"- 2026-12-20: Priya Shah asked for X and Y.\n", "2026-12-20 Ravi Menon"},
+			{"a loop's date moves", "loops.md", kim, "2026-12-20", "2026-12-27", "2026-12-20 Kim Park"},
+			{"the only line of a person is cut", "people.md", lena + "- Ravi Menon (payments) reviews refunds.\n",
+				"- Ravi Menon (payments) reviews refunds.\n", "", "Ravi Menon"},
+			{"a name of one word before a colon", "people.md", lena + "- 2026-12-04: Sam: SRE.\n",
+				"- 2026-12-04: Sam: SRE.\n", "", "Sam"},
+			{"a person another line names is cut", "people.md", lena + "- Ravi Menon: payments; reports to Lena Ortiz.\n", lena, "", "Lena Ortiz"},
+			{"a person whose name starts another's is cut", "people.md", "- Sam Lee: mobile.\n- Sam Leeson: SRE.\n", "- Sam Lee: mobile.\n", "", "Sam Lee"},
+			{"a person with a title is cut", "people.md", lena + "- **Dr. Priya Shah**: advisor.\n", "- **Dr. Priya Shah**: advisor.\n", "", "Priya Shah"},
+			{"a short name becomes the full one", "people.md", "- Sam: SRE.\n", "Sam:", "Sam Lee:", ""},
+			{"a line that starts with a verb is reworded", "done.md", "- 2026-12-20: Sent Sam Lee the crash report he asked for.\n",
+				"Sent Sam Lee the crash report he asked for", "Crash report sent to Sam Lee", ""},
+			{"another person's line of the cut loop's date", "loops.md",
+				"- 2026-12-18: Ravi Menon promised the fix by 2026-12-20; Kim Park waits.\n" + kim, kim, "", "2026-12-20 Kim Park"},
+			{"a line with no name, its date a deadline elsewhere", "loops.md", "- 2026-12-18: Ravi Menon owes the fix by 2026-12-20.\n" + ines,
+				ines, "", "2026-12-20"},
+			{"a verb goes and the name stays", "done.md", "- 2026-12-20: Sent Priya the numbers.\n", "Sent Priya the numbers", "Priya got the numbers", ""},
+			{"a person of one word with no colon is cut", "people.md", lena + "- Sam from mobile owns the beta.\n", "- Sam from mobile owns the beta.\n", "", "Sam"},
+			{"a short name goes while another person's full name was there", "people.md", team + "- Sam: SRE.\n", "- Sam: SRE.\n", "", "Sam"},
+			{"a possessive name", "people.md", "- Priya Shah's team owns billing.\n", "Priya Shah's team", "The team", "Priya Shah"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				m, home := newMemory(t)
+				path := filepath.Join(home, "bots", "7", "memory", tt.file)
+				if tt.file == "people.md" {
+					path = filepath.Join(home, "memory", tt.file)
+				}
+				put(t, path, "# Head\n"+tt.body)
+				input, _ := json.Marshal(map[string]string{"file": tt.file, "old": tt.old, "new": tt.new})
+				res := tidyCall(t, m, "edit_memory", string(input))
+				if tt.want == "" {
+					if res.IsError {
+						t.Errorf("refused: %s", res.Content[0].Text)
+					}
+					return
+				}
+				want := "this edit would drop from " + tt.file + ": " + tt.want +
+					". Keep each in \"new\" and edit again; nothing was written."
+				if !res.IsError || res.Content[0].Text != want {
+					t.Errorf("result %+v, want the error %q", res, want)
+				}
+				same(t, tt.file, text(t, path), "# Head\n"+tt.body)
+			})
+		}
+	})
+
+	t.Run("memory.39 a merge in two edits passes: the line of the first is the tidy's own, not an old one", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		path := filepath.Join(home, "bots", "7", "memory", "loops.md")
+		put(t, path, "# Loops\n- 2026-12-19: Ravi Menon wants a walkthrough.\n- 2026-12-22: Ravi suggested Wednesday.\n")
+		for _, input := range []string{
+			`{"file":"loops.md","old":"wants a walkthrough.","new":"wants a walkthrough; on 2026-12-22 he suggested Wednesday."}`,
+			`{"file":"loops.md","old":"- 2026-12-22: Ravi suggested Wednesday.\n","new":""}`,
+		} {
+			if res := tidyCall(t, m, "edit_memory", input); res.IsError {
+				t.Errorf("refused: %s", res.Content[0].Text)
+			}
+		}
+		same(t, "loops.md", text(t, path), "# Loops\n- 2026-12-19: Ravi Menon wants a walkthrough; on 2026-12-22 he suggested Wednesday.\n")
+	})
+
+	t.Run("memory.40 before the first tidy edit of a night, the file is copied to before-tidy/, byte for byte and in no listing", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		own := filepath.Join(home, "bots", "7", "memory")
+		loops, people := filepath.Join(own, "loops.md"), filepath.Join(home, "memory", "people.md")
+		kept := filepath.Join(own, "before-tidy", "loops.md")
+		const first = "# Loops\n\n- 2026-12-20: one.\n- 2026-12-21: two."
+		put(t, loops, first)
+		put(t, people, "# People\n- Priya Shah: infra.\n")
+		before, err := m.Snapshot(7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		edit := func(file, old, with string) protocol.CallToolResult {
+			input, _ := json.Marshal(map[string]string{"file": file, "old": old, "new": with})
+			return tidyCall(t, m, "edit_memory", string(input))
+		}
+		age := func(d time.Duration) {
+			at := time.Now().Add(-d)
+			if err := os.Chtimes(kept, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		edit("loops.md", "- 2026-12-21: two.", "") // refused
+		if err := m.TidyCode(7, _now, _zone, nil); err != nil {
+			t.Fatal(err)
+		}
+		put(t, loops, first)
+		if _, err := os.Stat(kept); err == nil {
+			t.Error("a refused edit or the code pass made a copy")
+		}
+
+		edit("loops.md", "one.", "1.")
+		same(t, "the copy", text(t, kept), first)
+		age(11 * time.Hour)
+		edit("loops.md", "two.", "2.")
+		same(t, "the copy after an edit 11 hours on", text(t, kept), first)
+		second := text(t, loops)
+		age(13 * time.Hour)
+		edit("loops.md", "1.", "one.")
+		same(t, "the copy after an edit 13 hours on", text(t, kept), second)
+
+		edit("people.md", "infra.", "infra lead.")
+		same(t, "people.md's copy", text(t, filepath.Join(home, "memory", "before-tidy", "people.md")),
+			"# People\n- Priya Shah: infra.\n")
+
+		after, err := m.Snapshot(7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files, err := m.Files(7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.Known != before.Known || len(after.Hashes) != len(before.Hashes) || len(files) != 2 {
+			t.Errorf("the copies show: <known> %q, hashes %v, files %v", after.Known, after.Hashes, files)
+		}
+		if got := call(m, 7, "memory", "read_memory", `{"file":"before-tidy/loops.md"}`); strings.Contains(got, "2026") {
+			t.Errorf("read_memory read the copy: %q", got)
+		}
+	})
+
+	t.Run("memory.40 a tidy edit whose copy can't be made writes nothing", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		path := filepath.Join(home, "bots", "7", "memory", "loops.md")
+		put(t, path, "# Loops\n- 2026-12-20: one.\n")
+		put(t, filepath.Join(home, "bots", "7", "memory", "before-tidy"), "a file where the folder goes\n")
+
+		res := tidyCall(t, m, "edit_memory", `{"file":"loops.md","old":"one.","new":"1."}`)
+
+		if !res.IsError || res.Content[0].Text != "could not save loops.md" {
+			t.Errorf("result %+v, want the error \"could not save loops.md\"", res)
+		}
+		same(t, "loops.md", text(t, path), "# Loops\n- 2026-12-20: one.\n")
 	})
 
 	t.Run("memory.33 a tidy's first message has me.md inside memory_content, and a chat's <known> has it as it was", func(t *testing.T) {

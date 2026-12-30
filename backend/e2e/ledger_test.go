@@ -348,3 +348,81 @@ func TestFollowupLedger(t *testing.T) {
 		}
 	})
 }
+
+func TestLedgerClosed(t *testing.T) {
+	t.Parallel()
+	d := newDiary(t)
+	standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+	const (
+		lena = "gmail:t_lena"
+		p99  = "gmail:t_p99"
+		ops  = "gmail:t_ops"
+	)
+	ledgerRow(t, d.home, d.r.bot, lena, "Lena waits for the invoice", "open", 3, 1)
+	ledgerRow(t, d.home, d.r.bot, p99, "p99 on /charge", "open", 3, 1)
+	ledgerRow(t, d.home, d.r.bot, ops, "deploy froze", "open", 3, 1)
+	resolve := func(n int, id string) fakeapi.ToolUse {
+		return fakeapi.ToolUse{ID: fmt.Sprintf("toolu_r%d", n), Name: "mcp__owner__resolve_item", Input: `{"id":"` + id + `"}`}
+	}
+	want := func(t *testing.T, m api.Message, text string, lines ...string) {
+		t.Helper()
+		if m.Text != text || !slices.Equal(m.Brief.Lines, lines) {
+			t.Errorf("the brief has text %q and lines %q, want %q and %q", m.Text, m.Brief.Lines, text, lines)
+		}
+	}
+
+	d.script(resolve(1, lena), resolve(2, lena))
+	d.run(t, standup.ID)
+	t.Run("briefs.38 a run that closes an item and tells nothing leaves a brief of that line alone, also after a restart", func(t *testing.T) {
+		want(t, d.brief(t), "", "Closed: Lena waits for the invoice")
+		if got := d.r.bots(t)[0].Preview; got != "Closed: Lena waits for the invoice" {
+			t.Errorf("the sidebar preview %q, want the closed line", got)
+		}
+		d.r.quit(t)
+		d.r = start(d.t, d.home, d.fake)
+		d.briefs--
+		want(t, d.brief(t), "", "Closed: Lena waits for the invoice")
+	})
+
+	t.Run("briefs.38 a failed run closes nothing and says nothing", func(t *testing.T) {
+		use := resolve(3, p99)
+		d.fake.Queue(fakeapi.Reply{Tool: &use}, fakeapi.Reply{Status: http.StatusForbidden})
+		d.r.runNow(t, standup.ID)
+		d.ended++
+		timerRunsEnded(t, d.home, d.fake, d.ended)
+		if m := d.brief(t); m.Brief.Error == "" || len(m.Brief.Lines) != 0 {
+			t.Errorf("the failed run left %+v, want its error box with no line", m.Brief)
+		}
+		got := column(t, d.home, "SELECT status FROM ledger WHERE id = '"+p99+"'")
+		if !slices.Equal(got, []string{"open"}) {
+			t.Errorf("the item is %q after a failed run, want open", got)
+		}
+	})
+
+	t.Run("briefs.38 a resolved item of notify_owner and resolve_item are lines above the text, one for each item", func(t *testing.T) {
+		items := `[{"id":"` + p99 + `","summary":"p99 is back to normal","status":"resolved"},` +
+			`{"id":"gmail:t_new","summary":"answered before it was reported","status":"resolved"},` +
+			`{"id":"` + lena + `","summary":"Lena has the invoice","status":"resolved"}]`
+		d.script(d.owner("Two things closed.", items), resolve(4, p99), resolve(5, ops))
+		d.run(t, standup.ID)
+		want(t, d.brief(t), "Two things closed.", "Closed: p99 on /charge", "Closed: deploy froze")
+	})
+
+	t.Run("briefs.38 an item closed and reported open again in one run gives no line, and stays open", func(t *testing.T) {
+		ledgerRow(t, d.home, d.r.bot, "gmail:t_back", "Ines waits for the forecast", "open", 3, 1)
+		item := func(status string) string {
+			return `[{"id":"gmail:t_back","summary":"Ines waits again","status":"` + status + `"}]`
+		}
+		again := d.owner("Ines asked again.", item("open"))
+		again.ID = "toolu_again"
+		d.script(d.owner("Ines has it.", item("resolved")), again)
+		d.run(t, standup.ID)
+		want(t, d.brief(t), "Ines has it.\n\nInes asked again.")
+	})
+
+	t.Run("briefs.38 a run that half reads a source, closes an item and tells nothing says both", func(t *testing.T) {
+		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`), resolve(6, "gmail:t_back"))
+		d.run(t, standup.ID)
+		want(t, d.brief(t), "", _halfLine, "Closed: Ines waits again")
+	})
+}

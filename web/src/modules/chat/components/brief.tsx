@@ -66,16 +66,26 @@ export function Brief({
       ) : (
         <div className={`${botBubble} flex flex-col gap-2`}>
           {brief.lines.length > 0 && (
-            <div className="flex flex-col gap-0.5 border-b border-line pb-2">
-              {brief.lines.map((line) => (
-                <span key={line} className="flex items-center gap-1.5 text-meta text-ink-3">
-                  <Icon name={line.startsWith("Late") ? "clock" : "hash"} size={12} />
+            <div className={`flex flex-col gap-0.5 ${text ? "border-b border-line pb-2" : ""}`}>
+              {brief.lines.map((line, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: the lines are never reordered
+                <span key={i} className="flex items-center gap-1.5 text-meta text-ink-3">
+                  <Icon
+                    name={
+                      line.startsWith("Late")
+                        ? "clock"
+                        : line.startsWith("Closed: ")
+                          ? "check"
+                          : "hash"
+                    }
+                    size={12}
+                  />
                   {line}
                 </span>
               ))}
             </div>
           )}
-          <BotText text={text} />
+          {text && <BotText text={text} />}
         </div>
       )}
     </div>

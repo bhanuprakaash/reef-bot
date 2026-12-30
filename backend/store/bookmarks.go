@@ -195,6 +195,28 @@ func (w Wrote) write(ctx context.Context, tx *sql.Tx, runID int64) error {
 	return nil
 }
 
+// openItems is every open item of the run's bot, oldest first.
+func openItems(ctx context.Context, tx *sql.Tx, runID int64) ([]Item, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, summary FROM ledger WHERE status = 'open'
+		AND bot_id = (SELECT bot_id FROM runs WHERE id = ?) ORDER BY rowid`, runID)
+	if err != nil {
+		return nil, fmt.Errorf("list open items: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var items []Item
+	for rows.Next() {
+		var i Item
+		if err := rows.Scan(&i.ID, &i.Summary); err != nil {
+			return nil, fmt.Errorf("scan item: %w", err)
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list open items: %w", err)
+	}
+	return items, nil
+}
+
 // sameOpenItem is the id the bot's open item that is the same Slack item as id goes by: id itself
 // when it is open or no open item is the same.
 func sameOpenItem(ctx context.Context, tx *sql.Tx, botID int64, id string) (string, error) {
