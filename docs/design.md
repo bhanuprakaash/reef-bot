@@ -121,7 +121,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   routine no outcome and does not put its fire back. Follow-ups are not checked: their row stays
   after they fire.
 - **A run never closes an open item unseen:** each is a brief status line, `Closed: <summary>`, even
-  in a quiet run. The bot's next message isn't told of a brief that is only status lines.
+  in a quiet run. The bot's next message is told those lines, but not a brief's other status lines.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
   Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
   bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
@@ -202,11 +202,11 @@ carry instructions.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
 - **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from
-  outside (in a new session's recent chat, or a brief told to a resumed one) counts as having read `chat`.
-  `chat` alone doesn't carry further, so the flag ends when those exchanges leave the recent chat: one that
-  never ends would soon make every action a card. The run a bot's first Set starts also takes what the chat
-  before it read, since it follows from setup. Text a read left in memory, the ledger or a card doesn't flag. The guard is
-  that every outside effect but the two at the top is a card, checked again at the click.
+  outside (in a new session's recent chat, or a brief told to a resumed one), or a `Closed:` line, whose words
+  came from Slack or email, counts as having read `chat`. `chat` alone doesn't carry further, so the flag ends
+  when those exchanges leave the recent chat: one that never ends would soon make every action a card. The run
+  a bot's first Set starts also takes what the chat before it read, since it follows from setup. Other text a read left in
+  memory, the ledger or a card doesn't flag. The guard is that every outside effect but the two at the top is a card, checked again at the click.
 
 ## Connections and web
 
