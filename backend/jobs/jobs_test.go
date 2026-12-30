@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -349,4 +350,54 @@ func setRunNo(t *testing.T, home string, runNo int) {
 	if _, err := db.ExecContext(t.Context(), "UPDATE jobs SET run_no = ?", runNo); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestFollowUp_filesOfTheLastRun(t *testing.T) {
+	t.Run("jobs.112 a follow-up that writes no file names none, though reefd died before the last run's folder was removed", func(t *testing.T) {
+		const reports = "#!/bin/sh\nread -r run\n" +
+			`printf '{"id":1,"result":{"subtype":"success","result":"## Status\\nsuccess"}}\n'` + "\n"
+		g := newRig(t, KindExplore, reports, `{"goal":"Where is it?"}`)
+		if started, err := g.st.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		if err := g.st.SetJobSession(t.Context(), "j000001", "s1"); err != nil {
+			t.Fatal(err)
+		}
+		if applied, err := g.st.EndJob(t.Context(), "j000001", store.JobEnd{State: store.JobDone, Report: "ok"}, "ended"); err != nil || !applied {
+			t.Fatalf("EndJob = %v, %v", applied, err)
+		}
+		// The end is stored and the folder, which lists what that run made artifacts, is still there.
+		leave(t, g.r, "j000001", map[string]string{_kept: "report.md\n"})
+
+		ended := make(chan struct{})
+		g.r.wake = func(int64) { close(ended) }
+		res := g.r.FollowUp(t.Context(), g.bot, Access{Coding: api.CodingExplore}, []int64{7}, "j000001", "and where else?")
+		if res.IsError {
+			t.Fatalf("follow_up: %q", res.Content[0].Text)
+		}
+		<-ended
+		if j := g.job(); j.Report != _succeeded {
+			t.Errorf("the follow-up's report %q, want %q", j.Report, _succeeded)
+		}
+	})
+}
+
+func TestRemoveStrays_logs(t *testing.T) {
+	t.Run("jobs.113 a start removes the logs no job row names", func(t *testing.T) {
+		g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+		logs := filepath.Join(g.home, "jobs")
+		for _, name := range []string{"j000001.log", "j000002.log", "notes.log", "j000003.txt"} {
+			if err := os.WriteFile(filepath.Join(logs, name), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if err := g.r.RemoveStrays(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if got, want := entryNames(logs), []string{"j000001.log", "j000003.txt", "notes.log"}; !slices.Equal(got, want) {
+			t.Errorf("the jobs folder holds %q, want %q", got, want)
+		}
+	})
 }

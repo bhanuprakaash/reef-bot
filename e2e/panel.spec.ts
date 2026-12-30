@@ -179,7 +179,7 @@ test("panel.3 Now shows a running job with a turning ring, its title, its step, 
   await expect(detail.getByText("Job two", { exact: true })).toBeVisible();
   await expect(detail.getByText(/^Done in /)).toBeVisible();
   await expect(detail.getByText("payments-api · code")).toBeVisible();
-  await expect(detail.getByText("## Status")).toBeVisible();
+  await expect(detail.getByRole("heading", { name: "Status", exact: true })).toBeVisible();
   await expect(detail.getByText("Added a.txt.")).toBeVisible();
   await expect(detail.getByText("pass", { exact: true })).toBeVisible();
   await expect(detail.getByText("npm test")).toBeVisible();

@@ -272,7 +272,7 @@ test("chat.34 brief status lines sit above its text with an icon each", async ({
 
 // backend/e2e/ui_fixtures_test.go starts chat.35 and chat.48 with the owner's message and the bot's
 // reply already in the chat.
-test("chat.35 a bot's message draws its formatting; headings, tables and HTML stay as typed", async ({
+test("chat.35 a bot's message draws its formatting, tables too; headings and HTML stay as typed", async ({
   page,
   reef,
 }) => {
@@ -301,16 +301,18 @@ test("chat.35 a bot's message draws its formatting; headings, tables and HTML st
   await expect(reply.locator("ul")).toHaveCSS("list-style-type", "disc");
   await expect(reply.locator("ol")).toHaveCSS("list-style-type", "decimal");
   await expect(reply.locator("blockquote")).toHaveText("a quoted line");
-  await expect(reply.locator("h1, h2, table, hr, b, img")).toHaveCount(0);
+  await expect(reply.getByRole("columnheader")).toHaveText(["Attempt", "Wait"]);
+  await expect(reply.getByRole("cell")).toHaveText(["1", "2 s"]);
+  await expect(reply.locator("h1, h2, hr, b, img, del")).toHaveCount(0);
 
   // biome-ignore lint/performance/useDomNodeTextContent: only innerText has the line breaks as they are shown
   const text = await reply.innerText();
-  for (const raw of ["**", "`", "](", "\n>", "Hard\n\nbreak"]) expect(text).not.toContain(raw);
+  for (const raw of ["**", "`", "](", "\n>", "|", "Hard\n\nbreak"]) expect(text).not.toContain(raw);
   for (const kept of [
     "this or that",
     "Hard\nbreak\n",
     "# Not a heading",
-    "|---|---|",
+    "https://example.com/bare ~approx~",
     "<b>raw</b> <img src=x",
   ])
     expect(text).toContain(kept);

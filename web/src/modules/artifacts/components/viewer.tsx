@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ArtifactDetail } from "@/api.gen";
+import { MarkdownView } from "@/components/markdown-view";
 import { OpenFailed } from "@/components/open-failed";
 import { artifactContentUrl, getArtifactText, missing } from "@/lib/api-client";
 import { CsvView } from "@/modules/artifacts/components/csv-view";
 import { HtmlFrame } from "@/modules/artifacts/components/html-frame";
-import { MarkdownView } from "@/modules/artifacts/components/markdown-view";
 import { ShowInFinder } from "@/modules/artifacts/components/show-in-finder";
 import { kindLabel, sizeLabel } from "@/utils/artifact";
 
