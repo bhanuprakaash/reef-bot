@@ -395,7 +395,8 @@ export interface Brief {
   name: string;
   ran: number /* int64 */; // unix ms when it fired, which the badge shows
   /**
-   * Lines are "Late: ran at 9:02, the Mac was asleep at 8:30" and the failed and half-read lines.
+   * Lines are "Late: ran at 9:02, the Mac was asleep at 8:30", the failed and half-read lines, and
+   * "Closed: …" for each open item the run closed.
    */
   lines: string[];
   error?: string; // "Couldn't run: …", the whole text of the error box

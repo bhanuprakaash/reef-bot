@@ -44,6 +44,7 @@ lives with the evals, not here.
 - `skills.32` Creating a skill over HTTP refuses a taken name ("a skill named <name> already exists") or one that breaks the rule, with a 400, and writes nothing.
 - `skills.33` `read_skill` sets the status line to "Opening one of your skills…", and `set_skill` to "Saving a skill…".
 - `skills.34` Deleting a bot moves its skills to `~/.reef/deleted/`; a new bot gets a new id and starts with none.
+- `skills.40` A save that changes a skill's `SKILL.md`, by `set_skill`, its card or the dialog, first keeps the old file, byte for byte, as `.old/<UTC time>.md` in the skill's folder; every version is kept, a rename moves them and a delete removes them. A save whose old file can't be kept fails and leaves `SKILL.md` as it was.
 
 ## Memory tab
 

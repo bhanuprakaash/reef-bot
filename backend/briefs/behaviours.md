@@ -5,9 +5,9 @@ lives with the evals, not here.
 
 ## What reaches the owner
 
-- `briefs.1` In a timer run only `notify_owner`'s text reaches the owner, word for word; the run's own text is never shown.
+- `briefs.1` In a timer run only `notify_owner`'s text and Reef's brief status lines reach the owner, the text word for word; the run's own text is never shown.
 - `briefs.2` `notify_owner` exists only in timer runs; a chat run has no `owner` server.
-- `briefs.3` A quiet day: a run that calls no `notify_owner` leaves no message and no outbox row, marks the fire done and moves bookmarks.
+- `briefs.3` A quiet day: a run that calls no `notify_owner` and closes no open item leaves no message and no outbox row, marks the fire done and moves bookmarks.
 - `briefs.4` ~~A brief shows under a centred badge in the bot's colour with the routine's name and time; the badge opens that routine in Work.~~ Retired: the routine opens in its dialog, there is no Work tab; replaced by `briefs.26`.
 - `briefs.5` A routine has no connector check before it runs: a bot with Slack off runs without it and its brief has no brief status line; one with Slack signed out or not set up runs, and its brief gets the failed-read brief status line (the line alone if the model says nothing), no bookmark moved.
 - `briefs.6` A brief or a failed routine run in a bot whose chat isn't open marks that bot unread in the sidebar, with a white dot whatever the bot's colour, until its chat is opened.
@@ -35,9 +35,9 @@ lives with the evals, not here.
 ## Failed and half reads
 
 - `briefs.14` A source whose server didn't connect, or with any tool error that isn't a known answer (matched at its start, `execution_failed: ` allowed), is failed: its bookmark stays (known answers: `execution_failed: channel_not_found`, `not_in_channel`, `thread_not_found`, as fake Slack serves them), and the brief starts with the failed-read brief status line, or the line goes alone. The fire is done, not retried.
-- `briefs.15` A read whose result offers a next-page cursor (in `pagination_info`) that the run never follows is a half read: its bookmark stays, and the brief starts with the half-read brief status line (a run that tells nothing leaves no brief); paging to the end moves the bookmark and adds no line.
+- `briefs.15` A read whose result offers a next-page cursor (in `pagination_info`) that the run never follows is a half read: its bookmark stays, and the brief starts with the half-read brief status line (a run that tells nothing and closes nothing leaves no brief); paging to the end moves the bookmark and adds no line.
 - `briefs.16` A source both failed and half read gets only the failed line.
-- `briefs.27` A follow-up that tells something starts with the failed line ("Couldn't read Slack this time, so this doesn't cover it.") or the half-read line ("Slack had more than I read, so this may not cover everything."), with no late line and no next brief; one that tells nothing leaves no message.
+- `briefs.27` A follow-up that tells something starts with the failed line ("Couldn't read Slack this time, so this doesn't cover it.") or the half-read line ("Slack had more than I read, so this may not cover everything."), with no late line and no next brief; one that tells nothing and closes nothing leaves no message.
 - `briefs.28` A routine whose run started over 5 minutes after it fired (the queue or a rate limit) shows "Late: ran at HH:MM, due at HH:MM, behind other runs or a rate limit" (run start, then slot, in the bot's zone), never the sleep wording; a routine fired over 5 minutes after its slot keeps the `timers.41` line alone.
 
 ## Ledger
@@ -51,3 +51,4 @@ lives with the evals, not here.
 - `briefs.34` An open item last reported over 30 days ago leaves `<ledger>` and `resolve_item`'s open list; its row stays.
 - `briefs.35` A stamp id and a ts id of the same Slack channel and minute are one item, whichever is written first, in `notify_owner`'s items and in `resolve_item`; two different ts ids are two items, even in one minute; with no open match the id is kept as given; gmail ids are kept as given.
 - `briefs.37` A follow-up run's first message has no `<ledger>` and it has no `resolve_item` tool.
+- `briefs.38` Each open item a timer run closes, by `resolve_item` or by a `notify_owner` item with status `resolved`, is a brief status line `Closed: <summary>` (the summary it had while open), after the other status lines; a run that tells nothing else leaves a brief of just these lines, and the sidebar shows the first. An item first reported as resolved, or closed already, gives no line, one closed twice in a run gives one, and one closed and reported open again gives none. A run that closes something shows its half-read and skipped lines too, though it tells nothing. A `notify_owner` item whose status is neither `open` nor `resolved` is refused. A failed run closes nothing and says nothing.

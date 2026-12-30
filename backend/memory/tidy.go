@@ -29,6 +29,9 @@ const (
 	_keepDeleted = 30 * 24 * time.Hour
 	// _passBytes is the size above which a file is tidied in a pass of its own.
 	_passBytes = 32 << 10
+	// _copyAge is how old the copy in before-tidy/ is before a tidy edit replaces it: every edit of one
+	// night, of each bot that shares people.md, keeps the text from before the first of them.
+	_copyAge = 12 * time.Hour
 )
 
 var (
@@ -38,15 +41,23 @@ var (
 	_tidyPrompt string
 
 	_tidied = []string{"me.md", "people.md", "loops.md", "done.md"}
-	// _guarded are the files whose links and stale marks a tidy edit may not drop.
+	// _guarded are the files a tidy edit may not drop a link, a stale mark, a dated line or a person
+	// from.
 	_guarded = []string{"people.md", "loops.md", "done.md"}
 	_keep    = regexp.MustCompile("https?://[^\\s<>)\\]\"'`*|]+|\\[stale[^\\]]*\\]")
 	_dated   = regexp.MustCompile(`^- (\d{4}-\d\d-\d\d):`)
 	_month   = regexp.MustCompile(`^- (\d{4}-\d\d)-\d\d:`)
+	// _leading is a list line's leading name, its capitalised first words, and the colon after them.
+	// A title or an initial with a full stop ("Dr. ") and bold marks before it are not part of it.
+	_leading = regexp.MustCompile(`^- (?:\d{4}-\d\d-\d\d: )?(?:\*\*)?(?:\p{Lu}\p{L}{0,2}\. )?(` + _word + `(?: ` + _word + `)*)(:?)`)
 	// _retired is the name of a folder Retire left in deleted/: the bot's id, the time, and for
 	// skills "-skills" and for artifacts "-artifacts", then "-2", "-3" when the name was taken.
 	_retired = regexp.MustCompile(`^\d+-(\d{8}T\d{6}Z)(?:-skills|-artifacts)?(?:-\d+)?$`)
 )
+
+// _word is a capitalised word of a name. Punctuation counts only between letters, so a sentence's
+// full stop ends the name.
+const _word = `\p{Lu}(?:['’.-]?\p{L})*`
 
 // TidyPrompt is the tidy run's message, naming the files it is to tidy.
 func TidyPrompt(owner string, files []string) string {
@@ -171,9 +182,10 @@ func (m *Memory) TidyCall(botID int64, zone string, p protocol.CallToolParams,
 
 // dropped is why a tidy's edit of the file base, from before to after, is refused, "" when it is
 // not: a guarded file keeps every link (a trailing .,;:!? is not part of one) and `[stale…]` mark
-// it had. It compares sets, not counts, so merging two lines that share a link passes. The refusal
-// names what the edit would drop, so the model restores it.
-func dropped(base, before, after string) string {
+// it had, and what lost names. Links and marks compare as sets, not counts, so merging two lines
+// that share a link passes. The refusal names what the edit would drop, so the model restores it.
+// orig is the file as it was before the night's first edit.
+func dropped(base, orig, before, after string) string {
 	if !slices.Contains(_guarded, strings.ToLower(base)) {
 		return ""
 	}
@@ -195,11 +207,91 @@ func dropped(base, before, after string) string {
 			have[k] = true
 		}
 	}
+	for _, k := range lost(strings.ToLower(base), orig, before, after) {
+		if !slices.Contains(gone, k) {
+			gone = append(gone, k)
+		}
+	}
 	if len(gone) == 0 {
 		return ""
 	}
 	return fmt.Sprintf("this edit would drop from %s: %s. Keep each in \"new\" and edit again; nothing was written.",
 		base, strings.Join(gone, ", "))
+}
+
+// lost is what a tidy edit of a guarded file takes out with no trace. In people.md each leading name
+// still leads a line: a name in someone else's line is not that person kept. Its dates are free, so an
+// expired note can go. loops.md and done.md keep each dated line: a line of after has its date and its
+// name. That line is one the tidy wrote tonight, so not in orig: an old line that happens to have both
+// is another loop.
+func lost(file, orig, before, after string) []string {
+	old, now := strings.Split(orig, "\n"), strings.Split(after, "\n")
+	people := file == "people.md"
+	stays := make(map[string]bool, len(now))
+	leads := map[string]bool{}
+	var wrote []string
+	for _, l := range now {
+		stays[l] = true
+		leads[leadingName(l, people)] = true
+		if !slices.Contains(old, l) {
+			wrote = append(wrote, l)
+		}
+	}
+	var gone []string
+	for _, l := range strings.Split(before, "\n") {
+		if stays[l] {
+			continue
+		}
+		name := leadingName(l, people)
+		if people {
+			// "Sam" may have become "Sam Lee"; a Sam Lee who was there already may be someone else.
+			if name != "" && !leads[name] && !slices.ContainsFunc(wrote, func(a string) bool {
+				return strings.HasPrefix(leadingName(a, people), name+" ")
+			}) {
+				gone = append(gone, name)
+			}
+			continue
+		}
+		d := _dated.FindStringSubmatch(l)
+		if d == nil {
+			continue
+		}
+		// Only the last word has to stay: the first may be a verb, as in "Sent Priya the report".
+		last := name[strings.LastIndex(name, " ")+1:]
+		if !slices.ContainsFunc(wrote, func(a string) bool {
+			return strings.Contains(a, d[1]) && strings.Contains(a, last)
+		}) {
+			gone = append(gone, strings.TrimSpace(d[1]+" "+name))
+		}
+	}
+	return gone
+}
+
+// leadingName is the person a list line starts with, "" when it starts with none. One word with no
+// colon counts only when single: outside people.md it may be any first word ("Reviewed …").
+func leadingName(line string, single bool) string {
+	m := _leading.FindStringSubmatch(line)
+	if m == nil || (!single && m[2] == "" && !strings.Contains(m[1], " ")) {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(m[1], "'s"), "’s")
+}
+
+// beforeTidy is the text of the file at path, now body, from before the night's first tidy edit, and
+// where its copy goes: before-tidy/ beside it. kept says the copy is there, under _copyAge old.
+func beforeTidy(path, body string) (orig, copied string, kept bool, err error) {
+	copied = filepath.Join(filepath.Dir(path), "before-tidy", filepath.Base(path))
+	info, err := os.Stat(copied)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && time.Since(info.ModTime()) >= _copyAge) {
+		return body, copied, false, nil
+	}
+	if err == nil {
+		orig, err = readFile(copied)
+	}
+	if err != nil {
+		return "", "", false, fmt.Errorf("read the copy of %s: %w", filepath.Base(path), err)
+	}
+	return orig, copied, true, nil
 }
 
 // leaving runs f, which writes memory files, and moves each file of left that f changed from the
