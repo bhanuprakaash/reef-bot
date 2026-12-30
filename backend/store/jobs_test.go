@@ -145,7 +145,7 @@ func TestJobs_startedIsTheCurrentRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 		hoursAgo("started_at = ?")
-		if was, err := s.StopJob(t.Context(), bot, "j1", "stopped"); err != nil || was != JobQueued {
+		if was, err := s.StopJob(t.Context(), bot, "j1", "stopped", "why"); err != nil || was != JobQueued {
 			t.Fatalf("StopJob = %q, %v, want the queued follow-up", was, err)
 		}
 		if j, _, err := s.Job(t.Context(), bot, "j1"); err != nil || !j.Ended.Equal(j.Started) {
@@ -199,7 +199,7 @@ func TestStartQueued_poolsAreSeparateAndAFollowUpGoesFirst(t *testing.T) {
 	if want := []string{"c0 queued 0 true", "e1 queued 0 true"}; !slices.Equal(got, want) {
 		t.Errorf("jobs %v, want %v: each pool has its own place, and a queued follow-up holds no end time", got, want)
 	}
-	if _, err := s.StopJob(t.Context(), bot, "c1", "stopped"); err != nil {
+	if _, err := s.StopJob(t.Context(), bot, "c1", "stopped", "why"); err != nil {
 		t.Fatal(err)
 	}
 	add("c2", "code")
@@ -307,7 +307,7 @@ func TestSetJobPhase_survivesAnInterruptionAndEndsWithTheJob(t *testing.T) {
 	if started, err := first.StartQueued(t.Context(), 2, 0); err != nil || len(started) != 2 {
 		t.Fatalf("started %v, %v", started, err)
 	}
-	if _, err := first.StopJob(t.Context(), bot, "j2", "stopped"); err != nil {
+	if _, err := first.StopJob(t.Context(), bot, "j2", "stopped", "why"); err != nil {
 		t.Fatal(err)
 	}
 	if err := first.SetJobPhase(t.Context(), "j2", PhaseVerifying, JobEnd{Report: "late"}, ""); err != nil {
@@ -528,6 +528,80 @@ func TestEndJob_uncommittedNotices(t *testing.T) {
 		}
 		if want := []string{"job artifacts/a.md", "not_committed artifacts/b.md", "not_committed artifacts/c.md"}; !slices.Equal(got, want) {
 			t.Errorf("notices %q, want %q", got, want)
+		}
+	})
+}
+
+func TestEndJob_stoppedMeanwhile(t *testing.T) {
+	t.Parallel()
+	t.Run("jobs.114 a stopped job's end wakes nothing, and its files have their notices after the newest event the chat shows", func(t *testing.T) {
+		s, bot := openBot(t)
+		job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m1", "stop it"); err != nil {
+			t.Fatal(err)
+		}
+		// A card's outcome is no place in the chat for a notice.
+		if _, err := s.db.ExecContext(t.Context(), `INSERT INTO events (bot_id, source, source_id, payload, created_at)
+			VALUES (?, 'card', 'c1', '{}', ?)`, bot, nowMs()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.StopJob(t.Context(), bot, "j1", "stopped", "why"); err != nil {
+			t.Fatal(err)
+		}
+
+		end := JobEnd{State: JobDone, Report: "late", Artifacts: []string{"a.md"}, Uncommitted: []string{"b.md"}}
+		if applied, err := s.EndJob(t.Context(), "j1", end, "ended"); err != nil || applied {
+			t.Fatalf("EndJob = %v, %v, want it not applied", applied, err)
+		}
+
+		chat, err := s.Chat(t.Context(), bot, 40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, n := range chat.Notices {
+			got = append(got, n.After+" "+n.Tool+" "+n.File)
+		}
+		if want := []string{"m1 job artifacts/a.md", "m1 not_committed artifacts/b.md"}; !slices.Equal(got, want) {
+			t.Errorf("the chat's notices %q, want %q", got, want)
+		}
+		var events int
+		if err := s.db.QueryRowContext(t.Context(), "SELECT count(*) FROM events WHERE source = 'job'").Scan(&events); err != nil || events != 0 {
+			t.Errorf("%d job events, %v, want none", events, err)
+		}
+	})
+}
+
+func TestQueueFollowUp_dropsTheLastRunsPush(t *testing.T) {
+	t.Parallel()
+	t.Run("jobs.111 a follow-up starts without why the last run was not pushed, and keeps the PR", func(t *testing.T) {
+		for name, pr := range map[string]string{"no PR": "", "a PR": "https://github.com/a/b/pull/1"} {
+			t.Run(name, func(t *testing.T) {
+				s, bot := openBot(t)
+				job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+				if err := s.AddJob(t.Context(), job); err != nil {
+					t.Fatal(err)
+				}
+				if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
+					t.Fatalf("started %v, %v", started, err)
+				}
+				end := JobEnd{State: JobDone, Report: "ok", Push: "not pushed: Coding is off", PR: pr}
+				if applied, err := s.EndJob(t.Context(), "j1", end, "ended"); err != nil || !applied {
+					t.Fatalf("EndJob = %v, %v", applied, err)
+				}
+				if _, err := s.QueueFollowUp(t.Context(), bot, "j1", "go on", []int64{1}); err != nil {
+					t.Fatal(err)
+				}
+				if j, _, err := s.Job(t.Context(), bot, "j1"); err != nil || j.Push != pr || j.PR != pr {
+					t.Errorf("push %q, PR %q, %v; want both %q", j.Push, j.PR, err, pr)
+				}
+			})
 		}
 	})
 }

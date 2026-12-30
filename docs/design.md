@@ -173,7 +173,7 @@ outside effect, but for that draft PR and those web searches.
   run's switches, whether an action needs a card, and checks it again at the click, with the bot's
   switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
   passed) fails with its reason and does nothing. The same check runs again as a job leaves the
-  queue or resumes after a restart: one its bot's switches no longer allow ends failed with why.
+  queue or resumes in its session (a no fails it, with why) and before its push (a no only skips that).
 - **Only the owner turns a source on.** A setup persona card keeps what its job uses, also what is off, and
   offers Turn on for each, the same update as Profile's switch; Coding turns on to explore, never code,
   as code pushes drafts without asking. The bot has no tool that changes a switch.
@@ -243,8 +243,8 @@ carry instructions.
 - **A job's Write or Edit lands only in its folder or its files folder:** a `PreToolUse` hook checks
   the resolved path (symlinks followed), whatever the owner's own allow rules say.
 - **The clone is made as the job leaves the queue,** so a queued job holds none, and afresh while the
-  job has no session: every ref, no hard link into the owner's repo, the identity in the repo's
-  config, and the repo's own `origin`.
+  job has no session, which is stored at the model's first reply: every ref, no hard link into the
+  owner's repo, the identity in the repo's config, and the repo's own `origin`.
 - **Only the job's branch comes back,** as each session ends, however it ends short of a quit, and
   before the folder is removed. No git runs in the folder once the job has it: alternates or a link
   there would carry in what the job's sandbox may not read. Reef reads the branch's sha and copies
@@ -258,7 +258,8 @@ carry instructions.
   uses that sha; a verifier on another model, with no edit tools, runs every `check`; our code reads
   the exit codes.
 - **A code job's run keeps its phase:** the report is stored as the verifier starts and the verified
-  sha as the push starts, so a restart runs only the verifier or only the push, never the session again.
+  sha as the push starts, so a restart runs only the verifier or only the push, which needs no `claude`.
+  Past its session a job keeps its report, verdict and checks, whatever ends it.
 - **Every job and verifier session runs with a nonzero cost limit:** Settings holds one for each
   kind of job and for the verifier, and the brief's own dollars win.
 - **Code jobs and explore and research jobs have their own slots (3 and 2);** the owner's answer to a
@@ -270,10 +271,9 @@ carry instructions.
   owner's next message and starts no run alone, as Claude may be blocked. A `follow_up` with the
   owner messages an earlier one answered starts nothing, like a job's `start`.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
-- **Each start removes the job and `<id>-artifacts` folders no job row names, and the verifier
-  checkouts in the temp folder of this home's jobs, one cut off in its verifier too:** the temp folder
-  is shared with other reefds, so a checkout of an id this home lacks stays. Deleting a bot removes
-  its jobs' folders and logs.
+- **Each start removes the job and `<id>-artifacts` folders and logs no job row names, and this home's
+  jobs' verifier checkouts, one cut off in its verifier too:** they are in the temp folder, shared with
+  other reefds, so one of an id this home lacks stays. Deleting a bot removes its folders and logs.
 - **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
   the rest page through `GET /api/bots/{bot}/jobs`. A job's change redraws its own bot's chat only,
   and a bot with a queued job when the queue moves.
