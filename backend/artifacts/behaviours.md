@@ -51,3 +51,4 @@ lives with the evals, not here.
 - `art.46` The card of a page Reef draws shows it small, and runs no `page` part; one Reef can't read shows its type.
 - `art.47` A code or explore job is told the format of a page Reef draws, and that a page of its own may load Reef's chart library.
 - `art.48` A bot with Web on and Coding off is told in `<artifacts>` that a research job writes only a report, and to make a page itself.
+- `art.49` A page Reef draws goes by its name without `.view.json` in the chat, the lists, its dialog and History.

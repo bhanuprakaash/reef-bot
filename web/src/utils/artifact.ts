@@ -16,6 +16,10 @@ export const kindLabel = (kind: string) => kinds[kind] ?? "File";
 export const kindIcon = (kind: string): IconName =>
   kind === "html" || kind === "view" ? "chart" : "file";
 
+// shownName is an artifact's name, or a line that holds one, without the ending of a page Reef draws:
+// to the owner it is a page, not a data file.
+export const shownName = (text: string) => text.replace(/\.view\.json\b/i, "");
+
 export const artifactPath = (botId: number, name: string) =>
   `/bots/${botId}/artifacts/${encodeURIComponent(name)}`;
 

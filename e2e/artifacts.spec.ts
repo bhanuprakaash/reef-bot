@@ -22,6 +22,7 @@ import { expect, opened, type Reef, test } from "./fixtures";
 //   art.41, art.45, art.46: the pages of backend/artifacts/testdata, and loan-numbers.html, which one of
 //     them holds; art.46 has broken.view.json too. The Go side checks what art.45's Export saved.
 //   art.42: half.view.json, with two parts Reef can't draw, and broken.view.json.
+//   art.49: none; the model's first call writes plan.view.json.
 //   art.44: loads.view.json, whose words try to load things.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
@@ -36,7 +37,7 @@ async function open(page: Page, reef: Reef) {
 async function toArtifact(page: Page, name: string) {
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Artifacts" }).click();
-  await page.getByRole("link", { name: new RegExp(name) }).click();
+  await page.getByRole("link", { name: new RegExp(name.replace(".view.json", "")) }).click();
   await expect(page).toHaveURL(pageUrl(name));
 }
 
@@ -584,7 +585,7 @@ test("art.41 a page Reef draws opens with its figures, charts, tables, timelines
   await expect(chart.locator("[aria-live]")).toHaveText("Oct 205Applications1Replies");
   await page.goBack();
 
-  await page.getByRole("link", { name: /report\.view\.json/ }).click();
+  await page.getByRole("link", { name: /report/ }).click();
   await expect(dialog.getByRole("heading", { name: "What was compared" })).toBeVisible();
   await expect(
     dialog.getByRole("img", {
@@ -594,7 +595,7 @@ test("art.41 a page Reef draws opens with its figures, charts, tables, timelines
   await expect(dialog.getByRole("application", { name: "Cost over three years" })).toBeVisible();
   await page.goBack();
 
-  await page.getByRole("link", { name: /explainer\.view\.json/ }).click();
+  await page.getByRole("link", { name: /explainer/ }).click();
   await dialog.getByRole("button", { name: "2. Interest comes first" }).click();
   await expect(dialog.getByText("At the start you owe the most")).toBeVisible();
   const frame = dialog.locator("iframe");
@@ -621,7 +622,7 @@ test("art.42 a part Reef can't draw says why in its place and the rest is drawn;
   );
   await page.goBack();
 
-  await page.getByRole("link", { name: /broken\.view\.json/ }).click();
+  await page.getByRole("link", { name: /broken/ }).click();
   await expect(dialog.getByRole("alert")).toHaveText(
     "This file is not valid JSON: unexpected end of JSON input.",
   );
@@ -677,7 +678,7 @@ test("art.45 Export saves a page Reef draws as one file that opens without Reef,
   await alone.screenshot({ path: testInfo.outputPath("page-exported.png"), fullPage: true });
 
   await page.goBack();
-  await page.getByRole("link", { name: /report\.view\.json/ }).click();
+  await page.getByRole("link", { name: /report/ }).click();
   const second = page.waitForResponse(/\/export$/);
   await dialog.getByRole("button", { name: "Export" }).click();
   const report = testInfo.outputPath("report.html");
@@ -696,13 +697,39 @@ test("art.46 the card of a page Reef draws shows it small and runs no page it ho
   await open(page, reef);
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
   await page.getByRole("tab", { name: "Artifacts" }).click();
-  await expect(previewOf(page, /dashboard\.view\.json/).locator("h1")).toHaveText("Job hunt");
-  await expect(previewOf(page, /report\.view\.json/).locator("h1")).toHaveText(
+  await expect(previewOf(page, /dashboard/).locator("h1")).toHaveText("Job hunt");
+  await expect(previewOf(page, /report/).locator("h1")).toHaveText(
     "Which backup plan for the family photos",
   );
-  const explainer = previewOf(page, /explainer\.view\.json/);
+  const explainer = previewOf(page, /explainer/);
   await expect(explainer.getByText("Open to use.")).toBeAttached();
   await expect(explainer.locator("iframe")).toHaveCount(0);
-  await expect(previewOf(page, /broken\.view\.json/)).toHaveText("JSON");
+  await expect(previewOf(page, /broken/)).toHaveText("JSON");
   await page.screenshot({ path: testInfo.outputPath("page-cards.png") });
+});
+
+test("art.49 a page Reef draws goes by its name without .view.json in the chat, the lists, its dialog and History", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("textbox", { name: "Message" }).fill("Make me a page of the plan");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.getByRole("link", { name: "Added plan", exact: true });
+  await expect(notice).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(".view.json");
+
+  await notice.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "plan", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "The plan" })).toBeVisible();
+  await expect(dialog.getByText("Added plan", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Delete plan", exact: true })).toBeVisible();
+  await expect(dialog).not.toContainText(".view.json");
+  await page.goBack();
+
+  await page.getByRole("link", { name: "Open Reef's profile" }).click();
+  await page.getByRole("tab", { name: "Artifacts" }).click();
+  await expect(page.getByRole("tabpanel").getByRole("link", { name: /plan/ })).toBeVisible();
+  await expect(page.getByRole("tabpanel")).not.toContainText(".view.json");
 });
