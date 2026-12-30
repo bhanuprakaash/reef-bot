@@ -108,8 +108,8 @@ func MemoryKey(ch MemoryChange) string {
 
 // ProposeMemory turns the bot's change of a shared memory file into a card and answers the call:
 // nothing is written until the card is applied. undo makes one the caller applies at once. read is
-// what the held result names as read from outside, else nil. A change equal to one already waiting makes no card, nor
-// does one the owner discarded, until they write again.
+// what the held result names as read from outside, else nil. A change equal to one already waiting
+// makes no card, nor does one the owner discarded, until they write again.
 func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string,
 	ch MemoryChange, read store.Reads, undo bool) (protocol.CanUseToolResult, store.Card, error) {
 	input, _ := json.Marshal(memoryInput{File: ch.File, Old: ch.Old, Date: ch.Date})
@@ -156,9 +156,10 @@ type refusals struct {
 
 // propose stores the card unless an equal one is waiting or was declined, and answers the call
 // with the matching text. The card it returns is the one it made or found: for a waiting one, only
-// when that applies at once, as a cut-off run left it to apply. A retried run finds its own card, as for a send. A follow-up or job card
-// counts only in the run that took its events, as each is keyed; the others count from any run, a
-// discarded one only until the owner writes again (see store.SameCards).
+// when that applies at once, as a cut-off run left it to apply. A retried run finds its own card, as
+// for a send. A follow-up or job card counts only in the run that took its events, as each is keyed;
+// the others count from any run, a discarded one only until the owner writes again (see
+// store.SameCards).
 func propose(ctx context.Context, st *store.Store, run int64, owner string, n store.NewCard,
 	say refusals) (protocol.CanUseToolResult, store.Card, error) {
 	refused := func(why string, err error) (protocol.CanUseToolResult, store.Card, error) {

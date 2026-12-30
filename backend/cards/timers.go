@@ -1,7 +1,8 @@
 package cards
 
-// timers.go is the cards for a routine (every call of set_routine) and for a follow-up. A routine card's Input is its api.RoutineChange, a follow-up card's its
-// api.FollowupChange, and Text the instruction.
+// timers.go is the cards for a routine (every call of set_routine) and for a follow-up. A routine
+// card's Input is its api.RoutineChange, a follow-up card's its api.FollowupChange, and Text the
+// instruction.
 
 import (
 	"context"
