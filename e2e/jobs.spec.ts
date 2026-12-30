@@ -233,6 +233,7 @@ test("jobs.62 a follow-up card says it continues its research job, with Send", a
   const pending = page.locator('article[data-card][data-state="pending"]');
   await expect(pending.getByText("Follow-up to Research jabc125", { exact: true })).toBeVisible();
   await expect(pending.getByRole("img", crab)).toBeVisible();
+  await expect(pending).toContainText("Not sent yet · needs your OK");
   await expect(pending.getByRole("button")).toHaveText(["Send", "Discard"]);
   await expect(page.locator('[data-card][data-state="done"]')).toHaveText(
     "Sent to Research jabc125",

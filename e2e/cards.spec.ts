@@ -130,6 +130,7 @@ test("cards.56 a job card shows the ref, checks and limits its brief has", async
   const [all, usd, minutes, none] = [0, 1, 2, 3].map((n) => card(page).nth(n));
   const row = (on: typeof all, label: string) =>
     on.getByText(label, { exact: true }).locator("xpath=following-sibling::span");
+  await expect(all).toContainText("Not started yet · needs your OK");
   await expect(row(all, "From")).toHaveText("release/4.2");
   await expect(row(all, "Checks")).toHaveText("go test ./...\nmake lint", { useInnerText: true });
   await expect(row(all, "Limits")).toHaveText("60 min · $5");

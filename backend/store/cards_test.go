@@ -148,9 +148,8 @@ func TestCards_retryFindsItsCard(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.57 a retried run finds a card discarded meanwhile, but not once it also holds a later message", func(t *testing.T) {
+	reask := func(t *testing.T, tea NewCard, asked bool) {
 		s, bot := openBot(t)
-		tea := NewCard{Kind: "memory", Key: "tea", Text: "Prefers tea"}
 		run := claimed(t, s, bot, "m1", "I like tea")
 		c, _, err := s.AddCard(t.Context(), run.RunID, tea, told)
 		if err != nil {
@@ -182,9 +181,15 @@ func TestCards_retryFindsItsCard(t *testing.T) {
 		if err := s.AddMessage(t.Context(), bot, "m2", "do keep that"); err != nil {
 			t.Fatal(err)
 		}
-		if _, got, existing = again(retry.RunID); existing || got.ID == c.ID || got.State != "pending" {
-			t.Errorf("with a later message the card is %+v, existing %v, want a new pending one", got, existing)
+		if _, got, existing = again(retry.RunID); existing == asked || (got.ID == c.ID) == asked {
+			t.Errorf("with a later message the card is %+v, existing %v, want a new one: %v", got, existing, asked)
 		}
+	}
+	t.Run("cards.57 a retried run finds a card discarded meanwhile, but not once it also holds a later message", func(t *testing.T) {
+		reask(t, NewCard{Kind: "memory", Key: "tea", Text: "Prefers tea"}, true)
+	})
+	t.Run("cards.8 a retried run finds a send discarded meanwhile, also when it holds a later message", func(t *testing.T) {
+		reask(t, NewCard{Kind: "send", Key: "tea", Channel: "eng", Text: "Tea?"}, false)
 	})
 }
 

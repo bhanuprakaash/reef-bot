@@ -21,12 +21,14 @@ var (
 		`(?:\s+(?:for|to|on|of|in)\s[^\n:=]{1,40}?|\s*\([^)\n]{1,40}\))?` +
 		"\\s*(?::|=|\\s(?:is|are)[\\s:])[\\s\"'`*]*(?:- )?[\\s\"'`*]*(?:\\d{4}-\\d\\d-\\d\\d: )?[\\s\"'`*]*([^\\s\"'`*]+)")
 	// _plain is a labelled value that is no secret: a ticket, "12-character", "SHA256-hashed", a path, a
-	// link, 1Password, or what stands for a value in code: $NAME, ${NAME}, <name>, {{name}}, resp.json().
+	// link, 1Password, or what stands for a value in code: ${NAME}, <name>, {{name}}, resp.json().
 	_plain = regexp.MustCompile(`^(?:[A-Z]+-\d+$|\d+-char|\w+-(?:hashed|encoded|signed|encrypted)$|~?/|` +
-		`[a-z0-9-]+(?:/[a-z0-9-]+)+$|\w+://|(?i:1password)|\$[A-Z_][A-Z0-9_]*$|\$\{\w+\}$|<[^>]*>$|\{\{|\w+(?:\.\w+)+\()`)
-	_digit   = regexp.MustCompile(`\d`)
-	_letter  = regexp.MustCompile(`[A-Za-z]`)
-	_numeric = regexp.MustCompile(`^\d+$`)
+		`\w+://|(?i:1password)|\$\{\w+\}$|<[^>]*>$|\{\{\w+\}\}$|\w+(?:\.\w+)+\((?:\)|$))`)
+	// _plainKey is the same for a key alone, as a password may look like it: k8s/staging-db, $NAME.
+	_plainKey = regexp.MustCompile(`^(?:[a-z0-9-]+(?:/[a-z0-9-]+)+|\$[A-Z_][A-Z0-9_]*)$`)
+	_digit    = regexp.MustCompile(`\d`)
+	_letter   = regexp.MustCompile(`[A-Za-z]`)
+	_numeric  = regexp.MustCompile(`^\d+$`)
 )
 
 // SecretIn is why text is not saved to memory, "" when it may be: it holds a password or key, and
@@ -63,6 +65,7 @@ func secrets(text string) []string {
 		}
 		mixed := _digit.MatchString(value) && _letter.MatchString(value)
 		if len(value) >= shortest && !_plain.MatchString(value) &&
+			(password || !_plainKey.MatchString(value)) &&
 			(mixed || password && _numeric.MatchString(value)) {
 			out = append(out, value)
 		}

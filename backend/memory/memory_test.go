@@ -180,6 +180,10 @@ func TestSecrets(t *testing.T) {
 		{"a GitHub token with no label", "Use " + ghToken + " for the bot", ghToken},
 		{"an Anthropic key with no label", antKey, antKey},
 		{"a password that starts as a variable does", "Staging password: $ecret-stg-77", "$ecret-stg-77"},
+		{"a password that looks like a path", "Staging password: hunter22/stg", "hunter22"},
+		{"a password that looks like a variable", "Staging password: $HUNTER22", "HUNTER22"},
+		{"a password that opens as a template does", "Staging password: {{hunter22", "hunter22"},
+		{"a password that opens as a call does", "Staging password: hunter22.stg(77", "hunter22"},
 		{"a key with slashes in it", "secret key: wJalr7Ut/K7MDENG/bPxRfi", "wJalr7Ut"},
 		{"a private key", "-----BEGIN OPENSSH PRIVATE KEY-----", "OPENSSH"},
 	}
@@ -243,6 +247,8 @@ func TestSecrets(t *testing.T) {
 		"password: <your-password-1>",
 		"token = resp.json().access_token2",
 		"secret: k8s/staging-db",
+		"password: {{db_password_1}}",
+		"password=$DB_PASSWORD",
 	} {
 		t.Run("memory.1 a line that only talks about a secret is saved: "+line, func(t *testing.T) {
 			t.Parallel()
