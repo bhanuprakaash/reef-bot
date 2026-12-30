@@ -93,7 +93,8 @@ generated from it.
 	GET  /api/bots/{bot}/artifacts/{name}/view[?version=<sha>]  View: a .view.json artifact read for
 	                               the page to draw; 404, also for any other kind
 	POST /api/bots/{bot}/artifacts/{name}/export  a drawn view as an HTML page -> 204: kept as
-	                               <name>.html in the home's exports/<bot>/ and shown in Finder; 404
+	                               <name>.html in the home's exports/<bot>/ and shown in Finder; an
+	                               empty body 400, one over 5 MB 413; 404
 	DELETE /api/bots/{bot}/artifacts/{name}  removes the artifact with a commit -> 204; 404
 	POST /api/bots/{bot}/artifacts/{name}/show  opens the file in Finder (open -R) -> 204; 404
 	POST /api/bots/{bot}/messages  SendRequest -> 202; 400 Error on bad input

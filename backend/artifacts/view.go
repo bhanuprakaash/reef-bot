@@ -177,6 +177,9 @@ func misfit(b api.ViewBlock) string {
 		if len(b.Nodes) > 30 {
 			return "a flow takes at most 30 nodes."
 		}
+		if len(b.Edges) > 60 {
+			return "a flow takes at most 60 edges."
+		}
 		ids := map[string]bool{}
 		for _, n := range b.Nodes {
 			if ids[n.ID] {
@@ -207,7 +210,6 @@ func (f *fields) wrong(key, want string) {
 	}
 }
 
-// need is the string at key.
 func (f *fields) need(key string) string {
 	s, ok := f.m[key].(string)
 	if !ok {
@@ -224,7 +226,6 @@ func (f *fields) may(key string) string {
 	return f.need(key)
 }
 
-// oneOf is the string at key, which must be one of all.
 func (f *fields) oneOf(key, want string, all ...string) string {
 	s, _ := f.m[key].(string)
 	if !slices.Contains(all, s) {
@@ -261,7 +262,7 @@ func each[T any](v any, least int, read func(any) (T, bool)) (out []T, ok bool) 
 	return out, ok
 }
 
-// object reads an element of a list that is an object with read.
+// object makes read refuse what is no object, or one with a fault.
 func object[T any](read func(*fields) T) func(any) (T, bool) {
 	return func(v any) (T, bool) {
 		m, ok := v.(map[string]any)

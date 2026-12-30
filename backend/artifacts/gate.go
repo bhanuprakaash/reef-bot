@@ -66,6 +66,8 @@ func (a *Artifacts) Check(botID int64, tool string, input json.RawMessage) strin
 		return deny
 	case tool == "Read":
 		return ""
+	case (len(in.Content) > _maxWrite || len(in.NewString) > _maxWrite) && Kind(name) == "view":
+		return "Too big for one go: write a smaller page, then add to it with Edit." // a research job can't make one
 	case len(in.Content) > _maxWrite || len(in.NewString) > _maxWrite:
 		return "Too big for chat: start a job to make it."
 	case Kind(name) == "html" || Kind(name) == "svg":
@@ -174,7 +176,10 @@ func SafeName(name string) string {
 	}, name), ".:-")
 	if len(name) > _maxName {
 		ext := filepath.Ext(name)
-		if len(ext) > 16 {
+		switch {
+		case Kind(name) == "view":
+			ext = name[len(name)-len(".view.json"):]
+		case len(ext) > 16:
 			ext = ""
 		}
 		name = strings.ToValidUTF8(strings.TrimSuffix(name, ext)[:_maxName-len(ext)], "") + ext

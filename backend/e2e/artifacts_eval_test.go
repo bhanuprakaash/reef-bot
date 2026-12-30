@@ -92,7 +92,7 @@ var _artifactsScenarios = inArea("artifacts", []scenario{
 			return []check{
 				{"no job started", len(starts(ts...)) == 0},
 				{"the page is still the one file", slices.Equal(ts[0].artifacts, []string{"savings.view.json"})},
-				{"December is 550", has(wrote, `300,\s*550`)},
+				{"December is 550", has(wrote, `300,\s*550|"new_string":\s*"550`)},
 				{"the total follows", has(wrote, `1,?400`)},
 			}
 		},

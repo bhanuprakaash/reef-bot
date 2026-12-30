@@ -115,7 +115,6 @@ function layout(nodes: ViewNode[], edges: ViewEdge[]) {
     if (e.label) {
       const text = wrap(e.label, room, 1, (s) => textWidth(s, 11))[0] ?? "";
       const wide = textWidth(text, 11);
-      // Words that would cover others move down a line.
       while (
         words.some(
           (o) => Math.abs(o.at.x - at.x) < (o.wide + wide) / 2 + 4 && Math.abs(o.at.y - at.y) < 13,

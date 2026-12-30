@@ -675,6 +675,17 @@ test("art.45 Export saves a page Reef draws as one file that opens without Reef,
   await expect(alone.locator("body")).toHaveCSS("background-color", "rgb(0, 0, 0)");
   expect(asked).toEqual([pathToFileURL(file).href]);
   await alone.screenshot({ path: testInfo.outputPath("page-exported.png"), fullPage: true });
+
+  await page.goBack();
+  await page.getByRole("link", { name: /report\.view\.json/ }).click();
+  const second = page.waitForResponse(/\/export$/);
+  await dialog.getByRole("button", { name: "Export" }).click();
+  const report = testInfo.outputPath("report.html");
+  await writeFile(report, (await second).request().postData() ?? "");
+  await alone.goto(pathToFileURL(report).href);
+  await expect(alone.getByRole("cell", { name: "$324" })).toBeVisible();
+  const chart = await alone.locator("svg").first().boundingBox();
+  expect(chart?.width).toBeGreaterThan(200);
   await context.close();
 });
 

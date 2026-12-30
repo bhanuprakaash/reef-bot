@@ -727,8 +727,9 @@ func TestUI(t *testing.T) {
 			equal(t, "what Show in Finder opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+filepath.Join(r.artifactsDir(), "job-hunt.md")+"\n")
 		}
 		if f.id == "art.45" {
-			file := filepath.Join(r.home, "exports", strconv.FormatInt(r.bot, 10), "explainer.html")
-			equal(t, "what Export opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+file+"\n")
+			folder := filepath.Join(r.home, "exports", strconv.FormatInt(r.bot, 10))
+			file := filepath.Join(folder, "explainer.html")
+			equal(t, "what Export opened", readFile(t, filepath.Join(r.bin, "opened")), "-R "+file+"\n-R "+filepath.Join(folder, "report.html")+"\n")
 			if page := readFile(t, file); !strings.HasPrefix(page, "<!doctype html>") {
 				t.Errorf("the exported page begins %.40q", page)
 			}

@@ -27,7 +27,6 @@ function Header({
   onDeleted: () => void;
 }) {
   const { kind, job, history } = artifact;
-  // Only a view that can be drawn, as it is now, can be exported.
   const view = useView(bot.id, artifact.name, undefined, kind === "view" && !older);
   return (
     <header className="flex flex-none items-center gap-3.5 pr-15 pb-4 pl-6">

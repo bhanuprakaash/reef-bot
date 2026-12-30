@@ -39,8 +39,8 @@ func (r *reefd) artifactsDir() string {
 	return filepath.Join(r.home, "bots", strconv.FormatInt(r.bot, 10), "artifacts")
 }
 
-// artifactsBlock is the <artifacts> block of <known> for a bot of owner with Coding off and no
-// artifacts yet, with its leading newline.
+// artifactsBlock is the <artifacts> block of <known> for a bot of owner with Coding and Web off and
+// no artifacts yet, with its leading newline.
 func (r *reefd) artifactsBlock(owner string) string {
 	return "\n<artifacts>\nThe files you made for " + owner + ", in " + r.artifactsDir() + ". Read, Edit, Write and " +
 		"Glob work in that folder only, up to 8 KB a Write or Edit; never use them to look for anything elsewhere. " +

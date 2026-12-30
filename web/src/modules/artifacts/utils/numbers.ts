@@ -1,4 +1,4 @@
-// ticks are round numbers that cover min to max, four steps or a few more.
+// ticks are round numbers that cover min to max, whole ones when whole is set.
 export function ticks(min: number, max: number, whole: boolean): number[] {
   const rough = (max - min || 1) / 4;
   const power = 10 ** Math.floor(Math.log10(rough));
@@ -10,17 +10,18 @@ export function ticks(min: number, max: number, whole: boolean): number[] {
   return Array.from({ length: to - from + 1 }, (_, i) => +((from + i) * step).toPrecision(12));
 }
 
-const full = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 });
+// min2 leaves four digits as they are: 2026 may be a year.
+const full = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10, useGrouping: "min2" });
 const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 2,
 });
 
-// "$" goes before a number and after its minus sign, "%" right after it, a word such as "GB" after a
-// space.
+// "$" goes before a number and after its minus sign, "%" right after it, a word such as "GB" or
+// "$ a month" after a space.
 const withUnit = (text: string, unit: string) => {
   if (!unit || unit === "%") return text + unit;
-  if (!/\p{Sc}/u.test(unit)) return `${text} ${unit}`;
+  if (!/^[A-Z]{0,3}\p{Sc}$/u.test(unit)) return `${text} ${unit}`;
   return text.startsWith("-") ? `-${unit}${text.slice(1)}` : unit + text;
 };
 

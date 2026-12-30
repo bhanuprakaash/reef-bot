@@ -7,7 +7,7 @@ looks beside its design board is proved by screenshots in the PR, not here.
 
 - `look.1` The shared components draw from `index.css`'s tokens: a button is filled `#212121` with radius 8 and no border; a text field is 40 px high with radius 8; a switch is 36×20; a bubble (its text 15 px) and a dialog have radius 16, the dialog on `#0d0d0d`.
 - `look.2` No web source uses `rounded-[`, `transition-all` or `transition: all`, and `rounded-full` is only on chips, tags, avatars, dots and the round buttons (the composer's and the chat's scroll-down).
-- `look.3` Every icon comes from the shared set, at stroke 1.75: `web/src` has no other `<svg>` but the creatures, the logos, the crab and the avatars.
+- `look.3` Every icon comes from the shared set, at stroke 1.75: `web/src` has no other `<svg>` but the creatures, the logos, the crab, the avatars, and the charts and flows of a page Reef draws.
 - `look.4` Every page has a favicon: a `link[rel=icon]` that loads with 200, the same bytes as the desktop app's `32x32.png`.
 - `look.5` A list still loading after 300 ms (the bots, a chat, the artifacts, Usage) shows its shape in place until it arrives; one that loads sooner shows none.
 - `look.6` A view with nothing in it says what will appear there: Usage "Nothing to count yet", Profile › Artifacts "No artifacts yet" with Open the chat, and a connection search with no match `No connection called "<text>"` with Clear search. One that can't load says "Couldn't load …" and why, with Try again.

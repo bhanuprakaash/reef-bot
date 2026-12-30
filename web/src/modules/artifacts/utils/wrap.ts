@@ -8,8 +8,9 @@ export function wrap(text: string, max: number, lines: number, measure: (s: stri
       out.push(rest);
       break;
     }
-    // By code points, so an emoji is never cut in half.
-    const chars = Array.from(rest);
+    // By code points, so a surrogate pair is never split, and no more than a line can hold: measuring
+    // a very long text a character at a time freezes the window.
+    const chars = Array.from(rest.slice(0, 300));
     let fits = chars.length;
     if (out.length === lines - 1) {
       while (fits > 1 && measure(`${chars.slice(0, fits).join("").trimEnd()}…`) > max) fits--;
@@ -27,11 +28,11 @@ export function wrap(text: string, max: number, lines: number, measure: (s: stri
   return out;
 }
 
-const canvas = typeof document === "undefined" ? null : document.createElement("canvas");
+const canvas = document.createElement("canvas");
 
 // textWidth is how wide text is in the app's font at a size in pixels.
 export function textWidth(text: string, size: number) {
-  const ink = canvas?.getContext("2d");
+  const ink = canvas.getContext("2d");
   if (!ink) return text.length * size * 0.6;
   ink.font = `${size}px "Geist Variable", -apple-system, sans-serif`;
   return ink.measureText(text).width;

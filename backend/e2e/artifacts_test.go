@@ -180,7 +180,9 @@ func TestArtifacts(t *testing.T) {
 			writeFileCall(small, "# Small\n"),
 			editFileCall(small, "# Small", strings.Repeat("a", 8193)),
 			editFileCall(small, "# Small", strings.Repeat("a", 8192)),
+			writeFileCall(filepath.Join(dir, "big.view.json"), strings.Repeat("a", 8193)),
 		)
+		wantDenied(t, "a page of 8193 bytes", got[5], "Too big for one go: write a smaller page, then add to it with Edit.")
 		if !strings.Contains(got[0], "created successfully") {
 			t.Errorf("a Write of 8192 bytes answered %q", got[0])
 		}
@@ -213,7 +215,7 @@ func TestArtifacts(t *testing.T) {
 		}
 	})
 
-	t.Run("art.14 a bot with Web on and Coding off is told a research job writes only a report", func(t *testing.T) {
+	t.Run("art.48 a bot with Web on and Coding off is told a research job writes only a report", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		r := start(t, t.TempDir(), fake)

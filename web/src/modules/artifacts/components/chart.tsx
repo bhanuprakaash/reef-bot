@@ -103,7 +103,6 @@ function Numbers({ name, unit, labels, series, shown }: Data & { shown?: boolean
   );
 }
 
-// A bar is square where it starts and, at the end that carries the number, rounded.
 function barPath(x: number, y: number, w: number, h: number, end: "up" | "down" | "none") {
   const r = end === "none" ? 0 : Math.min(4, w / 2, h);
   if (end === "down")
@@ -129,7 +128,7 @@ function Plot({ kind, still, ...data }: Data & { kind: string }) {
   const line = kind === "line";
   const stacked = kind === "stacked";
 
-  // Where each value's mark starts and ends. Stacked values pile up from 0, negative ones below it.
+  // Stacked values pile up from 0, negative ones below it.
   const spans = labels.map((_, i) => {
     let [over, under] = [0, 0];
     return series.map((s) => {
@@ -153,12 +152,11 @@ function Plot({ kind, still, ...data }: Data & { kind: string }) {
   const band = w / Math.max(labels.length, 1);
   const x = (i: number) => left + band * (i + 0.5);
 
-  // Every label when they fit, else every second, third and so on, each cut to the room it has.
+  // Past 64px a label is cut, rather than more of them left out.
   const measure = (s: string) => textWidth(s, 12);
   const widest = Math.max(0, ...labels.map(measure));
   const every = Math.max(1, Math.ceil(Math.min(widest + 8, 64) / band));
 
-  // Bars of one label stand side by side, 2px apart while there is room for that.
   const side = stacked ? 1 : series.length;
   const group = Math.min(band * 0.75, side * 26 - 2);
   const gap = group / side >= 4 ? 2 : 0;
@@ -308,7 +306,6 @@ function Plot({ kind, still, ...data }: Data & { kind: string }) {
   );
 }
 
-// Donut is one series as parts of a ring, its total in the middle and every value in its legend.
 function Donut({ still, ...data }: Data) {
   const { name, unit, labels, series } = data;
   const values = series[0]?.values ?? [];

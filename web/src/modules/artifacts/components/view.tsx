@@ -31,7 +31,7 @@ const inks: Record<string, string> = {
   bad: "text-del",
   info: "text-kind",
 };
-// The step still to come is a ring, so it differs from a done one by more than its colour.
+// The entry still to come is a ring, so it differs from a done one by more than its colour.
 const dots: Record<string, string> = {
   done: "bg-ok",
   now: "bg-bot-blue ring-3 ring-bot-blue/30",
@@ -116,7 +116,9 @@ function Stats({ items }: { items: ViewItem[] }) {
           className="min-w-0 rounded-xl border border-line-2 bg-s1 p-4 [overflow-wrap:anywhere]"
         >
           <p className="text-13 text-ink-2">{item.title}</p>
-          <p className="text-2xl font-medium">{item.value && <Value cell={item.value} />}</p>
+          <p className={`text-2xl font-medium ${item.note ? "" : (inks[item.tone ?? ""] ?? "")}`}>
+            {item.value && <Value cell={item.value} />}
+          </p>
           {item.note && (
             <p className={`text-xs ${inks[item.tone ?? ""] ?? "text-ink-3"}`}>{item.note}</p>
           )}
@@ -152,7 +154,7 @@ function Timeline({ items, mode }: { items: ViewItem[]; mode: Mode }) {
   );
 }
 
-// Steps shows one step at a time, picked by its button. A file with no script shows them all.
+// A file with no script shows every step.
 function Steps({ items, mode }: { items: ViewItem[]; mode: Mode }) {
   const [picked, pick] = useState(0);
   const at = Math.min(picked, items.length - 1);

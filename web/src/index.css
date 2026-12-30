@@ -56,8 +56,8 @@
   --color-bot-blue: #3f83f8;
   --color-bot-purple: #8f5cf5;
   --color-bot-pink: #ec4f9a;
-  /* A chart's series, in this order and never repeated: six that people with a colour vision
-     deficiency can tell apart side by side on s1. */
+  /* A chart's series, in this order and never repeated. Each and the next differ on s1 with
+     a colour vision deficiency too; not every pair does. */
   --color-chart-1: #3f83f8;
   --color-chart-2: #f26b2e;
   --color-chart-3: #35a394;

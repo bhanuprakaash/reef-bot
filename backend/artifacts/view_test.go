@@ -139,6 +139,7 @@ func TestParseView(t *testing.T) {
 			{"a step with no text", `{"type":"steps","items":[{"title":"t"}]}`,
 				"Block 2 (steps): items must be a list of {title, text}."},
 			{"31 nodes", flow(of(31, node), ""), "Block 2 (flow): a flow takes at most 30 nodes."},
+			{"61 edges", flow(node, of(61, `["a","a"]`)), "Block 2 (flow): a flow takes at most 60 edges."},
 			{"an id twice", flow(of(2, node), ""), `Block 2 (flow): two nodes have the id "a".`},
 			{"an edge to no node", flow(node, `["a","z"]`), `Block 2 (flow): an edge joins "z", which is no node.`},
 			{"an edge of one end", flow(node, `["a"]`), "Block 2 (flow): edges must be a list of [from, to, label?]."},

@@ -43,6 +43,8 @@ meaning is easy to get wrong are here.
   every bot.
 - **Skill:** the owner's own way of doing a task, a folder with `SKILL.md`.
 - **Artifact:** a file a bot made for the owner, with a history. Not memory.
+- **View:** a page Reef draws from an artifact of data (`.view.json`); the app calls it a Page. Its
+  `page` block runs an `.html` artifact.
 - **Notice:** the quiet, stored line a save, an artifact change or a routine's missing skill leaves
   in the chat.
 
