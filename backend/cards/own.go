@@ -87,8 +87,8 @@ func SetPersona(ctx context.Context, st *store.Store, c store.Card, text, start 
 
 // ProposeMemory turns the bot's change of a shared memory file into a card and answers the call:
 // nothing is written until the owner approves. read is what the session read from outside when the
-// card waits only because of it, else nil. A change equal to one already waiting, or one the owner
-// discarded, makes no card.
+// card waits only because of it, else nil. A change equal to one already waiting makes no card, nor
+// does one the owner discarded, until they write again.
 func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string,
 	ch MemoryChange, read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(memoryInput{File: ch.File, Old: ch.Old, Date: ch.Date})
@@ -140,7 +140,8 @@ type refusals struct {
 
 // propose stores the card unless an equal one is waiting or was declined, and answers the call
 // with the matching text. A retried run finds its own card, as for a send. A follow-up or job card
-// counts only in the run that took its events, as each is keyed; the others count from any run.
+// counts only in the run that took its events, as each is keyed; the others count from any run, a
+// discarded one only until the owner writes again (see store.SameCards).
 func propose(ctx context.Context, st *store.Store, run int64, owner string, n store.NewCard,
 	say refusals) (protocol.CanUseToolResult, error) {
 	lookup := st.SameCards

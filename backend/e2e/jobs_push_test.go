@@ -658,8 +658,9 @@ func TestJobsPush(t *testing.T) {
 			t.Fatalf("follow_up answered %q, want a held card", got)
 		}
 		card := newest(t, snap)
-		if card.State != api.CardPending || card.Job == nil || card.Job.Kind != "code" || card.Job.Job != id {
-			t.Fatalf("card %+v (job %+v), want a pending follow-up card for code job %s", card, card.Job, id)
+		if card.State != api.CardPending || card.Job == nil || card.Job.Kind != "code" || card.Job.Job != id ||
+			card.Job.Goal == "" {
+			t.Fatalf("card %+v (job %+v), want a pending follow-up card for code job %s, with its goal", card, card.Job, id)
 		}
 		equal(t, "pushes before the click", pushes(p.bare), before)
 

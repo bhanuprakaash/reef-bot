@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -337,5 +338,117 @@ func TestMemory(t *testing.T) {
 		for _, name := range []string{"me.md", "people.md", "../bots/1/memory/loops.md", "progress/nope.md", ""} {
 			refusedWith(t, get(name), http.StatusBadRequest, fmt.Sprintf("invalid request: %q is not one of this bot's memory files", name))
 		}
+	})
+}
+
+func TestBotWritesNoSecret(t *testing.T) {
+	t.Parallel()
+	const (
+		secret  = "Staging box password: Tr0ub4dor-stg-77"
+		refused = "Not saved: this looks like a password or key, and memory is plain text. Tell them, and " +
+			"suggest a password manager."
+	)
+	edit := func(path, old, with string, all bool) call {
+		in, _ := json.Marshal(map[string]any{"file_path": path, "old_string": old, "new_string": with, "replace_all": all})
+		return call{"Edit", string(in)}
+	}
+
+	t.Run("memory.41 the bot's skills, follow-ups, routines, personas and artifacts refuse a password or key, as memory does", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		_, written, _ := inDays(2)
+		note := filepath.Join(d.r.artifactsDir(), "staging.md")
+		calls := []call{
+			setSkillCall("staging", "Logs in to staging.", secret),
+			setSkillCall("staging", secret, "Log in to staging."),
+			scheduleCall("staging", written, secret),
+			scheduleCall(secret, written, "Log in to staging."),
+			setRoutine("Staging", "daily 09:00", secret, ""),
+			setRoutine(secret, "daily 09:00", "Log in to staging.", ""),
+			setPersona("You keep the staging box. " + secret),
+			writeFileCall(note, secret+"\n"),
+		}
+		// Without an outside read a skill and a follow-up need no card, and after one they do.
+		for _, read := range [][]call{nil, {slackCall("read_channel", `{"channel_id":"eng"}`)}} {
+			snap := d.ask(t, "keep the staging password", append(slices.Clone(read), calls...)...)
+			got := d.results(t)[len(read):]
+			if len(got) != len(calls) {
+				t.Fatalf("results %q, want %d", got, len(calls))
+			}
+			for i, answer := range got {
+				if !strings.Contains(answer, refused) {
+					t.Errorf("%s %s was answered %q", calls[i].name, calls[i].input, answer)
+				}
+			}
+			if len(snap.Cards) != 0 {
+				t.Errorf("cards %+v, want none", snap.Cards)
+			}
+		}
+		for _, path := range []string{skillPath(d.home, d.r.bot, "staging"), note} {
+			if exists(path) {
+				t.Errorf("%s was written", path)
+			}
+		}
+		if n := number(t, d.home, "SELECT count(*) FROM cards"); n != 0 {
+			t.Errorf("%d cards stored, want none", n)
+		}
+		if n := number(t, d.home, "SELECT count(*) FROM timers WHERE kind != 'system'"); n != 0 {
+			t.Errorf("%d follow-ups and routines stored, want none", n)
+		}
+	})
+
+	t.Run("memory.41 an edit that keeps a password the text already holds passes, and one that adds it again is refused", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		seedSkill(t, d.home, d.r.bot, "staging", "Logs in to staging.", secret)
+		note := filepath.Join(d.r.artifactsDir(), "staging.md")
+		writeFile(t, note, secret+"\nStatus: TBD\nDoor passcode: TBD\n")
+		d.r.newRoutine(t, api.NewRoutine{Name: "Staging", Schedule: "daily 09:00", Prompt: secret})
+		if res := d.r.patch(t, d.r.bot, `{"persona":`+quote("You keep the staging box. "+secret)+`}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("patch: %d", res.StatusCode)
+		}
+
+		snap := d.ask(t, "tidy those up",
+			setSkillCall("staging", "Logs in to staging.", secret+"\nThen read the logs."),
+			readFileCall(note),
+			edit(note, "Staging box", "Staging machine", false),
+			_listTimers,
+			setRoutine("Staging", "daily 10:00", secret, ""),
+			setPersona("You keep the staging box. "+secret+" Be brief."))
+		if got := readFile(t, skillPath(d.home, d.r.bot, "staging")); !strings.Contains(got, "Then read the logs.") {
+			t.Errorf("the skill %q, want the edit saved; results %q", got, d.results(t))
+		}
+		kept := "Staging machine password: Tr0ub4dor-stg-77\nStatus: TBD\nDoor passcode: TBD\n"
+		equal(t, "the artifact", readFile(t, note), kept)
+		if len(snap.Cards) != 2 {
+			t.Errorf("cards %+v, want the routine's and the persona's; results %q", snap.Cards, d.results(t))
+		}
+
+		// Only the second place replace_all writes is labelled as a passcode.
+		d.ask(t, "and the door", readFileCall(note), edit(note, "TBD", "Tr0ub4dor-stg-77", true),
+			writeFileCall(note, kept+secret+"\n"))
+		got := d.results(t)
+		for _, answer := range got[len(got)-2:] {
+			if !strings.Contains(answer, refused) {
+				t.Errorf("answered %q, want the refusal", answer)
+			}
+		}
+		equal(t, "the artifact after the refusals", readFile(t, note), kept)
+
+		// Edit matches curly quotes with straight ones, and line ends of either kind.
+		loose := "The “staging” box\r\nis up\r\nDoor passcode: TBD (it’s temporary)\r\nGate passcode:\r\nTBD\r\nBye\r\n"
+		writeFile(t, note, loose)
+		d.ask(t, "add it", readFileCall(note), edit(note, "The \"staging\" box", secret, false),
+			edit(note, "box\nis up", secret, false),
+			// The label stands outside what these replace.
+			edit(note, "TBD (it's temporary)", "Tr0ub4dor-stg-77 (it's temporary)", false),
+			edit(note, "TBD\nBye", "Tr0ub4dor-stg-77\nBye", false))
+		got = d.results(t)
+		for _, answer := range got[len(got)-4:] {
+			if !strings.Contains(answer, refused) {
+				t.Errorf("a loose match was answered %q, want the refusal", answer)
+			}
+		}
+		equal(t, "the artifact after the loose matches", readFile(t, note), loose)
 	})
 }

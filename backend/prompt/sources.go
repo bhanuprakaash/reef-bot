@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -57,6 +58,40 @@ func Needs() []string {
 		names = append(names, s.need)
 	}
 	return names
+}
+
+var (
+	_github = regexp.MustCompile(`(?i)\bgithub\b`)
+	// _words are the words that name each source in an instruction. Coding has none: a routine can't
+	// start a job.
+	_words = map[string]*regexp.Regexp{
+		"slack":         regexp.MustCompile(`(?i)\bslack\b|(?:^|[^\w/#])#[a-z]`),
+		"github:code":   regexp.MustCompile(`(?i)\b(?:commits?|repos?|repository|repositories|branch(?:es)?)\b`),
+		"github:pulls":  regexp.MustCompile(`(?i)\b(?:pull requests?|prs?)\b`),
+		"github:issues": regexp.MustCompile(`(?i)\bissues?\b`),
+		"github:ci":     regexp.MustCompile(`\bCI\b|(?i:\bworkflow runs?\b)`),
+		"web": regexp.MustCompile(`(?i)\bweb search(?:es|ing)?\b|\bon the web\b|` +
+			`\bsearch(?:es|ing)? (?:the )?(?:web|internet|online)\b`),
+	}
+)
+
+// Named is the needs of the sources an instruction names. A GitHub group counts only in text that
+// says GitHub, and text that says it and names no group uses them all.
+func Named(text string) []string {
+	github := _github.MatchString(text)
+	all := github && !slices.ContainsFunc(_sources, func(s source) bool {
+		return isGitHub(s) && _words[s.need].MatchString(text)
+	})
+	var needs []string
+	for _, s := range _sources {
+		re := _words[s.need]
+		switch {
+		case re == nil || isGitHub(s) && !github:
+		case isGitHub(s) && all, re.MatchString(text):
+			needs = append(needs, s.need)
+		}
+	}
+	return needs
 }
 
 // Off is the names of those needs that s leaves off: GitHub once when it is off itself, else each of

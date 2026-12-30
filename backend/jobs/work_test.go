@@ -1008,7 +1008,7 @@ func TestWork_cutWhileVerifying(t *testing.T) {
 			g := newRig(t, KindCode, _hangs, `{"goal":"Add a.txt","check":["true"],"limits":{"minutes":0.001}}`)
 			cutOff(t, g.run(false), store.JobLimited, "the check of its work was cut off (its 0.001 minute limit passed)")
 		})
-		t.Run("stopped", func(t *testing.T) {
+		stopped := func(t *testing.T, why string) {
 			ready := filepath.Join(t.TempDir(), "ready")
 			if err := syscall.Mkfifo(ready, 0o600); err != nil {
 				t.Fatal(err)
@@ -1019,12 +1019,14 @@ func TestWork_cutWhileVerifying(t *testing.T) {
 			if _, err := os.ReadFile(ready); err != nil { // returns once the verifier has written
 				t.Fatal(err)
 			}
-			if _, _, err := g.r.Stop(t.Context(), g.bot, "j000001"); err != nil {
+			if _, _, err := g.r.Stop(t.Context(), g.bot, "j000001", why); err != nil {
 				t.Fatal(err)
 			}
 			<-done
-			cutOff(t, g.job(), store.JobStopped, "the owner stopped it while its work was being checked")
-		})
+			cutOff(t, g.job(), store.JobStopped, why+" while its work was being checked")
+		}
+		t.Run("stopped by the owner", func(t *testing.T) { stopped(t, "the owner stopped it") })
+		t.Run("stopped by the bot", func(t *testing.T) { stopped(t, "the bot stopped it") })
 	})
 }
 
@@ -1072,7 +1074,7 @@ func TestWork_pastItsSession(t *testing.T) {
 			if err := g.st.RunJob(t.Context(), "j000001"); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, err := g.r.Stop(t.Context(), g.bot, "j000001"); err != nil {
+			if _, _, err := g.r.Stop(t.Context(), g.bot, "j000001", "the owner stopped it"); err != nil {
 				t.Fatal(err)
 			}
 			kept(t, g.job(), store.JobStopped, "the owner stopped it while its work was being pushed", _pass, _checked)
@@ -1154,7 +1156,7 @@ func TestFinish_stoppedAsItsFilesWereKept(t *testing.T) {
 		}
 		j := g.job()
 		leave(t, g.r, j.ID, map[string]string{"report.md": "x\n"})
-		if _, _, err := g.r.Stop(t.Context(), g.bot, j.ID); err != nil {
+		if _, _, err := g.r.Stop(t.Context(), g.bot, j.ID, "the owner stopped it"); err != nil {
 			t.Fatal(err)
 		}
 		updates, wakes := 0, 0

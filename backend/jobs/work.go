@@ -314,7 +314,7 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 	return spec
 }
 
-// work runs a run of the job and ends the job as it ended, unless the owner stopped it (Stop wrote
+// work runs a run of the job and ends the job as it ended, unless it was stopped (Stop wrote
 // that) or reefd is quitting (the job stays running for the next start to resume). A job its bot's
 // switches no longer allow before its session ends failed with why, running nothing; after it, the
 // job is verified as usual and not pushed. A code job gets its clone as it leaves the queue, and its
@@ -534,7 +534,7 @@ func (r *Runner) keep(j store.Job, end store.JobEnd) store.JobEnd {
 	if b, err := os.ReadFile(filepath.Join(from, _kept)); err == nil {
 		end.Artifacts = strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	}
-	if name := reportName(goal(j)); j.Kind == KindResearch && answered(end) && len(end.Artifacts) == 0 {
+	if name := reportName(Goal(j)); j.Kind == KindResearch && answered(end) && len(end.Artifacts) == 0 {
 		err := os.MkdirAll(from, 0o700)
 		if err == nil {
 			err = os.WriteFile(filepath.Join(from, name), []byte(end.Report), 0o600)

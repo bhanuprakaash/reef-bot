@@ -130,20 +130,23 @@ func ParseFollowup(input json.RawMessage, zone string, now time.Time,
 		Skills: in.Skills}, ""
 }
 
-// Call answers the model's call of one of the timers server's tools. A non-nil error is a failure
-// to log, and the result then tells the model only that the call failed. unknown says which of
-// the skills a follow-up names are not the bot's, "" when all are.
+// Call answers the model's call of one of the timers server's tools. cancelled is the name of the
+// follow-up the call cancelled, "" when it cancelled none. A non-nil error is a failure to log, and
+// the result then tells the model only that the call failed. unknown says which of the skills a
+// follow-up names are not the bot's, "" when all are.
 func Call(ctx context.Context, st *store.Store, botID int64, c store.Claim, p protocol.CallToolParams,
-	now time.Time, unknown func(names []string) string) (protocol.CallToolResult, error) {
+	now time.Time, unknown func(names []string) string) (res protocol.CallToolResult, cancelled string, err error) {
 	switch p.Tool {
 	case "schedule_followup":
-		return schedule(ctx, st, c, p.Input, now, unknown)
+		res, err = schedule(ctx, st, c, p.Input, now, unknown)
 	case "list_timers":
-		return list(ctx, st, botID, c.Timezone)
+		res, err = list(ctx, st, botID, c.Timezone)
 	case "cancel_followup":
 		return cancel(ctx, st, botID, p.Input)
+	default:
+		res = fail("no tool " + p.Tool)
 	}
-	return fail("no tool " + p.Tool), nil
+	return res, "", err
 }
 
 func schedule(ctx context.Context, st *store.Store, c store.Claim, input json.RawMessage,
@@ -186,31 +189,31 @@ func list(ctx context.Context, st *store.Store, botID int64, zone string) (proto
 	return text(strings.Join(lines, "\n")), nil
 }
 
-func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMessage) (protocol.CallToolResult, error) {
+func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMessage) (protocol.CallToolResult, string, error) {
 	var in struct {
 		ID string `json:"id"`
 	}
 	_ = json.Unmarshal(input, &in)
 	m := _timerID.FindStringSubmatch(in.ID)
 	if m == nil {
-		return fail("no timer " + in.ID), nil
+		return fail("no timer " + in.ID), "", nil
 	}
 	row, _ := strconv.ParseInt(m[2], 10, 64)
 	t, err := st.Timer(ctx, botID, row)
 	switch {
 	case errors.Is(err, store.ErrNoTimer) || (err == nil && timerID(t) != in.ID):
-		return fail("no timer " + in.ID), nil
+		return fail("no timer " + in.ID), "", nil
 	case err != nil:
-		return fail("could not look up " + in.ID), err
+		return fail("could not look up " + in.ID), "", err
 	case t.Kind == api.TimerRoutine:
-		return fail(in.ID + " is a routine; change or remove it with set_routine"), nil
+		return fail(in.ID + " is a routine; change or remove it with set_routine"), "", nil
 	case t.Next.IsZero():
-		return text(in.ID + " already ran or was cancelled"), nil
+		return text(in.ID + " already ran or was cancelled"), "", nil
 	}
 	if err := st.DeleteTimer(ctx, botID, row); err != nil {
-		return fail("could not cancel " + in.ID), err
+		return fail("could not cancel " + in.ID), "", err
 	}
-	return text("cancelled " + in.ID), nil
+	return text("cancelled " + in.ID), t.Name, nil
 }
 
 // Block is the `<timers>` block of a session's first message, with its leading newline: the bot's

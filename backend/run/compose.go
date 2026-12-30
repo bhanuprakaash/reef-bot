@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -270,9 +271,10 @@ const _artifactCalls = "^(Read|Write|Edit)$"
 // _artifactTools matches the artifact tools the hook checks before a call.
 const _artifactTools = "^(Read|Write|Edit|Glob)$"
 
-// artifactGuard denies a call of an artifact tool that the gate would deny. Claude Code allows a Read or
-// Glob in its working folder, which every bot shares, and any call in its project folder, where the
-// transcripts and the auto-memory of every bot are, without asking the gate; a hook's deny beats that.
+// artifactGuard denies a call of an artifact tool that the gate would deny, and a Write or Edit that
+// adds a password or key. Claude Code allows a Read or Glob in its working folder, which every bot
+// shares, and any call in its project folder, where the transcripts and the auto-memory of every bot
+// are, without asking the gate; a hook's deny beats that.
 func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.HookResult {
 	var in struct {
 		Tool  string          `json:"tool_name"`
@@ -280,11 +282,45 @@ func (wk *Worker) artifactGuard(botID int64, input json.RawMessage) protocol.Hoo
 	}
 	_ = json.Unmarshal(input, &in)
 	why := wk.art.Check(botID, in.Tool, in.Input)
+	if why == "" && (in.Tool == "Write" || in.Tool == "Edit") {
+		why = secretWritten(in.Tool, in.Input)
+	}
 	if why == "" {
 		return protocol.HookResult{}
 	}
 	return protocol.HookResult{HookSpecificOutput: &protocol.HookOutput{
 		HookEventName: "PreToolUse", PermissionDecision: "deny", PermissionDecisionReason: why}}
+}
+
+// _plainText writes curly quotes as straight ones and every line end as one newline.
+var _plainText = strings.NewReplacer("\r\n", "\n", "‘", "'", "’", "'", "“", `"`, "”", `"`)
+
+// secretWritten is why a Write or Edit of an artifact is refused for a password or key it adds, ""
+// when it adds none.
+func secretWritten(tool string, input json.RawMessage) string {
+	var in struct {
+		Path    string `json:"file_path"`
+		Content string `json:"content"`
+		Old     string `json:"old_string"`
+		New     string `json:"new_string"`
+		All     bool   `json:"replace_all"`
+	}
+	_ = json.Unmarshal(input, &in)
+	// A file that isn't there, or can't be read, compares as "".
+	body, _ := os.ReadFile(filepath.Clean(in.Path))
+	before, after := string(body), in.Content
+	if tool == "Edit" {
+		times := 1
+		if in.All {
+			times = -1
+		}
+		// Edit also matches text that differs only in its quotes or line ends.
+		before, in.Old = _plainText.Replace(before), _plainText.Replace(in.Old)
+		if after = strings.Replace(before, in.Old, in.New, times); !strings.Contains(before, in.Old) {
+			after = in.New
+		}
+	}
+	return memory.SecretAdded(before, after)
 }
 
 // artifactCall is what a finished Read, Write or Edit of the bot's artifacts leaves: a Write or Edit
@@ -348,13 +384,15 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 
 // ownCard turns a call that would change what is the owner's own, or speak as them, into a card, and
 // answers it, as the run's policy says. A call it does not hold for the owner, or refuses, is no card:
-// ok is false and the call itself answers it.
+// ok is false and the call itself answers it. A follow-up or a skill that adds a password or key is
+// refused here, whether or not it would be a card.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
 	outside store.Reads, read *routinesRead) (res protocol.CanUseToolResult, ok bool) {
 	write := context.WithoutCancel(ctx)
 	var a Action
 	var persona, file string
 	var brief jobs.Brief
+	var job store.Job
 	var up struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
@@ -385,8 +423,22 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case timers.SetRoutine:
 		a = Action{Kind: api.CardRoutine}
 	case timers.ScheduleFollowup:
+		var in struct {
+			Name   string `json:"name"`
+			Prompt string `json:"prompt"`
+		}
+		_ = json.Unmarshal(p.Input, &in)
+		if why := memory.SecretAdded("", in.Name+"\n"+in.Prompt); why != "" {
+			return deny(why), true
+		}
 		a = Action{Kind: api.CardFollowup}
 	case skills.SetSkill:
+		sk := skills.Parse(p.Input)
+		// A skill that can't be read compares as "", so what it holds counts as added.
+		old, _ := wk.skills.Raw(b.id, sk.Name)
+		if why := memory.SecretAdded(old, sk.Name+"\n"+sk.Description+"\n"+sk.Text); why != "" {
+			return deny(why), true
+		}
 		a = Action{Kind: api.CardSkill}
 	case jobs.StartTool:
 		if brief, err = jobs.ParseBrief(p.Input); err != nil {
@@ -405,7 +457,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		if !found {
 			return res, false
 		}
-		a = Action{Kind: _jobFollowUp, Job: j.Kind}
+		job, a = j, Action{Kind: _jobFollowUp, Job: j.Kind}
 	default:
 		return res, false
 	}
@@ -433,7 +485,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case jobs.StartTool:
 		res, ok, err = wk.jobCard(ctx, c, p, brief, outside)
 	case jobs.FollowUpTool:
-		res, ok, err = wk.followUpCard(write, c, up.ID, a.Job, up.Text, outside)
+		res, ok, err = wk.followUpCard(write, c, job, up.Text, outside)
 	}
 	if err != nil {
 		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
@@ -505,6 +557,9 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 	if text == "" {
 		return deny("could not save your persona"), true, nil
 	}
+	if why := memory.SecretAdded(persona, text); why != "" {
+		return deny(why), true, nil
+	}
 	var read store.Reads // set during setup, as what the session read
 	if strings.TrimSpace(persona) == "" {
 		read = outside
@@ -546,6 +601,13 @@ func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
 	case err != nil:
 		return deny("could not read your routines"), true, err
 	case why != "":
+		return deny(why), true, nil
+	}
+	before := ""
+	if old := prop.Change.Old; old != nil {
+		before = old.Name + "\n" + old.Prompt
+	}
+	if why := memory.SecretAdded(before, prop.Change.Name+"\n"+prop.Change.RenameTo+"\n"+prop.Prompt); why != "" {
 		return deny(why), true, nil
 	}
 	if old := prop.Change.Old; old != nil && !prop.Change.Remove && prop.Prompt != old.Prompt &&
@@ -606,15 +668,15 @@ func (wk *Worker) jobCard(ctx context.Context, c store.Claim,
 	return res, true, err
 }
 
-// followUpCard makes the card of a follow_up to job id, of kind. A run with no owner's message makes
+// followUpCard makes the card of a follow_up to job j. A run with no owner's message makes
 // no card: the call itself answers it.
-func (wk *Worker) followUpCard(ctx context.Context, c store.Claim, id, kind, text string,
+func (wk *Worker) followUpCard(ctx context.Context, c store.Claim, j store.Job, text string,
 	read store.Reads) (protocol.CanUseToolResult, bool, error) {
 	owner := ownerEvents(c)
 	if len(owner) == 0 {
 		return protocol.CanUseToolResult{}, false, nil
 	}
-	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, id, kind, text, owner, read)
+	res, err := cards.ProposeJobFollowUp(ctx, wk.store, c.RunID, c.Owner, j, text, owner, read)
 	return res, true, err
 }
 
@@ -648,10 +710,13 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return t.staged.Call(c.Owner, p)
 		}
 		if p.Server == timers.Server {
-			res, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now(),
+			res, cancelled, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now(),
 				wk.unknownSkills(b.id))
 			if err != nil {
 				wk.log.Warn("timer tool failed", "bot", b.id, "run", c.RunID, "tool", p.Tool, "err", err)
+			}
+			if cancelled != "" {
+				wk.notice(ctx, b, c.RunID, p.Tool, cancelled)
 			}
 			if p.Tool != "list_timers" {
 				b.nudge()
@@ -1762,7 +1827,7 @@ func (wk *Worker) Jobs(ctx context.Context, botID int64, before string) (api.Job
 // StopJob stops the bot's job if it is queued or running, and does nothing for one that has ended.
 // ErrNoJob when it has none by this id.
 func (wk *Worker) StopJob(ctx context.Context, botID int64, id string) error {
-	_, _, err := wk.jobs.Stop(ctx, botID, id)
+	_, _, err := wk.jobs.Stop(ctx, botID, id, "the owner stopped it")
 	return err
 }
 

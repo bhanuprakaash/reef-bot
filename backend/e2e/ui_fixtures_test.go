@@ -262,6 +262,11 @@ func uiFixtures() map[string]uiFixture {
 				wake(t, r)
 			},
 		},
+		"timers.66": {seed: func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			exec(t, r, `INSERT INTO notices (run_id, after_event, tool, file, created_at)
+				SELECT run_id, id, 'cancel_followup', 'skill review', created_at + 500 FROM events WHERE source_id = 'm1'`)
+		}},
 		"chat.64": {seed: chat(40)},
 		// Four other bots' runs hold every engine until the flow releases their replies.
 		"chat.82": {seed: func(t *testing.T, r *reefd) {
@@ -305,18 +310,46 @@ func uiFixtures() map[string]uiFixture {
 			}
 		}},
 		"jobs.82": {seed: func(t *testing.T, r *reefd) { seedJobs(t, r.home, r.bot, 130) }},
+		// Claude Code has Slack and the bot's switch is off.
+		"cards.60": {seed: func(t *testing.T, r *reefd) { r.connect(t, `[]`) }},
+		"cards.50": {seed: func(t *testing.T, r *reefd) {
+			// Priya's own name holds a comma, and so does the name of the DM with them.
+			exec(t, r, `INSERT INTO slack_names (id, name) VALUES
+				('U_SHAH', 'Shah, Priya'), ('D_SHAH', 'Bhanu; Shah, Priya'),
+				('U_PSHAH', 'Shah, Priya'), ('D_PSHAH', 'Bhanu; Shah, Priya')`)
+		}},
+		"cards.56": {seed: func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			// After m1: a job card for each brief, in this order.
+			for i, brief := range []string{
+				`{"goal":"Ship the fix","repo":"app","kind":"code","ref":"release/4.2","check":["go test ./...","make lint"],"limits":{"minutes":60,"usd":5}}`,
+				`{"goal":"Compare the fares","kind":"research","limits":{"usd":2.5}}`,
+				`{"goal":"Read the logs","repo":"app","kind":"explore","limits":{"minutes":15}}`,
+				`{"goal":"Tidy the readme","repo":"app","kind":"code"}`,
+			} {
+				exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'job', ?, json_extract(?, '$.goal'), json_object('brief', json(?)),
+					'pending', created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`,
+					strconv.Itoa(i), brief, brief)
+			}
+		}},
 		"jobs.62": {seed: func(t *testing.T, r *reefd) {
 			chat(1)(t, r)
-			// After m1: a pending follow-up to research job jabc125, and one the owner sent.
-			for _, q := range []string{
-				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
-					SELECT bot_id, run_id, id, 'job', 'f1', 'Also compare the prices', '{"job":"jabc125","events":[]}',
-					'pending', NULL, created_at + 500, created_at + 500 FROM events WHERE source_id = 'm1'`,
-				`INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
-					SELECT bot_id, run_id, id, 'job', 'f2', 'Check the 2025 numbers too', '{"job":"jabc125","events":[]}',
-					'done', 'Sent.', created_at + 400, created_at + 600 FROM events WHERE source_id = 'm1'`,
+			// After m1: a pending follow-up to a research job and one to a code job, two the owner sent, the
+			// first stored with no goal, and one that failed.
+			const busy = "Job jabc126 is waiting for a slot with the owner's last message; send more once it runs."
+			long := "Find the cheapest fares from Bangalore to Delhi, " + strings.Repeat("with and without a bag, ", 9)
+			for i, c := range []struct{ kind, goal, text, state, result string }{
+				{"research", long, "Also compare the prices", "pending", ""},
+				{"code", "Fix the retry", "Also add a test", "pending", ""},
+				{"", "", "Check the 2025 numbers too", "done", "Sent."},
+				{"research", long, "And the hotels", "done", "Sent."},
+				{"code", "Fix the retry", "And the docs", "failed", busy},
 			} {
-				exec(t, r, q)
+				exec(t, r, `INSERT INTO cards (bot_id, run_id, after_event, kind, key, text, input, state, result, created_at, updated_at)
+					SELECT bot_id, run_id, id, 'job', ?, ?, json_object('job', 'jabc125', 'kind', ?, 'goal', ?, 'events', json('[]')),
+					?, ?, created_at + ?, created_at + 600 FROM events WHERE source_id = 'm1'`,
+					fmt.Sprintf("f%d", i), c.text, c.kind, c.goal, c.state, c.result, 400+i)
 			}
 		}},
 		"avatar.3": {seed: func(t *testing.T, r *reefd) {

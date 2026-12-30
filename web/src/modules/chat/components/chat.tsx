@@ -47,14 +47,17 @@ const notice =
   "motion-state flex h-6 items-center gap-1.5 self-center rounded-lg px-2 text-meta text-ink-3";
 
 // noticeOf is what a notice says, its icon, and what a click opens: a skill's dialog, the profile
-// for the persona, the file for a memory file, the page of an artifact; a progress item and a
-// routine's skill that is gone open nothing.
+// for the persona, the file for a memory file, the page of an artifact; a progress item, a
+// cancelled follow-up and a routine's skill that is gone open nothing.
 function noticeOf(
   n: Notice,
   bot: string,
   files: MemoryFile[],
 ): { words: string; icon: IconName; open?: "skill" | "persona" | "file" | "artifact" } {
   if (n.tool === "skill_gone") return { words: n.file, icon: "book" };
+  // Before the file prefixes: the file here is the follow-up's name, which is any text.
+  if (n.tool === "cancel_followup")
+    return { words: `Cancelled follow-up: ${n.file}`, icon: "timer" };
   if (n.file.startsWith("skill "))
     return { words: `Saved skill ${n.file.slice(6)}`, icon: "book", open: "skill" };
   if (n.file === "persona")

@@ -254,7 +254,7 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 		return m.broke("read", base, err)
 	}
 	if after, added := withLine(body, time.Now().In(loc).Format(time.DateOnly), a.Line); added {
-		if why := secretAdded(body, after); why != "" {
+		if why := SecretAdded(body, after); why != "" {
 			return fail(why)
 		}
 		if err := c.put(path, base, after); err != nil {
@@ -292,7 +292,7 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 		return fail(fmt.Sprintf(`"old" matched %d times; it must match exactly once`, count))
 	}
 	after := replaced(body, a.Old, a.New)
-	if why := secretAdded(body, after); why != "" {
+	if why := SecretAdded(body, after); why != "" {
 		return fail(why)
 	}
 	if c.tidy {

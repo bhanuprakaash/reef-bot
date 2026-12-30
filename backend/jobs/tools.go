@@ -301,7 +301,7 @@ func (r *Runner) Call(ctx context.Context, bot int64, access Access, owner []int
 		if err := json.Unmarshal(p.Input, &a); err != nil {
 			return fail("bad input: " + err.Error())
 		}
-		j, was, err := r.Stop(context.WithoutCancel(ctx), bot, a.ID)
+		j, was, err := r.Stop(context.WithoutCancel(ctx), bot, a.ID, "the bot stopped it")
 		switch {
 		case errors.Is(err, ErrNoJob):
 			return fail("no job " + a.ID)
@@ -346,7 +346,7 @@ func (r *Runner) list(ctx context.Context, bot int64, access Access, cursor *str
 	js = js[:min(len(js), _listed)]
 	lines := make([]string, len(js))
 	for i, j := range js {
-		lines[i] = fmt.Sprintf("- %s %s: %s (%s ago)", j.ID, j.State, short(goal(j), 80), age(time.Since(j.Created)))
+		lines[i] = fmt.Sprintf("- %s %s: %s (%s ago)", j.ID, j.State, short(Goal(j), 80), age(time.Since(j.Created)))
 	}
 	if more {
 		lines = append(lines, _more+fmt.Sprintf(`paging: {"has_more":true,"next_cursor":"%s"}`, js[len(js)-1].ID))
@@ -392,8 +392,8 @@ func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *s
 	return paged(describe(j), cursor)
 }
 
-// goal is the goal of the job's brief.
-func goal(j store.Job) string {
+// Goal is the goal of the job's brief.
+func Goal(j store.Job) string {
 	var b Brief
 	_ = json.Unmarshal([]byte(j.Brief), &b)
 	return b.Goal
@@ -402,13 +402,13 @@ func goal(j store.Job) string {
 // describe is what jobs shows for one job.
 func describe(j store.Job) string {
 	ago := func(t time.Time) string { return age(time.Since(t)) + " ago" }
-	head := "goal: " + goal(j)
+	head := "goal: " + Goal(j)
 	where := fmt.Sprintf("branch %s in %s, from %s", j.Branch, j.Repo, j.Base[:min(12, len(j.Base))])
 	switch j.Kind {
 	case KindExplore:
 		where = fmt.Sprintf("explore, reads %s as it is (HEAD %s)", j.Repo, j.Base[:min(12, len(j.Base))])
 	case KindResearch:
-		head, where = "research: "+goal(j), ""
+		head, where = "research: "+Goal(j), ""
 	}
 	lines := []string{fmt.Sprintf("%s: %s (run %d)", j.ID, j.State, j.RunNo), head}
 	if where != "" {
@@ -463,7 +463,7 @@ func (r *Runner) Block(ctx context.Context, bot int64) (string, error) {
 	for _, j := range js {
 		if j.Kind == KindCode && r.holdsWorktree(j.ID) {
 			lines = append(lines, fmt.Sprintf("- %s %s %s %s: %s", j.ID, j.Kind, filepath.Base(j.Repo), j.State,
-				short(goal(j), 80)))
+				short(Goal(j), 80)))
 		}
 	}
 	if len(lines) == 0 {

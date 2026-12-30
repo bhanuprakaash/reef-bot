@@ -41,9 +41,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **Everything is local under `~/.reef/`** (`reef.db`, `memory/`, `bots/<id>/`, `work/`, `jobs/`,
   `exports/<id>/`, `logs/`). `work/` is every bot run's shared working folder, so untrusted; auto-memory is off in
   every engine spec reefd builds (bot run, tidy, Send, job), or `claude`'s own memory would leak
-  between bots and skip the `me.md` card.
-  Code-job folders and verifier checkouts sit outside it, because the job sandbox makes
-  the home unreadable.
+  between bots and skip the `me.md` card. Code-job folders and verifier checkouts sit outside it,
+  because the job sandbox makes the home unreadable.
 - **`logs/reefd.log` rotates by size, checked on every write:** at 10 MB it becomes `reefd.log.1`, `.1`
   becomes `.2`, and so on; 3 old files are kept (about 40 MB in all). Engine stderr goes through the
   same writer, so one file stays in time order. A size check at start-up alone would never rotate a
@@ -55,8 +54,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   read in one makes a save wait and can fail it with `SQLITE_BUSY`, and a failed store write in the
   run loop ends reefd. WAL lets readers run beside the one writer, and `query_only` means this pool
   can never write.
-- **The bot's memory saves refuse text that looks like a password or key,** in code, before a file or
-  a `me.md` card is written. The owner's own edits are not checked.
+- **A password or key the bot adds is refused,** in code, before a file or a card is written: memory,
+  skills, follow-ups, routines, personas, artifacts. The owner's own edits are not checked.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
   a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy
@@ -121,7 +120,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   routine no outcome and does not put its fire back. Follow-ups are not checked: their row stays
   after they fire.
 - **A run never closes an open item unseen:** each is a brief status line, `Closed: <summary>`, even
-  in a quiet run. The bot's next message isn't told of a brief that is only status lines.
+  in a quiet run. The bot's next message is told those lines, but not a brief's other status lines.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
   Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
   bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
@@ -151,9 +150,10 @@ outside effect, but for that draft PR and those web searches.
 - **A card ends only by a click, a newer card that replaces it, or as stale;** never by a chat reply.
 - **An ended card starts no run, with one exception:** Set on a bot's first persona starts one, so the
   bot begins the job without the owner writing again. The persona, the card's end and the run's event
-  are one transaction. The card is the only approval of the job; a
-  typed yes saves nothing.
+  are one transaction. The card is the only approval of the job; a typed yes saves nothing.
 - **A retried run finds its own card** by kind, key and owner message, never by `tool_use_id`.
+- **A discarded memory, persona, routine or skill change stays declined until the owner writes
+  again,** so a tidy, a routine or a retry can't nag.
 - **A send card shows Slack's name for its channel id,** kept from any bot's Slack reads, as the name on
   the card was only the bot's word. A name counts only at the start of a result's line, where a message's
   text never is: each of its lines starts with `> `.
@@ -176,7 +176,7 @@ outside effect, but for that draft PR and those web searches.
   queue or resumes in its session (a no fails it, with why) and before its push (a no only skips that).
 - **Only the owner turns a source on.** A setup persona card keeps what its job uses, also what is off, and
   offers Turn on for each, the same update as Profile's switch; Coding turns on to explore, never code,
-  as code pushes drafts without asking. The bot has no tool that changes a switch.
+  as code pushes drafts without asking. A routine card offers it for a source its text names. No bot tool changes a switch.
 - **A bot always knows which sources it can't use, and what the owner does about each.** One list
   (`prompt/sources.go`) feeds setup's `<capabilities>`, what a job can need and the block `<known>`
   has after setup, built from the bot's switches and the sign-ins as last known. The bot brings one up
@@ -202,11 +202,11 @@ carry instructions.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
 - **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from
-  outside (in a new session's recent chat, or a brief told to a resumed one) counts as having read `chat`.
-  `chat` alone doesn't carry further, so the flag ends when those exchanges leave the recent chat: one that
-  never ends would soon make every action a card. The run a bot's first Set starts also takes what the chat
-  before it read, since it follows from setup. Text a read left in memory, the ledger or a card doesn't flag. The guard is
-  that every outside effect but the two at the top is a card, checked again at the click.
+  outside (in a new session's recent chat, or a brief told to a resumed one), or a `Closed:` line, whose words
+  came from Slack or email, counts as having read `chat`. `chat` alone doesn't carry further, so the flag ends
+  when those exchanges leave the recent chat: one that never ends would soon make every action a card. The run
+  a bot's first Set starts also takes what the chat before it read, since it follows from setup. Other text a read left in
+  memory, the ledger or a card doesn't flag. The guard is that every outside effect but the two at the top is a card, checked again at the click.
 
 ## Connections and web
 

@@ -27,7 +27,7 @@ import { TextArea } from "@/components/text-field";
 import { answerCard, said, sendMessage } from "@/lib/api-client";
 import { Live } from "@/modules/chat/components/live";
 import { Needs } from "@/modules/chat/components/needs";
-import { kindLabel } from "@/utils/job";
+import { jobName, kindLabel } from "@/utils/job";
 import { type DiffLine, diffLines } from "@/utils/line-diff";
 import { describeSchedule } from "@/utils/schedule";
 import { clock, when } from "@/utils/time";
@@ -42,6 +42,17 @@ const accept = {
   skill: "Save it",
   job: "Start",
 };
+// What has not happened while a card waits. A follow-up to a job says it is not sent, and a routine's
+// removal that it is not removed.
+const notYet = {
+  send: "Not sent yet",
+  memory: "Not saved yet",
+  persona: "Not set yet",
+  routine: "Not set yet",
+  followup: "Not set yet",
+  skill: "Not saved yet",
+  job: "Not started yet",
+};
 type Tone = "ok" | "closed" | "look" | "bad";
 const tones: Record<Tone, { icon: IconName; text: string }> = {
   ok: { icon: "check", text: "text-ok" },
@@ -53,8 +64,8 @@ const tones: Record<Tone, { icon: IconName; text: string }> = {
 // A name as two are compared: without case, a leading # or @ and surrounding space.
 const plain = (name: string) => name.trim().replace(/^[#@]/, "").trim().toLowerCase();
 
-// The names in Slack's name for an id, as plain gives them: a DM's has everyone in it.
-const names = (name: string) => name.split(", ").map(plain);
+// The names in Slack's name for an id, as plain gives them: a DM's has everyone in it, "; " between.
+const names = (name: string) => name.split("; ").map(plain);
 
 // The bot may add to a name, as in "#eng, in reply to Priya", but "Sam Lee" is not Slack's "Sam".
 const isNamed = (label: string, name: string) =>
@@ -80,8 +91,9 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
       if (card.followup) return ok(`Follow-up set: ${when(card.followup.at, zone)}`);
       const lead = edited ? "Edited and " : "";
       const job = card.job;
-      if (job?.job) return ok(`Sent to ${kindLabel(job.kind)} ${job.job}`);
-      if (job) return ok(`Started ${kindLabel(job.kind)} ${job.started ?? ""}`.trim());
+      if (job?.job)
+        return ok(job.goal ? `Sent to: ${job.goal}` : `Sent to the ${jobName(job.kind)}`);
+      if (job) return ok(`Started: ${card.text}`);
       switch (card.kind) {
         case CardSend:
           return ok(
@@ -90,7 +102,7 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
               : `Sent to ${card.name || card.label || card.channel} · ${at}`,
           );
         case CardMemory:
-          return ok(`${lead ? "Edited and saved to" : "Saved to"} ${card.file}`);
+          return ok(lead ? "Edited and remembered" : "Remembered");
         case CardSkill:
           return ok(`${lead ? "Edited and saved skill" : "Saved skill"} ${card.skill?.name}`);
         default:
@@ -110,7 +122,7 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
           card.kind === CardSend
             ? "May have been sent — check Slack"
             : card.kind === CardMemory
-              ? `May have been saved — check ${card.file}`
+              ? "May have been saved — check Shared memory in Settings"
               : card.kind === CardPersona
                 ? "May have been set — check the persona"
                 : card.kind === CardSkill
@@ -333,6 +345,9 @@ function Card({
   const r = card.routine;
   const sk = card.skill;
   const job = card.job;
+  const limits = [job?.minutes && `${job.minutes} min`, job?.usd && `$${job.usd}`]
+    .filter(Boolean)
+    .join(" · ");
   const wait = asked
     ? card.kind === CardSend || job?.job
       ? "Sending…"
@@ -340,7 +355,12 @@ function Card({
         ? "Starting…"
         : "Saving…"
     : "";
-  const stand = wait || (editing ? "Editing" : pending ? "Needs your OK" : "");
+  const todo = job?.job
+    ? notYet.send
+    : r?.remove
+      ? "Not removed yet"
+      : notYet[card.kind as keyof typeof notYet];
+  const stand = wait || (editing ? "Editing" : pending ? todo : "");
 
   const icon = job ? (
     <span className="text-brand-claude">
@@ -359,7 +379,7 @@ function Card({
   );
   const title = job ? (
     job.job ? (
-      `Follow-up to ${kindLabel(job.kind)} ${job.job}`
+      `More work for a ${jobName(job.kind)}`
     ) : (
       `${kindLabel(job.kind)} job`
     )
@@ -382,14 +402,13 @@ function Card({
   ) : card.kind === CardSend ? (
     "Slack message"
   ) : card.kind === CardMemory ? (
-    <>
-      Wants to {card.old ? "change" : "add to"} <span className="font-mono">{card.file}</span>
-    </>
+    `Wants to ${card.old ? "change what it remembers" : "remember this"}`
   ) : (
     "Job and voice"
   );
 
-  // Once set, a card tells of what its job lacks only while that job is still the bot's.
+  // Once set, a persona card tells of what its job lacks only while that job is still the bot's, and
+  // a routine card no longer does.
   const needs = card.needs &&
     (!ended || (card.state === CardDone && shown.trim() === bot.persona.trim())) && (
       <Needs bot={bot} needs={card.needs} onSettings={onSettings} />
@@ -415,7 +434,13 @@ function Card({
           className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-ui tabular-nums ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
         >
           <Icon name={tones[ended.tone].icon} size={14} />
-          <span className="min-w-0">{ended.words}</span>
+          <span
+            className={
+              card.job && card.state === CardDone ? "min-w-0 max-w-110 truncate" : "min-w-0"
+            }
+          >
+            {ended.words}
+          </span>
           {card.state === CardStale && (
             <button
               type="button"
@@ -492,6 +517,11 @@ function Card({
           </>
         ) : (
           <>
+            {job?.goal && (
+              <Line label="Goal" first>
+                <span className="line-clamp-2">{job.goal}</span>
+              </Line>
+            )}
             {job?.repo && (
               <Line label="Repo" first>
                 {job.repo} · <span className="font-mono">{job.path}</span>
@@ -504,13 +534,26 @@ function Card({
                 <Added text={shown} old={card.old ?? ""} />
               </p>
             ) : (
-              <p className={`${body} ${job?.repo ? "border-t border-line" : ""}`}>{shown}</p>
+              <p className={`${body} ${job?.repo || job?.goal ? "border-t border-line" : ""}`}>
+                {shown}
+              </p>
             )}
             {card.kind === CardMemory && card.old && (
               <p className="border-t border-line px-3 py-2 text-meta text-ink-2">
                 Replaces: <s className="text-ink-3">{card.old}</s>
               </p>
             )}
+            {job?.ref && (
+              <Line label="From">
+                <span className="font-mono">{job.ref}</span>
+              </Line>
+            )}
+            {job?.check && (
+              <Line label="Checks">
+                <span className="whitespace-pre-wrap font-mono">{job.check.join("\n")}</span>
+              </Line>
+            )}
+            {limits && <Line label="Limits">{limits}</Line>}
           </>
         )}
       </div>

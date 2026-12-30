@@ -14,7 +14,7 @@ import (
 // Row is j as Work lists it.
 func Row(j store.Job) api.Job {
 	out := api.Job{
-		ID: j.ID, Goal: goal(j), Kind: j.Kind, Repo: repoName(j), State: j.State,
+		ID: j.ID, Goal: Goal(j), Kind: j.Kind, Repo: repoName(j), State: j.State,
 		Created: j.Created.UnixMilli(), Started: j.Started.UnixMilli(), Ahead: j.Ahead,
 	}
 	if !j.Ended.IsZero() {
