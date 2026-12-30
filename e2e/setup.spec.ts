@@ -601,6 +601,8 @@ test("setup.40 a source with no working sign-in has no Turn on: the card says to
     .getByRole("dialog", { name: "Settings" })
     .getByRole("region", { name: "Slack" });
   await slack.getByRole("button", { name: "Connect Slack" }).click();
+  await slack.getByRole("textbox", { name: "Client ID" }).fill("1111111111.2222222222");
+  await slack.getByRole("button", { name: "Connect", exact: true }).click();
   const link = slack.getByRole("link", { name: "Page didn't open?" });
   await page.request.get((await link.getAttribute("href")) ?? "");
   await expect(slack.getByText("Signed in to Example")).toBeVisible();

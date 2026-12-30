@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -218,7 +219,9 @@ func TestSlack(t *testing.T) {
 			return snap.Messages[len(snap.Messages)-1].Text
 		}
 
-		if got := r.connections(t); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
+		got := r.connections(t)
+		got[0] = unlinked(t, got[0])
+		if !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
 			t.Fatalf("connections %+v", got)
 		}
 		if got := reply("the reply"); got != "Done." {
@@ -330,6 +333,7 @@ func TestSlack(t *testing.T) {
 			t.Fatalf("Slack got %+v", reqs)
 		}
 		asked := reqs[0].Form
+		equal(t, "client_id", asked.Get("client_id"), _clientID)
 		equal(t, "redirect_uri", asked.Get("redirect_uri"), "http://localhost:"+r.url[strings.LastIndex(r.url, ":")+1:]+"/oauth/slack")
 		equal(t, "response_type", asked.Get("response_type"), "code")
 		equal(t, "code_challenge_method", asked.Get("code_challenge_method"), "S256")
@@ -345,7 +349,8 @@ func TestSlack(t *testing.T) {
 			t.Errorf("connections %+v", got)
 		}
 		rec, err := connections.ReadSlack(home)
-		if err != nil || rec.AccessToken != "xoxe.xoxp-1" || rec.RefreshToken != "xoxe-1-1" || rec.Team != fakeslack.Team {
+		if err != nil || rec.ClientID != _clientID || rec.AccessToken != "xoxe.xoxp-1" || rec.RefreshToken != "xoxe-1-1" ||
+			rec.Team != fakeslack.Team {
 			t.Fatalf("the record for %s is %+v, %v", home, rec, err)
 		}
 		if life := rec.ExpiresAt.Sub(from); life < 12*time.Hour-time.Minute || life > 12*time.Hour+time.Minute {
@@ -368,7 +373,8 @@ func TestSlack(t *testing.T) {
 		// back starts a sign-in and gives the address Slack's page sends the browser back to.
 		back := func(r *reefd) *url.URL {
 			var started api.Connection
-			decode(t, request(t, r.client, http.MethodPost, r.url+"/api/connections/slack/sign-in", ""), &started)
+			decode(t, request(t, r.client, http.MethodPost, r.url+"/api/connections/slack/sign-in",
+				`{"clientId":"`+_clientID+`"}`), &started)
 			res := request(t, noRedirect(nil), http.MethodGet, started.URL, "")
 			to, err := res.Location()
 			if err != nil {
@@ -423,7 +429,7 @@ func TestSlack(t *testing.T) {
 			t.Errorf("a refusal at Slack: %d %q", status, body)
 		}
 		want := api.Connection{Name: "slack", Status: "missing", Error: "Slack didn't allow the sign-in."}
-		if got := r.connections(t)[0]; got != want {
+		if got := unlinked(t, r.connections(t)[0]); got != want {
 			t.Errorf("after a refusal Slack is %+v, want %+v", got, want)
 		}
 	})
@@ -504,11 +510,118 @@ func TestSlack(t *testing.T) {
 		if rec, err := connections.ReadSlack(r.home); err != nil || rec != (connections.SlackRecord{}) {
 			t.Errorf("the record is %+v, %v, want none", rec, err)
 		}
-		if got := r.connections(t)[0]; got != (api.Connection{Name: "slack", Status: "missing"}) {
+		if got := unlinked(t, r.connections(t)[0]); got != (api.Connection{Name: "slack", Status: "missing"}) {
 			t.Errorf("Slack is %+v", got)
 		}
 		if got := r.bots(t)[0].Connections; !slices.Equal(got, []string{"slack"}) {
 			t.Errorf("the bot's connections are %v", got)
+		}
+	})
+
+	t.Run("slack.21 the Client ID is the owner's: a bad one is refused with nothing opened or logged, Sign in again and a refresh use the stored one, and the create link's app has the sign-in's scopes", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		slack := fakeslack.New(t, fakeslack.Config{SignInLife: 30 * time.Minute})
+		r := start(t, home, fake, slack.Env()...)
+		if runtime.GOOS == "darwin" {
+			fakeslack.RecordKeychain(t, "Reef", "slack:"+home)
+		}
+		t.Cleanup(func() { _ = connections.DeleteSlack(home) })
+		post := func(body string) *http.Response {
+			return request(t, r.client, http.MethodPost, r.url+"/api/connections/slack/sign-in", body)
+		}
+
+		link := r.connections(t)[0].URL
+		const secret = "0123456789abcdef0123456789abcdef"
+		for body, want := range map[string]string{
+			"":                                      "Paste your Slack app's Client ID first.",
+			`{}`:                                    "Paste your Slack app's Client ID first.",
+			`{"clientId":"  "}`:                     "Paste your Slack app's Client ID first.",
+			`{"clientId":"` + secret + `"}`:         "That isn't a Slack Client ID. It looks like 1234567890.1234567890.",
+			`{"clientId":"1111111111.2222222222x"}`: "That isn't a Slack Client ID. It looks like 1234567890.1234567890.",
+		} {
+			res := post(body)
+			var refused api.Error
+			if err := json.NewDecoder(res.Body).Decode(&refused); err != nil || res.StatusCode != http.StatusBadRequest {
+				t.Fatalf("%q: %d, %v", body, res.StatusCode, err)
+			}
+			equal(t, body, refused.Error, want)
+		}
+		if _, err := os.Stat(filepath.Join(r.bin, "opened")); !os.IsNotExist(err) {
+			t.Errorf("a refused sign-in opened a page: %v", err)
+		}
+		if got := r.connections(t)[0].Status; got != api.ConnectionMissing || len(slack.Requests()) != 0 {
+			t.Errorf("after the refusals Slack is %s and got %+v", got, slack.Requests())
+		}
+		if logged := readFile(t, filepath.Join(r.home, "logs", "reefd.log")); strings.Contains(logged, secret) {
+			t.Errorf("reefd.log holds what was pasted:\n%s", logged)
+		}
+
+		// What the create link fills in Slack's new app page with.
+		page, err := url.Parse(link)
+		if err != nil || page.Scheme+"://"+page.Host+page.Path != "https://api.slack.com/apps" || page.Query().Get("new_app") != "1" {
+			t.Fatalf("the create link is %q, %v", link, err)
+		}
+		var manifest, wanted map[string]any
+		if err := json.Unmarshal([]byte(page.Query().Get("manifest_json")), &manifest); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(`{
+			"display_information": {"name": "Reef", "description": "Lets Reef on your Mac read Slack and send what you approve"},
+			"oauth_config": {
+				"redirect_urls": ["http://localhost", "http://127.0.0.1"],
+				"scopes": {"user": ["search:read.public", "search:read.private", "search:read.mpim", "search:read.im",
+					"search:read.files", "search:read.users", "channels:history", "groups:history", "mpim:history",
+					"im:history", "channels:read", "groups:read", "mpim:read", "im:read", "users:read",
+					"users:read.email", "files:read", "canvases:read", "lists:read", "reactions:read", "emoji:read",
+					"chat:write"]},
+				"pkce_enabled": true
+			},
+			"settings": {"org_deploy_enabled": false, "socket_mode_enabled": false, "token_rotation_enabled": true,
+				"is_mcp_enabled": true}
+		}`), &wanted); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(manifest, wanted) {
+			t.Errorf("the manifest is %v, want %v", manifest, wanted)
+		}
+
+		const own = "3333333333.4444444444"
+		var started api.Connection
+		decode(t, post(`{"clientId":" `+own+` "}`), &started)
+		request(t, &http.Client{}, http.MethodGet, started.URL, "")
+		asked := slack.Requests()[0].Form
+		var app struct {
+			OAuth struct {
+				Scopes struct {
+					User []string `json:"user"`
+				} `json:"scopes"`
+			} `json:"oauth_config"`
+		}
+		if err := json.Unmarshal([]byte(page.Query().Get("manifest_json")), &app); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the manifest's scopes", strings.Join(app.OAuth.Scopes.User, " "), asked.Get("scope"))
+
+		r.connect(t, `["slack"]`)
+		newTalk(t, r, fake).say(t) // the token is due: the run refreshes it first
+		decode(t, post(""), &started)
+
+		var ids []string
+		for _, req := range slack.Requests() {
+			if id := req.Form.Get("client_id"); id != "" {
+				ids = append(ids, req.Form.Get("grant_type")+" "+id)
+			}
+		}
+		// The authorize page, the code's exchange, the refresh.
+		if want := []string{" " + own, "authorization_code " + own, "refresh_token " + own}; !slices.Equal(ids, want) {
+			t.Errorf("Slack got the Client IDs %q, want %q", ids, want)
+		}
+		if page, err := url.Parse(started.URL); err != nil || page.Query().Get("client_id") != own {
+			t.Errorf("Sign in again opens %q, %v, want the stored Client ID", started.URL, err)
+		}
+		if rec, err := connections.ReadSlack(home); err != nil || rec.ClientID != own || rec.AccessToken != "xoxe.xoxp-2" {
+			t.Errorf("the record is %+v, %v, want the refreshed token and the Client ID kept", rec, err)
 		}
 	})
 
@@ -740,8 +853,10 @@ func TestSlack(t *testing.T) {
 		if got := got(); got == nil || len(got) != 0 {
 			t.Fatalf("after turning off: %#v, want []", got)
 		}
-		if got := r.connections(t); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
-			t.Fatalf("signed out: %+v", got)
+		signedOut := r.connections(t)
+		signedOut[0] = unlinked(t, signedOut[0])
+		if !slices.Equal(signedOut, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
+			t.Fatalf("signed out: %+v", signedOut)
 		}
 	})
 }

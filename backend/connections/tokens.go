@@ -45,7 +45,7 @@ type record[R any] interface {
 type provider[R record[R]] struct {
 	name, label string // the connection's name, and as a sentence writes it
 	tokenURL    string
-	clientID    string
+	clientID    func(rec R) string
 	read        func(home string) (R, error)
 	write       func(home string, rec R) error
 	next        func(reply tokenReply, start time.Time, old R) (R, error)
@@ -112,7 +112,7 @@ func refresh[R record[R]](ctx context.Context, c *Connections, p provider[R]) (s
 	defer cancel()
 	start := time.Now().UTC()
 	var reply tokenReply
-	form := url.Values{"client_id": {p.clientID}, "grant_type": {"refresh_token"}, "refresh_token": {spent}}
+	form := url.Values{"client_id": {p.clientID(rec)}, "grant_type": {"refresh_token"}, "refresh_token": {spent}}
 	err = c.oauth(ctx, p.tokenURL, form, &reply)
 	var next R
 	var failed error

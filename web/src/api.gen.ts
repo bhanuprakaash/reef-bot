@@ -39,9 +39,10 @@ generated from it.
 	                               404 Error, with no name set, when the home has no bot; 409 Error
 	                               once the name is set
 	GET  /api/connections          []Connection, Slack then GitHub, as they stand
-	POST /api/connections/slack/sign-in  starts Slack's browser sign-in -> 200 Connection, signing-in
-	                               with its URL, which on a Mac opens in the owner's browser; a sign-in
-	                               already open is replaced
+	POST /api/connections/slack/sign-in  SlackSignIn, or no body: starts Slack's browser sign-in ->
+	                               200 Connection, signing-in with its URL, which on a Mac opens in
+	                               the owner's browser; a sign-in already open is replaced; 400 Error
+	                               on what is no Client ID, or when none is given or stored
 	DELETE /api/connections/slack  deletes Slack's token; bots keep their switch -> 204, also when
 	                               signed out
 	GET  /oauth/slack              where Slack sends the browser back with code and state: a plain
@@ -976,11 +977,24 @@ export interface Connection {
   status: string;
   login?: string; // who is signed in, once they have been: GitHub's login, Slack's workspace
   code?: string; // GitHub: the code to enter while signing in
-  url?: string; // where the owner finishes the sign-in, while signing in
+  /**
+   * URL is where the owner finishes the sign-in, while signing in; for Slack while missing, where
+   * they create the Slack app it needs.
+   */
+  url?: string;
   /**
    * Error is why the latest sign-in failed, or why the token couldn't be read.
    */
   error?: string;
+}
+/**
+ * SlackSignIn is what starts Slack's sign-in.
+ */
+export interface SlackSignIn {
+  /**
+   * ClientID is that of the owner's own Slack app; without it, the one of the last sign-in.
+   */
+  clientId?: string;
 }
 /**
  * Connection statuses.

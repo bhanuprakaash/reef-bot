@@ -117,7 +117,9 @@ func TestClaude(t *testing.T) {
 		}
 		want := []api.Connection{{Name: "slack", Status: api.ConnectionMissing},
 			{Name: "github", Status: api.ConnectionMissing}}
-		if got := r.connections(t); !slices.Equal(got, want) {
+		got := r.connections(t)
+		got[0] = unlinked(t, got[0])
+		if !slices.Equal(got, want) {
 			t.Errorf("connections %+v, want both listed without claude: %+v", got, want)
 		}
 		if fc.ran() {

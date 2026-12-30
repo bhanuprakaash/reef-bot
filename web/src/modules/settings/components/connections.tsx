@@ -11,6 +11,7 @@ import {
 import { Button, link } from "@/components/button";
 import { ConnectionList, ConnectionRow } from "@/components/connection-row";
 import { Empty } from "@/components/empty";
+import { Field } from "@/components/field";
 import { Icon } from "@/components/icons";
 import { GitHubLogo, SlackLogo } from "@/components/logos";
 import { MoreMenu } from "@/components/more-menu";
@@ -18,6 +19,7 @@ import { connectionsKey } from "@/components/slack-status";
 import { fieldBox, TextField } from "@/components/text-field";
 import {
   getConnections,
+  rule,
   signInGitHub,
   signInSlack,
   signOutGitHub,
@@ -121,7 +123,8 @@ const states: Record<string, { words: string; tone: string }> = {
 };
 
 // ProvidedRow signs the owner in and out. reefd opens the page that takes the sign-in, and the
-// page's refetch sees it finish. GitHub's also has a code to enter there, shown under the row.
+// page's refetch sees it finish. GitHub's also has a code to enter there, shown under the row, and
+// Slack's first takes the Client ID of the owner's Slack app there.
 function ProvidedRow({
   provider,
   connection,
@@ -132,12 +135,18 @@ function ProvidedRow({
   const { name } = provider;
   const queryClient = useQueryClient();
   const refetch = () => queryClient.invalidateQueries({ queryKey: connectionsKey });
-  const signIn = useMutation({ mutationFn: provider.signIn, onSuccess: refetch });
+  const signIn = useMutation({
+    mutationFn: (clientId: string | undefined) => provider.signIn(clientId),
+    onSuccess: refetch,
+  });
   const signOut = useMutation({ mutationFn: provider.signOut, onSuccess: refetch });
   const { status, login, code, url = "" } = connection;
   const connected = status === ConnectionConnected;
   const expired = status === ConnectionNeedsAuth;
   const signingIn = status === ConnectionSigningIn;
+  const [settingUp, setSettingUp] = useState(false);
+  // Signed in, the form is done with: a later sign-out starts from the button again.
+  if (settingUp && connected) setSettingUp(false);
   const state = connected
     ? { words: provider.signedIn(login), tone: "text-ok" }
     : signingIn
@@ -145,7 +154,7 @@ function ProvidedRow({
       : status === ConnectionFailed
         ? { words: `Couldn't check ${name}`, tone: "text-del" }
         : states[status];
-  const error = signIn.error?.message ?? signOut.error?.message;
+  const error = rule(signIn.error) ?? signIn.error?.message ?? signOut.error?.message;
   const signOutItem = {
     label: "Sign out",
     disabled: signOut.isPending,
@@ -154,7 +163,7 @@ function ProvidedRow({
   const again = {
     label: "Sign in again",
     disabled: signIn.isPending,
-    onSelect: () => signIn.mutate(),
+    onSelect: () => signIn.mutate(undefined),
   };
   return (
     <ConnectionRow
@@ -167,10 +176,21 @@ function ProvidedRow({
         signingIn && code ? (
           <DeviceCode code={code} url={url} />
         ) : (
-          error && (
-            <p role="alert" className="text-xs text-del">
-              {error}
-            </p>
+          (settingUp || error) && (
+            <div className="flex flex-col gap-3">
+              {settingUp && (
+                <SlackSetup
+                  createUrl={status === ConnectionMissing ? url : undefined}
+                  busy={signIn.isPending}
+                  onConnect={(clientId) => signIn.mutate(clientId)}
+                />
+              )}
+              {error && (
+                <p role="alert" className="text-xs text-del">
+                  {error}
+                </p>
+              )}
+            </div>
           )
         )
       }
@@ -180,12 +200,15 @@ function ProvidedRow({
           Page didn't open?
         </a>
       )}
-      {!connected && !signingIn && (
+      {!connected && !signingIn && !settingUp && (
         <Button
           variant="secondary"
           className="h-7!"
           busy={signIn.isPending}
-          onClick={() => signIn.mutate()}
+          onClick={() => {
+            if (provider.id === "slack" && status === ConnectionMissing) setSettingUp(true);
+            else signIn.mutate(undefined);
+          }}
         >
           {expired ? "Sign in again" : `Connect ${name}`}
         </Button>
@@ -197,6 +220,63 @@ function ProvidedRow({
         />
       )}
     </ConnectionRow>
+  );
+}
+
+// SlackSetup is what the owner does at Slack before the first sign-in: Reef has no Slack app of its
+// own. createUrl is Slack's page that creates one, absent once a sign-in is under way.
+function SlackSetup({
+  createUrl,
+  busy,
+  onConnect,
+}: {
+  createUrl?: string;
+  busy: boolean;
+  onConnect: (clientId: string) => void;
+}) {
+  const [clientId, setClientId] = useState("");
+  const create = "Create your Slack app";
+  return (
+    <form
+      className="flex flex-col gap-2 text-xs text-ink-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onConnect(clientId);
+      }}
+    >
+      <p>
+        1.{" "}
+        {createUrl ? (
+          <a href={createUrl} target="_blank" rel="noreferrer" className={link}>
+            {create}
+          </a>
+        ) : (
+          create
+        )}
+        : pick your workspace, then press Create.
+      </p>
+      <p>2. Paste its Client ID, from Basic Information › App Credentials.</p>
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Field label="Client ID">
+            {(id) => (
+              <TextField
+                id={id}
+                size="sm"
+                autoComplete="off"
+                spellCheck={false}
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+              />
+            )}
+          </Field>
+        </div>
+        <Button type="submit" busy={busy} disabled={!clientId.trim()}>
+          Connect
+        </Button>
+      </div>
+      <p>Never paste the Client Secret: Reef doesn't need it.</p>
+    </form>
   );
 }
 

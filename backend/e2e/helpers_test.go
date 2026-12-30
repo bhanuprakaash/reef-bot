@@ -634,6 +634,20 @@ func newSlack(t *testing.T, fake *fakeapi.Server, cfg fakeslack.Config) *fakesla
 	return slack
 }
 
+// _clientID is the Client ID of the owner's Slack app, as they paste it.
+const _clientID = "1111111111.2222222222"
+
+// unlinked is c without the link that creates the owner's Slack app, which a signed-out Slack
+// carries: it fails one with no such link. slack.21 reads the link.
+func unlinked(t *testing.T, c api.Connection) api.Connection {
+	t.Helper()
+	if !strings.HasPrefix(c.URL, "https://api.slack.com/apps?new_app=1&manifest_json=") {
+		t.Errorf("signed-out Slack's link is %q", c.URL)
+	}
+	c.URL = ""
+	return c
+}
+
 // signInSlack signs in to the fake Slack through the API, as the owner does: the page it opens
 // sends the browser back to reefd. It returns the connection as the sign-in started. On macOS the
 // sign-in is a keychain entry named for the home, so the test's end removes it, and the next run's
@@ -646,7 +660,7 @@ func (r *reefd) signInSlack(t *testing.T) api.Connection {
 	}
 	t.Cleanup(func() { _ = connections.DeleteSlack(home) })
 	var started api.Connection
-	decode(t, request(t, r.client, http.MethodPost, r.url+"/api/connections/slack/sign-in", ""), &started)
+	decode(t, request(t, r.client, http.MethodPost, r.url+"/api/connections/slack/sign-in", `{"clientId":"`+_clientID+`"}`), &started)
 	if res := request(t, &http.Client{}, http.MethodGet, started.URL, ""); res.StatusCode != http.StatusOK {
 		t.Fatalf("Slack sent the browser back to reefd: %d", res.StatusCode)
 	}

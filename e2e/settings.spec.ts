@@ -3,7 +3,7 @@ import { expect, opened, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go names the owner Sam. claude.1, claude.2 and claude.3
 // have a fake claude that reef.hook(state) makes missing, signed out, too old, unchecked or working;
-// settings.37 has a fake Slack, not signed in. None calls the model.
+// settings.37 and settings.38 have a fake Slack, not signed in. None calls the model.
 // settings.23 has a job running and a held reply, so a run is open; reef.release() lets it go.
 // usage.6 has the seeded bot with a run of 0.42 and a job of 2.50 (its session 2.00, its verifier 0.50).
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -394,17 +394,27 @@ test("settings.37 Connections signs Slack in from its 64 px row with its logo an
   await shot(page, "connections-signed-out");
 
   await card.getByRole("button", { name: "Connect Slack" }).click();
+  await card.getByRole("textbox", { name: "Client ID" }).fill("1111111111.2222222222");
+  await card.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(card.getByText("Finish in your browser")).toBeVisible();
-  expect(await height()).toBe(64);
-  await shot(page, "connections-signing-in");
   const link = card.getByRole("link", { name: "Page didn't open?" });
   await page.request.get((await link.getAttribute("href")) ?? "");
   await expect(card.getByText("Signed in to Example")).toBeVisible();
   expect(await height()).toBe(64);
   await shot(page, "connections");
 
-  await card.getByRole("button", { name: "More for Slack" }).click();
+  // Signing in again takes no Client ID, so the row has no form under it while it waits.
+  const more = card.getByRole("button", { name: "More for Slack" });
+  await more.click();
   await expect(page.getByRole("menuitem")).toHaveText(["Sign in again", "Sign out"]);
+  await page.getByRole("menuitem", { name: "Sign in again" }).click();
+  await expect(card.getByText("Finish in your browser")).toBeVisible();
+  expect(await height()).toBe(64);
+  await shot(page, "connections-signing-in");
+  await page.request.get((await link.getAttribute("href")) ?? "");
+  await expect(card.getByText("Signed in to Example")).toBeVisible();
+
+  await more.click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(card.getByText("Not signed in")).toBeVisible();
 
@@ -428,6 +438,59 @@ test("settings.37 Connections signs Slack in from its 64 px row with its logo an
     expect(await height()).toBe(64);
     await shot(page, `connections-${status}`);
   }
+});
+
+test("settings.38 Connect Slack takes the Client ID of the owner's own app, with a link that creates it, and a wrong one is corrected", async ({
+  page,
+  reef,
+}) => {
+  const dialog = await settings(page, reef, "Connections");
+  const card = dialog.getByRole("region", { name: "Slack" });
+  const posts: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().endsWith("/slack/sign-in")) posts.push(r.url());
+  });
+  await card.getByRole("button", { name: "Connect Slack" }).click();
+  const create = card.getByRole("link", { name: "Create your Slack app" });
+  await expect(create).toHaveAttribute(
+    "href",
+    /^https:\/\/api\.slack\.com\/apps\?new_app=1&manifest_json=%7B/,
+  );
+  await expect(create).toHaveAttribute("target", "_blank");
+  const field = card.getByRole("textbox", { name: "Client ID" });
+  const connect = card.getByRole("button", { name: "Connect", exact: true });
+  await expect(connect).toBeDisabled();
+  expect(posts).toEqual([]);
+  await shot(page, "connections-client-id");
+
+  await field.fill("not-a-client-id");
+  await field.press("Enter");
+  await expect(card.getByRole("alert")).toHaveText(
+    "That isn't a Slack Client ID. It looks like 1234567890.1234567890.",
+  );
+  await expect(field).toHaveValue("not-a-client-id");
+  await shot(page, "connections-wrong-id");
+
+  // An id Slack doesn't know leaves its page open: the form stays, to press Connect again.
+  await field.fill("9999999999.8888888888");
+  await connect.click();
+  await expect(card.getByText("Finish in your browser")).toBeVisible();
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(create).toHaveCount(0);
+  await expect(field).toHaveValue("9999999999.8888888888");
+  await shot(page, "connections-client-id-signing-in");
+  await field.fill(" 1111111111.2222222222 ");
+  await field.press("Enter");
+  const link = card.getByRole("link", { name: "Page didn't open?" });
+  await expect(link).toHaveAttribute("href", /client_id=1111111111\.2222222222&/);
+  await page.request.get((await link.getAttribute("href")) ?? "");
+  await expect(card.getByText("Signed in to Example")).toBeVisible();
+  await expect(field).toHaveCount(0);
+
+  await card.getByRole("button", { name: "More for Slack" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(card.getByRole("button", { name: "Connect Slack" })).toBeVisible();
+  await expect(field).toHaveCount(0);
 });
 
 test("settings.9 Shared memory opens me.md and people.md in the editor; Save writes the file with no card", async ({

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,9 +21,8 @@ import (
 )
 
 const (
-	// _slackClientID is Reef's public Slack app: a sign-in with PKCE, no secret.
-	_slackClientID = "4481473092404.13038166131953"
-	_slackScope    = "search:read.public search:read.private search:read.mpim search:read.im " +
+	// _slackScope is what the sign-in asks for, so also what the owner's Slack app is created with.
+	_slackScope = "search:read.public search:read.private search:read.mpim search:read.im " +
 		"search:read.files search:read.users channels:history groups:history mpim:history im:history " +
 		"channels:read groups:read mpim:read im:read users:read users:read.email " +
 		"files:read canvases:read lists:read reactions:read emoji:read chat:write"
@@ -35,8 +35,17 @@ const (
 	_slackExchangeLimit = 30 * time.Second
 )
 
+// A Client ID as Slack writes it. Anything else may be the app's secret, pasted by mistake.
+var _slackClientIDForm = regexp.MustCompile(`^\d+\.\d+$`)
+
+// RefusedError is a sign-in refused for what the owner gave; its text is written for them.
+type RefusedError string
+
+func (r RefusedError) Error() string { return string(r) }
+
 // slackSigning is a browser sign-in waiting for Slack to send the owner back.
 type slackSigning struct {
+	clientID                       string
 	state, verifier, redirect, url string
 	started                        time.Time
 	spent                          bool // Slack sent the owner back: its state works once
@@ -44,8 +53,9 @@ type slackSigning struct {
 
 // SlackRecord is what Reef keeps of the owner's Slack sign-in, as one entry in the secret store.
 // The tokens are empty once Slack rejected them; the team stays so the card can say that the owner
-// has to sign in again.
+// has to sign in again, and the Client ID of their Slack app so they can.
 type SlackRecord struct {
+	ClientID     string    `json:"client_id"`
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token"`
 	ExpiresAt    time.Time `json:"expires_at"`
@@ -56,7 +66,7 @@ func (r SlackRecord) tokens() (string, string, time.Time) {
 	return r.AccessToken, r.RefreshToken, r.ExpiresAt
 }
 
-func (r SlackRecord) lost() SlackRecord { return SlackRecord{Team: r.Team} }
+func (r SlackRecord) lost() SlackRecord { return SlackRecord{ClientID: r.ClientID, Team: r.Team} }
 
 // ReadSlack returns the record kept for home, the zero record when there is none.
 func ReadSlack(home string) (SlackRecord, error) {
@@ -100,20 +110,21 @@ func slackMCPURL() string {
 
 func slackProvider() provider[SlackRecord] {
 	return provider[SlackRecord]{
-		name: Slack, label: "Slack", clientID: _slackClientID,
+		name: Slack, label: "Slack", clientID: func(r SlackRecord) string { return r.ClientID },
 		tokenURL: slackSite() + "/api/oauth.v2.user.access",
 		read:     ReadSlack, write: writeSlack,
 		next: func(r tokenReply, start time.Time, old SlackRecord) (SlackRecord, error) {
-			return r.slackRecord(start, old.Team)
+			return r.slackRecord(start, old.ClientID, old.Team)
 		},
 	}
 }
 
-func (r tokenReply) slackRecord(start time.Time, team string) (SlackRecord, error) {
+func (r tokenReply) slackRecord(start time.Time, clientID, team string) (SlackRecord, error) {
 	if r.AccessToken == "" {
 		return SlackRecord{}, errors.New("OAuth reply has no access token")
 	}
-	return SlackRecord{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken, ExpiresAt: r.expiry(start), Team: team}, nil
+	return SlackRecord{ClientID: clientID, AccessToken: r.AccessToken, RefreshToken: r.RefreshToken,
+		ExpiresAt: r.expiry(start), Team: team}, nil
 }
 
 // addSlack gives run Slack's server, with its writes hidden. With no sign-in the run has none and
@@ -138,19 +149,36 @@ func (c *Connections) addSlack(ctx context.Context, run *Run) {
 
 // SignInSlack starts Slack's browser sign-in and returns the connection as signing-in, with the URL
 // of Slack's page. host is reefd's own address: Slack sends the browser back to its port on
-// localhost (CompleteSlack). A sign-in already open is replaced.
-func (c *Connections) SignInSlack(host string) (api.Connection, error) {
+// localhost (CompleteSlack). clientID is that of the owner's Slack app; empty takes the stored one.
+// A sign-in already open is replaced, unless this one is refused (RefusedError).
+func (c *Connections) SignInSlack(host, clientID string) (api.Connection, error) {
 	_, port, err := net.SplitHostPort(host)
 	if err != nil {
 		return api.Connection{}, fmt.Errorf("sign in to Slack: reefd's address: %w", err)
 	}
+	clientID = strings.TrimSpace(clientID)
+	switch {
+	case clientID == "":
+		c.mu.Lock()
+		rec, err := ReadSlack(c.home)
+		c.mu.Unlock()
+		if err != nil {
+			return api.Connection{}, err
+		}
+		if clientID = rec.ClientID; clientID == "" {
+			return api.Connection{}, RefusedError("Paste your Slack app's Client ID first.")
+		}
+	case !_slackClientIDForm.MatchString(clientID):
+		return api.Connection{}, RefusedError("That isn't a Slack Client ID. It looks like 1234567890.1234567890.")
+	}
 	s := &slackSigning{
-		state: rand.Text(), verifier: rand.Text() + rand.Text(),
+		clientID: clientID,
+		state:    rand.Text(), verifier: rand.Text() + rand.Text(),
 		redirect: "http://localhost:" + port + "/oauth/slack", started: time.Now(),
 	}
 	sum := sha256.Sum256([]byte(s.verifier))
 	s.url = slackSite() + "/oauth/v2_user/authorize?" + url.Values{
-		"client_id": {_slackClientID}, "scope": {_slackScope}, "redirect_uri": {s.redirect},
+		"client_id": {s.clientID}, "scope": {_slackScope}, "redirect_uri": {s.redirect},
 		"response_type": {"code"}, "state": {s.state}, "code_challenge_method": {"S256"},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])},
 	}.Encode()
@@ -207,7 +235,7 @@ func (c *Connections) exchangeSlack(ctx context.Context, s *slackSigning, code, 
 	}
 	start := time.Now().UTC()
 	var reply tokenReply
-	form := url.Values{"client_id": {_slackClientID}, "grant_type": {"authorization_code"}, "code": {code},
+	form := url.Values{"client_id": {s.clientID}, "grant_type": {"authorization_code"}, "code": {code},
 		"code_verifier": {s.verifier}, "redirect_uri": {s.redirect}}
 	if err := c.oauth(ctx, slackProvider().tokenURL, form, &reply); err != nil {
 		return SlackRecord{}, err
@@ -216,7 +244,7 @@ func (c *Connections) exchangeSlack(ctx context.Context, s *slackSigning, code, 
 	if err != nil {
 		return SlackRecord{}, err
 	}
-	return reply.slackRecord(start, team)
+	return reply.slackRecord(start, s.clientID, team)
 }
 
 // SignOutSlack deletes the token. Bots keep their Slack switch.
@@ -271,6 +299,29 @@ func (c *Connections) slackTeam(ctx context.Context, token string) (string, erro
 	return reply.Team, nil
 }
 
+// slackCreateURL is Slack's page that creates the owner's Slack app, filled in with what the
+// sign-in needs.
+func slackCreateURL() string {
+	// Strings, lists and booleans always encode.
+	manifest, _ := json.Marshal(map[string]any{
+		"display_information": map[string]any{
+			"name": "Reef", "description": "Lets Reef on your Mac read Slack and send what you approve",
+		},
+		"oauth_config": map[string]any{
+			"redirect_urls": []string{"http://localhost", "http://127.0.0.1"},
+			"scopes":        map[string]any{"user": strings.Fields(_slackScope)},
+			"pkce_enabled":  true,
+		},
+		"settings": map[string]any{
+			"org_deploy_enabled": false, "socket_mode_enabled": false,
+			"token_rotation_enabled": true, "is_mcp_enabled": true,
+		},
+	})
+	// %20 for a space: a page that decodes the address as a URI component keeps a + as it is.
+	return "https://api.slack.com/apps?new_app=1&manifest_json=" +
+		strings.ReplaceAll(url.QueryEscape(string(manifest)), "+", "%20")
+}
+
 // slack is the connection as the owner sees it; mu is held.
 func (c *Connections) slack() api.Connection {
 	if s := c.slackSigning; s != nil && !s.spent && time.Since(s.started) > _slackSignInWindow {
@@ -288,7 +339,7 @@ func (c *Connections) slack() api.Connection {
 	case rec.Team != "":
 		conn.Status = api.ConnectionNeedsAuth
 	default:
-		conn.Status = api.ConnectionMissing
+		conn.Status, conn.URL = api.ConnectionMissing, slackCreateURL()
 	}
 	return conn
 }

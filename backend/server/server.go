@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/artifacts"
+	"reefbot/connections"
 	"reefbot/run"
 	"reefbot/store"
 )
@@ -311,10 +313,21 @@ func (s *server) connections(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.wk.Connections())
 }
 
-// signInSlack starts Slack's browser sign-in, which comes back to this address, and opens its page
-// in the owner's browser -> 200 with the connection, signing-in.
+// signInSlack decodes api.SlackSignIn, when there is a body, starts Slack's browser sign-in, which
+// comes back to this address, and opens its page in the owner's browser -> 200 with the connection,
+// signing-in; connections.RefusedError -> 400.
 func (s *server) signInSlack(w http.ResponseWriter, r *http.Request) {
-	conn, err := s.wk.SignInSlack(r.Host)
+	var req api.SlackSignIn
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("body: %w", err))
+		return
+	}
+	conn, err := s.wk.SignInSlack(r.Host, req.ClientID)
+	var refused connections.RefusedError
+	if errors.As(err, &refused) {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

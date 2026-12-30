@@ -24,6 +24,7 @@ import type {
   SharedMemory,
   Skill,
   SkillRequest,
+  SlackSignIn,
   StopRequest,
   Timer,
   UpdateBot,
@@ -149,8 +150,10 @@ export async function getConnections(): Promise<Connection[]> {
   return (await request("GET", "/api/connections")).json();
 }
 
-export async function signInSlack(): Promise<Connection> {
-  return (await request("POST", "/api/connections/slack/sign-in")).json();
+// Without a Client ID the sign-in uses the stored one.
+export async function signInSlack(clientId?: string): Promise<Connection> {
+  const req: SlackSignIn = { clientId };
+  return (await request("POST", "/api/connections/slack/sign-in", req)).json();
 }
 
 export async function signOutSlack(): Promise<void> {

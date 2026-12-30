@@ -244,9 +244,10 @@ func (wk *Worker) SignInGitHub(ctx context.Context) (api.Connection, error) {
 // SignOutGitHub deletes GitHub's token; bots keep their switch.
 func (wk *Worker) SignOutGitHub() error { return wk.conn.SignOutGitHub() }
 
-// SignInSlack starts Slack's browser sign-in, which comes back to host, reefd's own address.
-func (wk *Worker) SignInSlack(host string) (api.Connection, error) {
-	return wk.conn.SignInSlack(host)
+// SignInSlack starts Slack's browser sign-in, which comes back to host, reefd's own address, with
+// the owner's Slack app (connections.Connections.SignInSlack).
+func (wk *Worker) SignInSlack(host, clientID string) (api.Connection, error) {
+	return wk.conn.SignInSlack(host, clientID)
 }
 
 // CompleteSlack finishes the sign-in Slack sent the browser back for.

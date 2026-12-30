@@ -31,7 +31,7 @@ func signedIn(t *testing.T, cfg fakeslack.Config) (*Connections, *fakeslack.Serv
 // atSlack starts a sign-in and takes it to Slack's page: what the browser would bring back.
 func atSlack(t *testing.T, c *Connections) (state, code string) {
 	t.Helper()
-	conn, err := c.SignInSlack("127.0.0.1:1")
+	conn, err := c.SignInSlack("127.0.0.1:1", "1111111111.2222222222")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestSlackSignInWindow(t *testing.T) {
 		if err := c.CompleteSlack(context.Background(), state, code, ""); err == nil {
 			t.Error("the old sign-in was completed")
 		}
-		if got := c.List()[0]; got != (api.Connection{Name: Slack, Status: api.ConnectionMissing}) {
+		if got := c.List()[0]; got != (api.Connection{Name: Slack, Status: api.ConnectionMissing, URL: slackCreateURL()}) {
 			t.Errorf("Slack is %+v, want missing", got)
 		}
 	})
@@ -123,8 +123,9 @@ func TestSlackRefresh(t *testing.T) {
 		if !c.SlackRejected(ctx, "xoxe.xoxp-1") {
 			t.Error("Slack revoked the stored token, want the run to get the sign-in line")
 		}
-		if got, err := ReadSlack(home); err != nil || got != (SlackRecord{Team: fakeslack.Team}) {
-			t.Errorf("the record is %+v, %v, want the tokens dropped and the team kept", got, err)
+		kept := SlackRecord{ClientID: "1111111111.2222222222", Team: fakeslack.Team}
+		if got, err := ReadSlack(home); err != nil || got != kept {
+			t.Errorf("the record is %+v, %v, want the tokens dropped, the Client ID and team kept", got, err)
 		}
 		if !c.SlackRejected(ctx, "xoxe.xoxp-1") {
 			t.Error("another run dropped the same token first, want this run to get the sign-in line too")

@@ -231,7 +231,7 @@ func (c *Connections) Close() {
 
 func githubProvider() provider[GitHubRecord] {
 	return provider[GitHubRecord]{
-		name: GitHub, label: "GitHub", clientID: _githubClientID,
+		name: GitHub, label: "GitHub", clientID: func(GitHubRecord) string { return _githubClientID },
 		tokenURL: githubSite() + "/login/oauth/access_token",
 		read:     ReadGitHub, write: writeGitHub,
 		next: func(r tokenReply, start time.Time, old GitHubRecord) (GitHubRecord, error) {
