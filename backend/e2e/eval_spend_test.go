@@ -4,9 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -127,5 +129,35 @@ func TestEvalSpend(t *testing.T) {
 	}
 	if capped, err := os.ReadFile(filepath.Join(out, "capped")); string(capped) != "TestEvalSpend/next\n" {
 		t.Errorf("capped %q %v, want the refused test", capped, err)
+	}
+}
+
+func TestEvalSpendLongLedger(t *testing.T) {
+	t.Parallel()
+	repo := t.TempDir()
+	script := filepath.Join(repo, "scripts", "eval-spend")
+	src, err := os.ReadFile("../../scripts/eval-spend")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Dir(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, src, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, repo, "init", "-q")
+	// More branch names than a pipe holds: a lookup that stops reading at fix/x breaks the pipe.
+	ledger := "fix/x\t2026-01-02T03:04:05Z\t10.000000\tTestA\n" +
+		strings.Repeat("fix/another-branch-with-a-long-name\t2026-01-02T03:04:05Z\t0.001000\tTestB\n", 5000)
+	if err := os.WriteFile(filepath.Join(repo, ".git", "reef-eval-spend.tsv"), []byte(ledger), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.CommandContext(t.Context(), "bash", script)
+	cmd.Env = append(os.Environ(), "EVAL_BRANCH=fix/x", "EVAL_CAP=")
+	got, err := cmd.CombinedOutput()
+	if want := "fix/x: $10.00 of $30 spent\n"; err != nil || string(got) != want {
+		t.Errorf("eval-spend %q %v, want %q", got, err, want)
 	}
 }
