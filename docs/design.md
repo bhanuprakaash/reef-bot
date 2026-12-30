@@ -141,16 +141,16 @@ bot does anything with lasting or outside effect, but for that draft PR and thos
 
 - **A waiting card's call never runs.** The gate denies it, stores the card and returns fixed JSON:
   `pending_approval`, its kind and, but for `me.md`, a routine or a later persona, what was read.
-- **A click flips pending to answered in one conditional write, committed before the action,** so a
-  second click does nothing. The action runs on reefd's context, so a closed page can't cut it
-  off; a Send's engine runs on its bot's, so deleting the bot stops it and waits for it before the
-  bot leaves the store, and the card ends as the Send did. At start-up
-  an `answered` card becomes `unsure` and is never acted on again: a send that may have gone out
-  beats a duplicate.
+- **A click flips pending to answered in one conditional write, committed before the action,** so a second
+  click does nothing. The action runs on reefd's context, so a closed page can't cut it off; a Send's
+  engine runs on its bot's, so deleting the bot stops it and waits for it before the bot leaves the store,
+  and the card ends as the Send did. At start-up an `answered` card becomes `unsure` and is never acted on
+  again: a send that may have gone out beats a duplicate.
 - **Only a click, an apply at once, a newer card or staleness ends a card;** never a chat reply.
 - **An ended card starts no run, but for Set on a bot's first persona,** so the job begins unprompted: the
   persona, the card's end and that run's event are one transaction. A typed yes saves nothing.
 - **A retried run finds its own card** by kind, key and owner message, not `tool_use_id`; it applies once.
+  A done card found again within one try writes nothing and isn't answered as saved.
 - **A discarded memory, persona, routine or skill change stays declined until the owner writes
   again,** so a tidy, a routine or a retry can't nag.
 - **A send card shows Slack's name for its channel id,** kept from any bot's Slack reads, as the name on
@@ -177,7 +177,7 @@ bot does anything with lasting or outside effect, but for that draft PR and thos
   again as a job leaves the queue or resumes (a no fails it, with why) and before its push (a no only skips that).
 - **Only the owner turns a source on.** A setup persona card keeps what its job uses, also what is off, and
   offers Turn on for each, the same update as Profile's switch; Coding turns on to explore, never code,
-  as code pushes drafts without asking. A waiting routine card offers it for a source its text names. No bot tool changes a switch.
+  as code pushes drafts without asking. A waiting or undoable routine card offers it for a source its text names. No bot tool changes a switch.
 - **A bot always knows which sources it can't use, and what the owner does about each.** One list
   (`prompt/sources.go`) feeds setup's `<capabilities>`, what a job can need and the block `<known>`
   has after setup, built from the bot's switches and the sign-ins as last known. The bot brings one up
