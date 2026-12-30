@@ -32,16 +32,18 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 ## Evals
 
 - **A prompt or tool-text change runs the real-model evals it touches before merge:**
-  `make eval-affected` runs the areas the branch's diff feeds; `make eval RUN=<part of its name>`
-  runs one scenario. `core.md` or anything in every prompt runs the full `make eval`.
+  `make eval-affected` runs the cases the branch's diff changes and that have no recorded run since;
+  `make eval RUN=<part of its name>` runs one scenario. `core.md` or anything in every prompt changes
+  every case.
   Checks decide, a rubric line is a check; read the logged transcripts.
-- **`RUN=` is part of a scenario name, `tidy` (or `tidy/<case start>`) or `grader`; one
-  that matches nothing fails.** `REEF_EVAL_AREAS=<area …>` keeps only the scenarios of those areas
+- **`RUN=` is part of a scenario name, `affected` (what `make eval-affected` runs), `tidy` (or
+  `tidy/<case start>`) or `grader`; one that matches nothing fails.** `REEF_EVAL_AREAS=<area …>` keeps only the scenarios of those areas
   (`tidy` for the tidy cases); an area no eval has fails. Each run writes its scores as JSON to
   `.test-results/eval/`.
 - **A PR's evals are capped at $30:** `make eval` refuses a run whose estimate doesn't fit what
   the branch has left (`scripts/eval-spend` prints what it spent), and drops the cases the cap stops
-  midway. Only the owner raises it (`EVAL_CAP=<n>`).
+  midway. The estimate counts a case's coding jobs once it has been recorded with
+  `spent_usd_per_run`. Only the owner raises it (`EVAL_CAP=<n>`).
 - **Tool texts are pinned:** each tool server's descriptions and result texts sit in
   `backend/e2e/testdata/tools/`, one file per server (`bots.33`). A change to one regenerates them
   with `REEF_GOLDEN=update` on `TestToolTexts` (its failure prints the command), then runs the
@@ -57,22 +59,24 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
   `make eval-affected` read origin/main's copy with the branch's lines added, so a branch can't
   shrink the map. An input file the map doesn't list, and a map line with no area, fail the gate.
 - **`make check` runs `scripts/eval-gate`:** each case in `evals/baseline.json` records the hash of
-  its area's inputs (`scripts/eval-gate hash`). A branch that changes an input needs every case of
-  the areas it feeds recorded at that area's current hash: run `make eval-affected`, then
-  `scripts/eval-gate record`, which stamps each case with its area's hash, area and tier. A case
+  what it reads (`scripts/eval-gate hash`): its area's prompts, tool texts and fakes, its own block of
+  the eval file, and the Go that block and the test that plays it reach, helper by helper. So a
+  reworded case reruns alone, a helper reruns the cases that use it, and code the gate can't tie to a
+  case reruns its area. A case whose hash differs from the one where the branch left `main` must be
+  recorded at its current hash: run `make eval-affected`, then `scripts/eval-gate record`, which
+  stamps each case with its hash, area and tier. A case
   that already has an entry at the same hash is pooled with it (passes, runs and failed checks
   added), so a flaky case can be re-run and recorded again; a different hash replaces the entry.
 - **Each case has a tier.** A Regression case recorded on the branch must pass every run (3/3), or
   at least 80% of at least 6 pooled runs (5/6), unless `main`'s `exceptions` names it, with why and
   the tracking issue. A Capability case
   (`capability: true` on its scenario) is report-only: its score never fails the gate, but it must
-  be recorded at its area's current hash like the rest. A case's area, tier and exception are taken
+  be recorded at its current hash like the rest. A case's area, tier and exception are taken
   from `main` when it is there, so a branch can't excuse its own drop; a tier that differs from
   `main`'s is printed, and fails when it moves a case out of Regression.
-- **Every scenario of an affected area needs a case:** the gate reads the `name:` lines of the
-  area's eval files, and fails on a scenario with no case in the baseline. Once `main`'s cases
-  carry an area, a case that differs from `main`'s only in its hash fails: `record` rewrites the
-  metrics, so it was not run.
+- **Every changed scenario needs an entry:** the gate reads the cases from the eval files, and fails on
+  a new or changed one with no entry in the baseline, and on an entry with no case. A case that differs
+  from `main`'s only in its hash fails: `record` rewrites the metrics, so it was not run.
 - **A case on `main`'s baseline that is worse on the branch, or is gone, fails** unless
   `main`'s `exceptions` names it, or it is Capability. Worse: it meets the Regression bar on `main`
   and not on the branch, or it meets it on neither and has a lower pass rate. The gate warns, without failing, when a
