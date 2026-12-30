@@ -28,7 +28,7 @@ lives with the evals, not here.
 - `jobs.11` A bot with Coding Off and Web off has no job tools; Explore only can start only explore jobs; Code and explore can start both. A new bot is Off.
 - `jobs.59` `start` for a bot with Explore only says in its description that it can start explore jobs only and can't start code jobs or push fixes, and that the owner can set Coding to "Code and explore" in Profile, and its schema offers only kind explore, with no brief fields for code; a Code and explore bot's `start` is the one that describes and offers code jobs.
 - `jobs.12` A change of a bot's Coding applies from its next run.
-- `jobs.111` Coding turned off while a job's session or verifier works, or at a restart past them: the job ends with its report, with no push and no PR, and says why and which branch holds the work, in its detail and in the side panel, beside an older PR too.
+- `jobs.111` Coding turned off while a job's session or verifier works, or at a restart past them: the job ends with its report, with no push and no PR, and says why and which branch holds the work, in its detail and in the side panel, beside an older PR too. A push cut off by the restart is said to be cut off, not "not pushed". A follow-up starts without the last run's reason.
 
 ## Stop, stuck and limits
 

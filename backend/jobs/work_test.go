@@ -1063,7 +1063,7 @@ func TestWork_pastItsSession(t *testing.T) {
 			if err := os.WriteFile(g.r.files("j000001"), nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			why := "mkdir " + g.r.files("j000001") + ": not a directory. The work is on reef/j000001, not pushed."
+			why := "mkdir " + g.r.files("j000001") + ": not a directory. Its push was cut off; the work is on reef/j000001."
 			kept(t, g.run(true), store.JobFailed, why, _pass, _checked)
 		})
 		t.Run("Stop, in the push", func(t *testing.T) {
@@ -1081,14 +1081,14 @@ func TestWork_pastItsSession(t *testing.T) {
 }
 
 func TestWork_codingTurnedOff(t *testing.T) {
-	notPushed := func(t *testing.T, g *rig, j store.Job) {
+	notPushed := func(t *testing.T, g *rig, j store.Job, push string) {
 		t.Helper()
 		if j.State != store.JobDone || j.Report != _succeeded || j.Verdict != _pass || j.Error != "" {
 			t.Errorf("the job is %s with the report %q, the verdict %q and the error %q; want done with both and no error",
 				j.State, j.Report, j.Verdict, j.Error)
 		}
-		if j.Push != _notPushed || j.PR != "" || g.pushed() != "" {
-			t.Errorf("push %q, PR %q, the remote's reef branches %q; want %q and nothing pushed", j.Push, j.PR, g.pushed(), _notPushed)
+		if j.Push != push || j.PR != "" || g.pushed() != "" {
+			t.Errorf("push %q, PR %q, the remote's reef branches %q; want %q and nothing pushed", j.Push, j.PR, g.pushed(), push)
 		}
 	}
 	t.Run("jobs.111 Coding turned off while a job's session or verifier works, or at a restart past them: it ends with its report, with no push and no PR, and says why and which branch", func(t *testing.T) {
@@ -1101,14 +1101,18 @@ func TestWork_codingTurnedOff(t *testing.T) {
 				}
 				return _codingOff
 			}
-			notPushed(t, g, g.run(false))
+			notPushed(t, g, g.run(false), _notPushed)
 		})
-		for _, phase := range []string{store.PhaseVerifying, store.PhasePushing} {
+		for phase, push := range map[string]string{
+			store.PhaseVerifying: _notPushed,
+			// The branch may be on the remote already, so it doesn't say the work was not pushed.
+			store.PhasePushing: "the push was cut off and not tried again: Coding is off for this bot; the work is on reef/j000001",
+		} {
 			t.Run("at a restart while "+phase, func(t *testing.T) {
 				g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
 				g.past(phase, _engine)
 				g.barred = func() string { return _codingOff }
-				notPushed(t, g, g.run(true))
+				notPushed(t, g, g.run(true), push)
 			})
 		}
 	})

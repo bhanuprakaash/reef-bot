@@ -577,3 +577,31 @@ func TestEndJob_stoppedMeanwhile(t *testing.T) {
 		}
 	})
 }
+
+func TestQueueFollowUp_dropsTheLastRunsPush(t *testing.T) {
+	t.Parallel()
+	t.Run("jobs.111 a follow-up starts without why the last run was not pushed, and keeps the PR", func(t *testing.T) {
+		for name, pr := range map[string]string{"no PR": "", "a PR": "https://github.com/a/b/pull/1"} {
+			t.Run(name, func(t *testing.T) {
+				s, bot := openBot(t)
+				job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+				if err := s.AddJob(t.Context(), job); err != nil {
+					t.Fatal(err)
+				}
+				if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
+					t.Fatalf("started %v, %v", started, err)
+				}
+				end := JobEnd{State: JobDone, Report: "ok", Push: "not pushed: Coding is off", PR: pr}
+				if applied, err := s.EndJob(t.Context(), "j1", end, "ended"); err != nil || !applied {
+					t.Fatalf("EndJob = %v, %v", applied, err)
+				}
+				if _, err := s.QueueFollowUp(t.Context(), bot, "j1", "go on", []int64{1}); err != nil {
+					t.Fatal(err)
+				}
+				if j, _, err := s.Job(t.Context(), bot, "j1"); err != nil || j.Push != pr || j.PR != pr {
+					t.Errorf("push %q, PR %q, %v; want both %q", j.Push, j.PR, err, pr)
+				}
+			})
+		}
+	})
+}

@@ -15,6 +15,7 @@ import { expect, type Reef, test } from "./fixtures";
 //     "Job A", "Job B" and "Job C" make a Bash call and work until the session ends, and "Job D" and
 //     "Job E" are queued behind them. reef.hook(state) with state done|failed|needs_input|stuck|stopped has the
 //     first job read as that state, with the checks, verdict, PR, cost and runs a job in it leaves.
+//   jobs.111: as jobs.85, but reef.hook() has the job read as one with a PR whose last run was not pushed.
 //   jobs.116: "Research A" and "Research B" work until the session ends; "Research C" is queued.
 //   jobs.107: "Fix the payments retry backoff" in payments-api leaves the folder site and ends with "Your
 //     retry fix is done.", one model call more than a code job's six. reef.hook() has it read as
@@ -424,12 +425,18 @@ test("jobs.58 a job open in the side panel shows its state: queued with how many
     "href",
     "https://github.com/acme/payments-api/pull/41",
   );
-  // A follow-up that was not pushed says so beside the PR an earlier run opened.
+});
+
+test("jobs.111 a job that was not pushed as Coding is off says so in the side panel, beside the PR an earlier run opened", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await allowCoding(page, reef);
+  await startJob(page, reef, "Fix the payments retry backoff", ["Your retry fix is done.", 6]);
   await reef.hook("unpushed");
   await page.reload();
-  await openPanel();
-  await side.getByRole("button", { name: /^View all jobs/ }).click();
-  await section("All jobs").getByRole("button").filter({ hasText: goal }).click();
+  await page.getByRole("button", { name: /^Open job / }).click();
   await expect(jobRegion(page).getByText("Draft PR #41", { exact: true })).toBeVisible();
   await expect(
     jobRegion(page).getByText("not pushed: Coding is off for this bot", { exact: true }),

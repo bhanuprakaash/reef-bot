@@ -338,12 +338,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 			r.finish(write, j, store.JobEnd{State: store.JobFailed, Error: why, Report: why})
 			return
 		}
-		undone := "not checked"
+		where := "The work is on " + j.Branch + ", not checked."
 		if j.Phase == store.PhasePushing {
-			undone = "not pushed"
+			where = "Its push was cut off; the work is on " + j.Branch + "."
 		}
-		end.State = store.JobFailed
-		end.Error = fmt.Sprintf("%s. The work is on %s, %s.", strings.TrimSuffix(why, "."), j.Branch, undone)
+		end.State, end.Error = store.JobFailed, strings.TrimSuffix(why, ".")+". "+where
 		r.finish(write, j, end)
 	}
 	if j.Phase != store.PhasePushing { // a push runs no claude
@@ -477,7 +476,11 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 				r.broke(err)
 				return
 			case why != "": // such as Coding turned off since the job started
-				end.Push = fmt.Sprintf("not pushed: %s; the work is on %s", why, j.Branch)
+				how := "not pushed"
+				if j.Phase == store.PhasePushing { // reefd may have died after git pushed or the PR opened
+					how = "the push was cut off and not tried again"
+				}
+				end.Push = fmt.Sprintf("%s: %s; the work is on %s", how, why, j.Branch)
 			default:
 				end.Push, end.PR = r.push(ctx, j, b, end, sha)
 				if errors.Is(context.Cause(ctx), errStopped) || r.ctx.Err() != nil {

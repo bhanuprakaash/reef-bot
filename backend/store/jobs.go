@@ -291,8 +291,8 @@ func (f *followUp) UnmarshalJSON(b []byte) error {
 }
 
 // QueueFollowUp queues the job's next run with the owner's words, and keeps the ids of the owner
-// messages it answers: ErrBusy when it is queued or running. Its ended_at is cleared, so the tidy
-// leaves its folder while it waits.
+// messages it answers: ErrBusy when it is queued or running. Why the last run had no push is
+// dropped, as it isn't this run's. Its ended_at is cleared, so the tidy leaves its folder while it waits.
 func (s *Store) QueueFollowUp(ctx context.Context, bot int64, id, words string, owner []int64) (Job, error) {
 	var j Job
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -310,7 +310,7 @@ func (s *Store) QueueFollowUp(ctx context.Context, bot int64, id, words string, 
 		}
 		now := nowMs()
 		_, err = tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', run_no = run_no + 1,
-			follow_ups = json_insert(follow_ups, '$[#]', json(?)), error = NULL, ended_at = NULL,
+			follow_ups = json_insert(follow_ups, '$[#]', json(?)), error = NULL, push = pr, ended_at = NULL,
 			last_activity = NULL, last_event_at = ?, updated_at = ? WHERE id = ?`, string(entry), now, now, id)
 		if err != nil {
 			return fmt.Errorf("queue follow-up: %w", err)

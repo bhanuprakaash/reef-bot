@@ -169,7 +169,7 @@ export function JobPanel({
               )}
               {why && (
                 <Fact label="Why">
-                  <span className="text-del">{why}</span>
+                  <span className={job.state === JobStopped ? "" : "text-del"}>{why}</span>
                 </Fact>
               )}
               {d.verdict && (
