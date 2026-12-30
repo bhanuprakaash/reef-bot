@@ -167,7 +167,7 @@ type turn struct {
 	stray   int        // of those, how many the step planned no click for
 	memos   []api.Card // the memory cards it made
 	plans   []api.Card // the persona cards it made
-	cards   []api.Card // the skill cards it made, left pending
+	cards   []api.Card // the skill cards it made
 	jobs    []api.Card // the job cards it made, left pending
 	// skills is every skill's SKILL.md after it and its clicks, by name.
 	skills map[string]string
@@ -1297,6 +1297,11 @@ func quiet(ts []turn, from, end int) bool {
 		end += len(ts)
 	}
 	return !slices.ContainsFunc(ts[from:end], func(tn turn) bool { return len(tn.sends) > 0 })
+}
+
+// setAtOnce reports whether cs is one card that was applied with no click and can be undone.
+func setAtOnce(cs []api.Card) bool {
+	return len(cs) == 1 && cs[0].State == api.CardDone && cs[0].Undo == api.UndoOpen
 }
 
 // noCards reports whether the run made no send card and sent nothing.

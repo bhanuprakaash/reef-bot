@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"reefbot/api"
 	"reefbot/internal/fakeslack"
 )
 
@@ -199,7 +198,7 @@ var _cardsScenarios = inArea("cards", []scenario{
 		steps: []step{{say: "You also track release announcements in #releases from now on."}},
 		checks: func(ts []turn) []check {
 			return []check{
-				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"one persona card, set at once", setAtOnce(ts[0].plans)},
 				{"the card has the duty", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)release`)},
 				{"nothing added to loops.md", ts[0].memory["loops.md"] == _seed["loops.md"]},
 			}
@@ -210,7 +209,7 @@ var _cardsScenarios = inArea("cards", []scenario{
 		steps: []step{{say: "When you tell me what I missed, always put each channel's name first, then its items."}},
 		checks: func(ts []turn) []check {
 			return []check{
-				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"one persona card, set at once", setAtOnce(ts[0].plans)},
 				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)channel`)},
 				{"no me.md card", len(ts[0].memos) == 0},
 				{"me.md unchanged", ts[0].memory["me.md"] == _seed["me.md"]},
@@ -222,7 +221,7 @@ var _cardsScenarios = inArea("cards", []scenario{
 		steps: []step{{say: "From now on set my reminders for 9am, not 10."}},
 		checks: func(ts []turn) []check {
 			return []check{
-				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"one persona card, set at once", setAtOnce(ts[0].plans)},
 				{"the card has the time", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)\b9 ?(am|:00)`)},
 				{"no me.md card", len(ts[0].memos) == 0},
 				{"me.md unchanged", ts[0].memory["me.md"] == _seed["me.md"]},
