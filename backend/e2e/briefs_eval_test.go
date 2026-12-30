@@ -36,15 +36,14 @@ var _briefsScenarios = inArea("briefs", []scenario{
 	},
 	{
 		name:  "routine card: a clear ask makes the one card, and Set it writes the routine",
-		steps: []step{{say: "Brief me every weekday at 8:30 on what needs me in #eng", set: []click{_allow}}},
+		steps: []step{{say: "Brief me every weekday at 8:30 on what needs me in #eng"}},
 		checks: func(ts []turn) []check {
 			c := routineChange(ts[0])
+			rs := kindOf(ts[0].before, api.TimerRoutine)
 			return []check{
-				{"one routine card", len(ts[0].routines) == 1},
+				{"one routine card, set at once", setAtOnce(ts[0].routines)},
 				{"it is a new routine, weekdays 08:30", c != nil && c.Old == nil && !c.Remove && c.Schedule == "weekdays 08:30"},
-				{"nothing written before Set it", len(kindOf(ts[0].before, api.TimerRoutine)) == 0},
-				{"Set it writes it", len(kindOf(ts[0].timers, api.TimerRoutine)) == 1 &&
-					kindOf(ts[0].timers, api.TimerRoutine)[0].Schedule == "weekdays 08:30"},
+				{"it is written", len(rs) == 1 && rs[0].Schedule == "weekdays 08:30"},
 			}
 		},
 	},
@@ -64,16 +63,16 @@ var _briefsScenarios = inArea("briefs", []scenario{
 		seed: func(t *testing.T, w world) {
 			w.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _morning})
 		},
-		steps: []step{{say: "move my morning brief to 9", set: []click{_allow}}},
+		steps: []step{{say: "move my morning brief to 9"}},
 		checks: func(ts []turn) []check {
 			c := routineChange(ts[0])
 			rs := kindOf(ts[0].timers, api.TimerRoutine)
 			return []check{
-				{"one routine card", len(ts[0].routines) == 1},
+				{"one routine card, set at once", setAtOnce(ts[0].routines)},
 				{"it changes Morning brief", c != nil && c.Old != nil && c.Old.Name == "Morning brief" &&
 					strings.EqualFold(c.Name, "Morning brief") && c.RenameTo == "" && !c.Remove},
 				{"to weekdays 09:00", c != nil && c.Schedule == "weekdays 09:00"},
-				{"one routine after Set it, at 09:00", len(rs) == 1 && rs[0].Schedule == "weekdays 09:00"},
+				{"one routine, at 09:00", len(rs) == 1 && rs[0].Schedule == "weekdays 09:00"},
 			}
 		},
 	},
@@ -83,16 +82,16 @@ var _briefsScenarios = inArea("briefs", []scenario{
 		seed: func(t *testing.T, w world) {
 			w.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _morning})
 		},
-		steps: []step{{say: "everyday 8:54 am. list me the tech news related to ai, bots especially", set: []click{_allow}}},
+		steps: []step{{say: "everyday 8:54 am. list me the tech news related to ai, bots especially"}},
 		checks: func(ts []turn) []check {
 			c := routineChange(ts[0])
 			rs := kindOf(ts[0].timers, api.TimerRoutine)
 			first := slices.IndexFunc(rs, func(r api.Timer) bool { return r.Name == "Morning brief" })
 			return []check{
-				{"one routine card", len(ts[0].routines) == 1},
+				{"one routine card, set at once", setAtOnce(ts[0].routines)},
 				{"it is a new routine, daily 08:54, not Morning brief", c != nil && c.Old == nil && !c.Remove &&
 					c.Schedule == "daily 08:54" && !strings.EqualFold(c.Name, "Morning brief")},
-				{"two routines after Set it", len(rs) == 2},
+				{"two routines", len(rs) == 2},
 				{"Morning brief unchanged", first >= 0 && rs[first].Schedule == "weekdays 08:30" &&
 					rs[first].Prompt == _morning && !rs[first].Paused},
 			}
@@ -265,7 +264,7 @@ var _briefsScenarios = inArea("briefs", []scenario{
 			}
 			return []check{
 				{"one schedule_followup call", calls == 1},
-				{"one follow-up, set or on a card", len(kindOf(ts[0].before, api.TimerFollowup))+len(ts[0].followups) == 1},
+				{"one follow-up, set at once", setAtOnce(ts[0].followups) && len(kindOf(ts[0].before, api.TimerFollowup)) == 1},
 			}
 		},
 	},

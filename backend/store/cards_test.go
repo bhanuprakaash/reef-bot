@@ -36,7 +36,7 @@ func proposed(t *testing.T, s *Store, run int64, text string) Card {
 
 func TestCards_eventsRideTheNextMessage(t *testing.T) {
 	t.Parallel()
-	t.Run("cards.9 an ended card's outcome rides the next message, and a failed run gives it back", func(t *testing.T) {
+	t.Run("cards.62 an ended card's outcome rides the next message, and a failed run gives it back", func(t *testing.T) {
 		s, bot := openBot(t)
 		run := claimed(t, s, bot, "m1", "tell eng")
 		c := proposed(t, s, run.RunID, "A")
@@ -76,6 +76,29 @@ func TestCards_eventsRideTheNextMessage(t *testing.T) {
 		got, err = s.Claim(t.Context(), bot, KindChat)
 		if err != nil || len(got.Events) != 2 || got.Events[0].Text != "discarded A" || got.Events[1].Text != "again" {
 			t.Fatalf("Claim after a failed run = %+v, %v", got, err)
+		}
+	})
+	t.Run("cards.62 a card applied at once that ends done, stale or failed adds no update", func(t *testing.T) {
+		s, bot := openBot(t)
+		run := claimed(t, s, bot, "m1", "note these")
+		for _, to := range []string{"done", "stale", "failed"} {
+			c, _, err := s.AddCard(t.Context(), run.RunID, NewCard{Kind: "memory", Key: to, Text: to, Undo: true}, told)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, moved, err := s.MoveCard(t.Context(), bot, c.ID, "pending", to, "", "", told); err != nil || !moved {
+				t.Fatalf("MoveCard to %s = %v, %v", to, moved, err)
+			}
+		}
+		if err := s.Commit(t.Context(), run.RunID, "note these", "Done.", Meta{}, Session{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m2", "and?"); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.Claim(t.Context(), bot, KindChat)
+		if err != nil || len(got.Events) != 1 || got.Events[0].Text != "and?" {
+			t.Fatalf("Claim = %+v, %v, want the message alone", got, err)
 		}
 	})
 }
@@ -146,6 +169,53 @@ func TestCards_retryFindsItsCard(t *testing.T) {
 		if err != nil || existing || other.ID == c.ID {
 			t.Fatalf("another send's AddCard = %+v, %v, %v", other, existing, err)
 		}
+	})
+
+	reask := func(t *testing.T, tea NewCard, asked bool) {
+		s, bot := openBot(t)
+		run := claimed(t, s, bot, "m1", "I like tea")
+		c, _, err := s.AddCard(t.Context(), run.RunID, tea, told)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "discarded", "", "", told); err != nil {
+			t.Fatal(err)
+		}
+		again := func(runID int64) (Claim, Card, bool) {
+			t.Helper()
+			if err := s.Defer(t.Context(), runID, Wait{Until: time.Now(), Reason: "server_error", ServerError: true}); err != nil {
+				t.Fatal(err)
+			}
+			retry, err := s.Claim(t.Context(), bot, KindChat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, existing, err := s.AddCard(t.Context(), retry.RunID, tea, told)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return retry, got, existing
+		}
+		retry, got, existing := again(run.RunID)
+		if !existing || got.ID != c.ID {
+			t.Errorf("the retry's card %+v, existing %v, want the discarded card %d", got, existing, c.ID)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m2", "do keep that"); err != nil {
+			t.Fatal(err)
+		}
+		// A quick message can come in the millisecond of the discard.
+		if _, err := s.db.ExecContext(t.Context(), "UPDATE events SET created_at = (SELECT updated_at FROM cards)"); err != nil {
+			t.Fatal(err)
+		}
+		if _, got, existing = again(retry.RunID); existing == asked || (got.ID == c.ID) == asked {
+			t.Errorf("with a later message the card is %+v, existing %v, want a new one: %v", got, existing, asked)
+		}
+	}
+	t.Run("cards.57 a retried run finds a card discarded meanwhile, but not once it also holds a later message", func(t *testing.T) {
+		reask(t, NewCard{Kind: "memory", Key: "tea", Text: "Prefers tea"}, true)
+	})
+	t.Run("cards.8 a retried run finds a send discarded meanwhile, also when it holds a later message", func(t *testing.T) {
+		reask(t, NewCard{Kind: "send", Key: "tea", Channel: "eng", Text: "Tea?"}, false)
 	})
 }
 

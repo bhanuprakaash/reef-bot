@@ -69,6 +69,9 @@ generated from it.
 	                               with no such folder
 	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 	                               pending comes back unchanged and nothing is done; 404
+	POST /api/bots/{bot}/cards/{card}/undo  -> 200 Undone: puts back what a card that applied at
+	                               once changed, or says why not and writes nothing; a second Undo
+	                               changes nothing; 400 Error for a card with nothing to undo; 404
 	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
 	                               schedule that is none of the three, or a name the bot has
 	PATCH /api/bots/{bot}/timers/{timer}  UpdateRoutine -> 200 Timer; 400 as above; 404
@@ -397,6 +400,7 @@ export interface JobBadge {
   id: string; // the job's id, "j" and six hex digits
   state: string;
   kind: string; // "code", "explore" or "research"
+  goal?: string; // what it was asked to do; "" on a reply stored before badges had it
 }
 /**
  * Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
@@ -480,9 +484,10 @@ export interface UpdateRoutine {
   skills?: string[];
 }
 /**
- * Notice is one memory, progress, persona or artifact save, or a routine's skill that is gone or
- * broken: a quiet line after the owner message its run answered (a job's file: after the message that
- * tells the bot the job ended), in the order the saves were made. It is stored, so a reload shows it.
+ * Notice is one memory, progress, persona or artifact save, a follow-up the bot cancelled, or a
+ * routine's skill that is gone or broken: a quiet line after the owner message its run answered (a
+ * job's file: after the message that tells the bot the job ended), in the order the saves were made.
+ * It is stored, so a reload shows it.
  */
 export interface Notice {
   id: number /* int64 */;
@@ -493,6 +498,7 @@ export interface Notice {
    * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added or updated it;
    * "not_committed" when the file is saved but its change is not in History.
    * "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
+   * "cancel_followup" is a follow-up the bot cancelled, and File is its name.
    */
   tool: string;
   at: number /* int64 */; // unix ms
@@ -774,11 +780,11 @@ export const CardPersona = "persona"; // a new persona: Set or Discard
  */
 export const CardRoutine = "routine";
 /**
- * CardFollowup is a follow-up the bot set after an outside read: Set or Discard.
+ * CardFollowup is a follow-up the bot set: Set or Discard.
  */
 export const CardFollowup = "followup";
 /**
- * CardSkill is a skill the bot saved after an outside read: Save it, Edit first or Discard.
+ * CardSkill is a skill the bot saved: Save it, Edit first or Discard.
  */
 export const CardSkill = "skill";
 /**
@@ -842,7 +848,16 @@ export const CardReplaced = "replaced";
  */
 export const CardUnsure = "unsure";
 /**
- * Card is an action waiting for, or done by, the owner's click. It shows after the owner message
+ * Card.Undo of a card that applied at once: open while it can be tried, undone after.
+ */
+export const UndoOpen = "open";
+/**
+ * Card.Undo of a card that applied at once: open while it can be tried, undone after.
+ */
+export const UndoUndone = "undone";
+/**
+ * Card is an action waiting for, or done by, the owner's click, or one that applied at once because
+ * they asked for it. It shows after the owner message
  * its run answered, like a notice; the chat puts it under that run's reply once there is one.
  */
 export interface Card {
@@ -856,8 +871,8 @@ export interface Card {
   file?: string; // memory: "me.md" or "people.md"
   old?: string; // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
   /**
-   * Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
-   * "coding" or "web".
+   * Needs are the sources a persona's job uses, or a routine's instruction names (none when it removes
+   * or pauses the routine), on or off: a connection as Bot.Connections names it, "coding" or "web".
    */
   needs?: string[];
   text: string; // as the bot proposed it
@@ -882,6 +897,22 @@ export interface Card {
    * Job is a job card's job; Text is the job's goal, or a follow-up's words.
    */
   job?: JobChange;
+  /**
+   * Undo is UndoOpen or UndoUndone for a done card that applied at once, else absent.
+   */
+  undo?: string;
+}
+/**
+ * Undone answers an Undo: the card as it is now. Why is "" when it is undone. Else nothing was
+ * written, and Before, After and Now are what the card changed, as it was and as the bot made it, and
+ * what there is now.
+ */
+export interface Undone {
+  card: Card;
+  why: string;
+  before: string;
+  after: string;
+  now: string;
 }
 /**
  * JobChange is the job a job card starts or continues.
@@ -891,7 +922,15 @@ export interface JobChange {
   path: string;
   kind: string; // code, explore or research
   job?: string; // the job a follow-up card continues
-  started?: string; // the job a done start card started
+  goal?: string; // that job's goal; none on a card stored before cards had it
+  /**
+   * Ref, Check, Minutes and USD are the ref a start card's job begins from, the commands its
+   * verifier runs and its limits, each only when the brief has it.
+   */
+  ref?: string;
+  check?: string[];
+  minutes?: number /* float64 */;
+  usd?: number /* float64 */;
 }
 /**
  * CodingSettings are the models the coding agent runs on, which must differ, and the default cost

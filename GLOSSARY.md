@@ -14,8 +14,8 @@ meaning is easy to get wrong are here.
 - **Engine:** the process that runs Claude for one run or job.
 - **Core prompt:** Reef's instructions, the same for every bot.
 - **Session:** the model's context across a burst of runs. A cache, never the record.
-- **Card:** an action waiting for the owner's click. The click does it at most once, with no model
-  judgement.
+- **Card:** a stored change a bot asked for, which the owner answers with a click or, when it applied at
+  once, can undo. It is done at most once, with no model judgement.
 - **Send run:** the narrow run a Send click starts: it may make only the card's one Slack send.
 - **Outside read:** a session reading through a connection, searching the web, or reading an
   explore or research job's report, a file a job made, or an earlier exchange of the chat that such a
@@ -43,8 +43,8 @@ meaning is easy to get wrong are here.
   every bot.
 - **Skill:** the owner's own way of doing a task, a folder with `SKILL.md`.
 - **Artifact:** a file a bot made for the owner, with a history. Not memory.
-- **Notice:** the quiet, stored line a save, an artifact change or a routine's missing skill leaves
-  in the chat.
+- **Notice:** the quiet, stored line a save, an artifact change, a cancelled follow-up or a
+  routine's missing skill leaves in the chat.
 
 ## Jobs
 

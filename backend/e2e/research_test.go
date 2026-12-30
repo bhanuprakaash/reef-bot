@@ -314,7 +314,7 @@ func TestJobsResearch(t *testing.T) {
 		first := userTexts(t, c.researched(t, "R8", 1)[0])[0]
 		want := "Question: R8 fares BLR to DEL?\n\nDone when:\n- a fare for each airline\n\nLimits: 15 minutes, $1.\n\n" + _researchRule
 		equal(t, "the job's first message", first, want)
-		if got, want := snap.Messages[2].Jobs, []api.JobBadge{{ID: id, State: "done", Kind: "research"}}; !slices.Equal(got, want) {
+		if got, want := snap.Messages[2].Jobs, []api.JobBadge{{ID: id, State: "done", Kind: "research", Goal: "R8 fares BLR to DEL?"}}; !slices.Equal(got, want) {
 			t.Errorf("badges %+v, want %+v on the reply to the end", got, want)
 		}
 		equal(t, "the wake line", c.heard(t), wakeEnded(id, "done"))
@@ -421,7 +421,7 @@ func TestJobsResearch(t *testing.T) {
 			}
 		})
 
-		t.Run("cards.55 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
+		t.Run("cards.72 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
 			clearPersona(t, c)

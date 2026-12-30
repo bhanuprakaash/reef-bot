@@ -85,20 +85,36 @@ func SetPersona(ctx context.Context, st *store.Store, c store.Card, text, start 
 	return Outcome{State: ended.State, Result: ended.Result}, err
 }
 
-// ProposeMemory turns the bot's change of a shared memory file into a card and answers the call:
-// nothing is written until the owner approves. read is what the session read from outside when the
-// card waits only because of it, else nil. A change equal to one already waiting, or one the owner
-// discarded, makes no card.
-func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string,
-	ch MemoryChange, read store.Reads) (protocol.CanUseToolResult, error) {
-	input, _ := json.Marshal(memoryInput{File: ch.File, Old: ch.Old, Date: ch.Date})
+// SetFile ends a card whose file the click wrote, keeping the file as it was and as it is for an
+// Undo.
+func SetFile(ctx context.Context, st *store.Store, c store.Card, before, after string) (Outcome, error) {
+	owner, err := st.OwnerName(ctx)
+	if err != nil {
+		return Outcome{}, err
+	}
+	ended, err := st.SetFileCard(ctx, c.Bot, c.ID, before, after, Told(owner))
+	return Outcome{State: ended.State, Result: ended.Result}, err
+}
+
+// MemoryKey is the key of a memory card. me.md's has no file name, as cards stored before people.md
+// had them have none.
+func MemoryKey(ch MemoryChange) string {
 	texts := []string{ch.Old, ch.Text}
-	// me.md's key has no file name, as cards stored before people.md had them have none.
 	if ch.File != "me.md" {
 		texts = append(texts, ch.File)
 	}
+	return sameKey(api.CardMemory, texts...)
+}
+
+// ProposeMemory turns the bot's change of a shared memory file into a card and answers the call:
+// nothing is written until the card is applied. undo makes one the caller applies at once. read is
+// what the held result names as read from outside, else nil. A change equal to one already waiting
+// makes no card, nor does one the owner discarded, until they write again.
+func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string,
+	ch MemoryChange, read store.Reads, undo bool) (protocol.CanUseToolResult, store.Card, error) {
+	input, _ := json.Marshal(memoryInput{File: ch.File, Old: ch.Old, Date: ch.Date})
 	return propose(ctx, st, run, owner, store.NewCard{
-		Kind: api.CardMemory, Key: sameKey(api.CardMemory, texts...), Text: ch.Text, Input: input,
+		Kind: api.CardMemory, Key: MemoryKey(ch), Text: ch.Text, Input: input, Undo: undo,
 	}, refusals{
 		declined: owner + " already declined this change to " + ch.File + "; don't propose it again.",
 		waiting:  "This change to " + ch.File + " is already waiting for " + owner + "'s answer.",
@@ -110,11 +126,11 @@ func ProposeMemory(ctx context.Context, st *store.Store, run int64, owner string
 // if ch.Old is not the persona at the click. read is what the session read from outside when the call is
 // one during setup, else nil. A newer persona card replaces the older pending one.
 func ProposePersona(ctx context.Context, st *store.Store, run int64, owner string, ch PersonaChange,
-	read store.Reads) (protocol.CanUseToolResult, error) {
+	read store.Reads, undo bool) (protocol.CanUseToolResult, store.Card, error) {
 	input, _ := json.Marshal(personaInput{Was: digest(ch.Old), Old: ch.Old, Needs: ch.Needs})
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardPersona, Key: personaKey(ch), Text: ch.Text, Input: input,
-		Replaces: true,
+		Replaces: true, Undo: undo,
 	}, refusals{
 		declined: owner + " already declined this persona; don't propose it again.",
 		waiting:  "This persona is already waiting for " + owner + "'s answer.",
@@ -139,36 +155,45 @@ type refusals struct {
 }
 
 // propose stores the card unless an equal one is waiting or was declined, and answers the call
-// with the matching text. A retried run finds its own card, as for a send. A follow-up or job card
-// counts only in the run that took its events, as each is keyed; the others count from any run.
+// with the matching text. The card it returns is the one it made or found: for a waiting one, only
+// when that applies at once, as a cut-off run left it to apply. A retried run finds its own card, as
+// for a send. A follow-up or job card counts only in the run that took its events, as each is keyed;
+// the others count from any run, a discarded one only until the owner writes again (see
+// store.SameCards).
 func propose(ctx context.Context, st *store.Store, run int64, owner string, n store.NewCard,
-	say refusals) (protocol.CanUseToolResult, error) {
+	say refusals) (protocol.CanUseToolResult, store.Card, error) {
+	refused := func(why string, err error) (protocol.CanUseToolResult, store.Card, error) {
+		return deny(why), store.Card{}, err
+	}
 	lookup := st.SameCards
 	if n.Kind == api.CardFollowup || n.Kind == api.CardJob {
 		lookup = st.SameRunCards
 	}
 	same, err := lookup(ctx, run, n.Kind, n.Key)
 	if err != nil {
-		return deny("Not proposed: the card could not be made. Tell " + owner + "."), err
+		return refused("Not proposed: the card could not be made. Tell "+owner+".", err)
 	}
-	has := func(state string) bool {
-		return slices.ContainsFunc(same, func(c store.Card) bool { return c.State == state })
+	at := func(state string) int {
+		return slices.IndexFunc(same, func(c store.Card) bool { return c.State == state })
 	}
-	switch {
-	case has(api.CardDiscarded):
-		return deny(say.declined), nil
-	case has(api.CardPending):
-		return deny(say.waiting), nil
+	if at(api.CardDiscarded) >= 0 {
+		return refused(say.declined, nil)
+	}
+	if i := at(api.CardPending); i >= 0 {
+		if same[i].Applied {
+			return deny(say.waiting), same[i], nil
+		}
+		return refused(say.waiting, nil)
 	}
 	c, existing, err := st.AddCard(ctx, run, n, Told(owner))
 	switch {
 	case err != nil:
-		return deny("Not proposed: the card could not be made. Tell " + owner + "."), err
+		return refused("Not proposed: the card could not be made. Tell "+owner+".", err)
 	case existing && c.State != api.CardPending:
 		return deny("This was already proposed: " + described(owner, c) +
-			". Don't propose it again."), nil
+			". Don't propose it again."), c, nil
 	}
-	return deny(held(n.Kind, say.read, say.off)), nil
+	return deny(held(n.Kind, say.read, say.off)), c, nil
 }
 
 // sameKey is what two equal proposals share: the kind and their texts, whitespace aside.
@@ -186,8 +211,32 @@ func digest(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// describedOwn is how a memory, persona, routine, follow-up, skill or job card stands.
-func describedOwn(owner string, c store.Card) string {
+// Undone words what the bot is told of a card that applied at once and the owner undid.
+func Undone(owner string) store.Told {
+	return func(c store.Card) string {
+		var what string
+		switch c.Kind {
+		case api.CardMemory:
+			ch := MemoryOf(c, c.Final)
+			what = fmt.Sprintf(`your change to %s: "%s"`, ch.File, ch.Text)
+			if strings.TrimSpace(ch.Text) == "" {
+				what = fmt.Sprintf(`your removal from %s of "%s"`, ch.File, ch.Old)
+			}
+		case api.CardPersona:
+			what = "your persona change"
+		case api.CardRoutine:
+			what = fmt.Sprintf(`your change to the routine "%s"`, RoutineOf(c).Name)
+		case api.CardFollowup:
+			what = fmt.Sprintf(`your follow-up "%s"`, FollowupOf(c).Name)
+		case api.CardSkill:
+			what = fmt.Sprintf(`your change to the skill "%s"`, SkillOf(c).Name)
+		}
+		return "[Update: " + owner + " undid " + what + "]"
+	}
+}
+
+// DescribedOwn is how a memory, persona, routine, follow-up, skill or job card stands.
+func DescribedOwn(owner string, c store.Card) string {
 	if c.Kind == api.CardJob {
 		return describedJob(owner, c)
 	}

@@ -64,6 +64,9 @@
 //	                               with no such folder
 //	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 //	                               pending comes back unchanged and nothing is done; 404
+//	POST /api/bots/{bot}/cards/{card}/undo  -> 200 Undone: puts back what a card that applied at
+//	                               once changed, or says why not and writes nothing; a second Undo
+//	                               changes nothing; 400 Error for a card with nothing to undo; 404
 //	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
 //	                               schedule that is none of the three, or a name the bot has
 //	PATCH /api/bots/{bot}/timers/{timer}  UpdateRoutine -> 200 Timer; 400 as above; 404
@@ -303,7 +306,8 @@ type Message struct {
 type JobBadge struct {
 	ID    string `json:"id"` // the job's id, "j" and six hex digits
 	State string `json:"state"`
-	Kind  string `json:"kind"` // "code", "explore" or "research"
+	Kind  string `json:"kind"`           // "code", "explore" or "research"
+	Goal  string `json:"goal,omitempty"` // what it was asked to do; "" on a reply stored before badges had it
 }
 
 // Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
@@ -369,9 +373,10 @@ type UpdateRoutine struct {
 	Skills   *[]string `json:"skills,omitempty"`
 }
 
-// Notice is one memory, progress, persona or artifact save, or a routine's skill that is gone or
-// broken: a quiet line after the owner message its run answered (a job's file: after the message that
-// tells the bot the job ended), in the order the saves were made. It is stored, so a reload shows it.
+// Notice is one memory, progress, persona or artifact save, a follow-up the bot cancelled, or a
+// routine's skill that is gone or broken: a quiet line after the owner message its run answered (a
+// job's file: after the message that tells the bot the job ended), in the order the saves were made.
+// It is stored, so a reload shows it.
 type Notice struct {
 	ID    int64  `json:"id"`
 	After string `json:"after"` // the ID of that message; "" or an id of no message shows at the end
@@ -380,6 +385,7 @@ type Notice struct {
 	// "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added or updated it;
 	// "not_committed" when the file is saved but its change is not in History.
 	// "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
+	// "cancel_followup" is a follow-up the bot cancelled, and File is its name.
 	Tool string `json:"tool"`
 	At   int64  `json:"at"` // unix ms
 }
@@ -595,9 +601,9 @@ const (
 	CardPersona = "persona" // a new persona: Set or Discard
 	// CardRoutine is a routine the bot proposed with set_routine: Set it, Edit first or Discard.
 	CardRoutine = "routine"
-	// CardFollowup is a follow-up the bot set after an outside read: Set or Discard.
+	// CardFollowup is a follow-up the bot set: Set or Discard.
 	CardFollowup = "followup"
-	// CardSkill is a skill the bot saved after an outside read: Save it, Edit first or Discard.
+	// CardSkill is a skill the bot saved: Save it, Edit first or Discard.
 	CardSkill = "skill"
 	// CardJob is a code job the bot started after an outside read: Start or Discard.
 	CardJob = "job"
@@ -618,7 +624,14 @@ const (
 	CardUnsure    = "unsure"
 )
 
-// Card is an action waiting for, or done by, the owner's click. It shows after the owner message
+// Card.Undo of a card that applied at once: open while it can be tried, undone after.
+const (
+	UndoOpen   = "open"
+	UndoUndone = "undone"
+)
+
+// Card is an action waiting for, or done by, the owner's click, or one that applied at once because
+// they asked for it. It shows after the owner message
 // its run answered, like a notice; the chat puts it under that run's reply once there is one.
 type Card struct {
 	ID      int64  `json:"id"`
@@ -630,8 +643,8 @@ type Card struct {
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
 	File    string `json:"file,omitempty"`    // memory: "me.md" or "people.md"
 	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
-	// Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
-	// "coding" or "web".
+	// Needs are the sources a persona's job uses, or a routine's instruction names (none when it removes
+	// or pauses the routine), on or off: a connection as Bot.Connections names it, "coding" or "web".
 	Needs  []string `json:"needs,omitempty"`
 	Text   string   `json:"text"`            // as the bot proposed it
 	Final  string   `json:"final,omitempty"` // what was sent or applied, when the owner edited it
@@ -647,15 +660,34 @@ type Card struct {
 	Skill *SkillChange `json:"skill,omitempty"`
 	// Job is a job card's job; Text is the job's goal, or a follow-up's words.
 	Job *JobChange `json:"job,omitempty"`
+	// Undo is UndoOpen or UndoUndone for a done card that applied at once, else absent.
+	Undo string `json:"undo,omitempty"`
+}
+
+// Undone answers an Undo: the card as it is now. Why is "" when it is undone. Else nothing was
+// written, and Before, After and Now are what the card changed, as it was and as the bot made it, and
+// what there is now.
+type Undone struct {
+	Card   Card   `json:"card"`
+	Why    string `json:"why"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+	Now    string `json:"now"`
 }
 
 // JobChange is the job a job card starts or continues.
 type JobChange struct {
-	Repo    string `json:"repo"` // the repo it works in, by name and path; "" for research and a follow-up
-	Path    string `json:"path"`
-	Kind    string `json:"kind"`              // code, explore or research
-	Job     string `json:"job,omitempty"`     // the job a follow-up card continues
-	Started string `json:"started,omitempty"` // the job a done start card started
+	Repo string `json:"repo"` // the repo it works in, by name and path; "" for research and a follow-up
+	Path string `json:"path"`
+	Kind string `json:"kind"`           // code, explore or research
+	Job  string `json:"job,omitempty"`  // the job a follow-up card continues
+	Goal string `json:"goal,omitempty"` // that job's goal; none on a card stored before cards had it
+	// Ref, Check, Minutes and USD are the ref a start card's job begins from, the commands its
+	// verifier runs and its limits, each only when the brief has it.
+	Ref     string   `json:"ref,omitempty"`
+	Check   []string `json:"check,omitempty"`
+	Minutes float64  `json:"minutes,omitempty"`
+	USD     float64  `json:"usd,omitempty"`
 }
 
 // CodingSettings are the models the coding agent runs on, which must differ, and the default cost

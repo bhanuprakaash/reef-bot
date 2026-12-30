@@ -79,7 +79,7 @@ func Propose(ctx context.Context, st *store.Store, botID int64, zone string, inp
 		}
 	}
 	if !p.Change.Paused && !p.Change.Remove {
-		next, err := nextRun(schedule, zone, now)
+		next, err := NextRun(schedule, zone, now)
 		if err != nil {
 			return Proposal{}, "", err
 		}
@@ -98,7 +98,7 @@ func routineOf(ctx context.Context, st *store.Store, botID int64, name string) (
 	}
 	row, _ := strconv.ParseInt(m[2], 10, 64)
 	t, err = st.Timer(ctx, botID, row)
-	if err == nil && (t.Kind != api.TimerRoutine || timerID(t) != name) {
+	if err == nil && (t.Kind != api.TimerRoutine || ID(t) != name) {
 		return store.Timer{}, store.ErrNoTimer
 	}
 	return t, err
@@ -119,7 +119,7 @@ func Write(ch api.RoutineChange, final, zone string, now time.Time) (store.Routi
 	var next time.Time
 	if !ch.Paused {
 		var err error
-		if next, err = nextRun(ch.Schedule, zone, now); err != nil {
+		if next, err = NextRun(ch.Schedule, zone, now); err != nil {
 			return store.RoutineSet{}, err
 		}
 	}
@@ -139,8 +139,8 @@ func Write(ch api.RoutineChange, final, zone string, now time.Time) (store.Routi
 	return set, nil
 }
 
-// nextRun is the first slot of the schedule after now, in zone.
-func nextRun(schedule, zone string, now time.Time) (time.Time, error) {
+// NextRun is the first slot of the schedule after now, in zone.
+func NextRun(schedule, zone string, now time.Time) (time.Time, error) {
 	s, err := Parse(schedule)
 	if err != nil {
 		return time.Time{}, err

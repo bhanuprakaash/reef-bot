@@ -510,54 +510,24 @@ func (s *Store) EnsureTidy(ctx context.Context, botID int64, schedule string,
 	})
 }
 
-// NewFollowup is a follow-up to store. A run's retry finds it again by Key and the run's events; a
-// follow-up a card sets has no Key.
+// NewFollowup is a follow-up to store.
 type NewFollowup struct {
 	Name   string
 	Prompt string
 	At     time.Time
-	Key    string
 	Skills []string
 }
 
-// AddFollowup stores a follow-up for the run unless the run already has it: one of the same key
-// set by a run that took the same events, which a retried run finds again. existing is that
-// follow-up, and nothing is stored.
-func (s *Store) AddFollowup(ctx context.Context, runID int64, n NewFollowup) (t Timer, existing bool,
-	err error) {
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var bot int64
-		err := tx.QueryRowContext(ctx, "SELECT bot_id FROM runs WHERE id = ?", runID).Scan(&bot)
-		if err != nil {
-			return fmt.Errorf("find run: %w", err)
-		}
-		found, err := timers(ctx, tx, `WHERE bot_id = ? AND kind = ? AND key = ?
-			AND after_event IN (SELECT id FROM events WHERE run_id = ?)`,
-			bot, api.TimerFollowup, n.Key, runID)
-		if err != nil {
-			return err
-		}
-		if len(found) > 0 {
-			t, existing = found[0], true
-			return nil
-		}
-		t, err = insertFollowup(ctx, tx, bot, runID, n)
-		return err
-	})
-	return t, existing, err
-}
-
-// insertFollowup stores the follow-up; run is the run that set it, 0 for none.
-func insertFollowup(ctx context.Context, tx *sql.Tx, botID, run int64, n NewFollowup) (Timer, error) {
+// insertFollowup stores the follow-up.
+func insertFollowup(ctx context.Context, tx *sql.Tx, botID int64, n NewFollowup) (Timer, error) {
 	skills, err := encodeNames(n.Skills)
 	if err != nil {
 		return Timer{}, fmt.Errorf("encode skills: %w", err)
 	}
 	now := nowMs()
 	res, err := tx.ExecContext(ctx, `INSERT INTO timers (bot_id, kind, name, prompt, schedule, paused,
-		next_run_at, key, skills, after_event, created_at, updated_at) VALUES (?, ?, ?, ?, '', 0, ?, ?,
-		?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job', 'start')), ?, ?)`,
-		botID, api.TimerFollowup, n.Name, n.Prompt, n.At.UnixMilli(), n.Key, skills, run, now, now)
+		next_run_at, skills, created_at, updated_at) VALUES (?, ?, ?, ?, '', 0, ?, ?, ?, ?)`,
+		botID, api.TimerFollowup, n.Name, n.Prompt, n.At.UnixMilli(), skills, now, now)
 	if err != nil {
 		return Timer{}, fmt.Errorf("add follow-up: %w", err)
 	}
@@ -607,15 +577,27 @@ func (s *Store) SetRoutineCard(ctx context.Context, botID, id int64, w RoutineSe
 			!slices.Equal(cur.Skills, w.Was.Skills))) {
 			return "stale", "the routine changed since", nil
 		}
+		var before, after string
+		if found {
+			if before, err = readImage(ctx, tx, cur.ID); err != nil {
+				return "", "", err
+			}
+		}
 		switch {
 		case w.Remove:
 			err = deleteTimer(ctx, tx, botID, cur.ID)
 		case w.Was == nil:
-			_, err = createRoutine(ctx, tx, botID, w.New)
+			cur, err = createRoutine(ctx, tx, botID, w.New)
 		default:
-			_, err = updateRoutine(ctx, tx, botID, cur.ID, w.Patch)
+			cur, err = updateRoutine(ctx, tx, botID, cur.ID, w.Patch)
 		}
-		return "done", "", err
+		if err == nil && !w.Remove {
+			after, err = readImage(ctx, tx, cur.ID)
+		}
+		if err != nil {
+			return "", "", err
+		}
+		return "done", "", keepUndo(ctx, tx, id, before, after)
 	})
 }
 
@@ -625,8 +607,15 @@ func (s *Store) SetRoutineCard(ctx context.Context, botID, id int64, w RoutineSe
 func (s *Store) SetFollowupCard(ctx context.Context, botID, id int64, n NewFollowup,
 	told Told) (Card, error) {
 	return s.endCard(ctx, botID, id, told, func(tx *sql.Tx) (string, string, error) {
-		_, err := insertFollowup(ctx, tx, botID, 0, n)
-		return "done", "", err
+		made, err := insertFollowup(ctx, tx, botID, n)
+		if err != nil {
+			return "", "", err
+		}
+		after, err := readImage(ctx, tx, made.ID)
+		if err != nil {
+			return "", "", err
+		}
+		return "done", "", keepUndo(ctx, tx, id, "", after)
 	})
 }
 

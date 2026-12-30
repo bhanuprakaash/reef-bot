@@ -16,8 +16,8 @@ import { expect, type Reef, test } from "./fixtures";
 // chat.31 only reads the card. cards.19 sends the first card unedited (call 3 sends "Shipping 4.2
 // today" through Slack's send tool, call 4 is any closing text) and discards the second, made by
 // calls 5 and 6. Calls 7 and 8 make a third card, whose send run (call 9) sends "Shipping 4.3
-// today" instead, then call 10 is any closing text. Call 11 sets the persona, call 12 is "Card's
-// up.", and call 13 answers Redraft.
+// today" instead, then call 10 is any closing text. Call 11 reads #eng, so the persona waits on a
+// card, call 12 sets it, call 13 is "Card's up.", and call 14 answers Redraft.
 
 async function botId(page: Page, reef: Reef): Promise<number> {
   const bots: { id: number; name: string }[] = await (
@@ -92,8 +92,10 @@ test("cards.50 a send card shows Slack's name for its id, the bot's word when it
 }) => {
   await open(page, reef);
   await ask(page);
-  await expect(card(page)).toHaveCount(4);
-  const [lena, eng, unseen, dm] = [0, 1, 2, 3].map((n) => card(page).nth(n));
+  await expect(card(page)).toHaveCount(8);
+  const [lena, eng, unseen, dm, rahul, rahulDm, priya, priyaDm] = [0, 1, 2, 3, 4, 5, 6, 7].map(
+    (n) => card(page).nth(n),
+  );
   const unchecked = "Slack hasn’t shown Reef a name for this id, so the name isn’t checked";
   await expect(lena).toContainText("Lena Ortiz · U_LENA");
   await expect(lena.getByText("The bot wrote “Priya Shah”")).toBeVisible();
@@ -102,12 +104,53 @@ test("cards.50 a send card shows Slack's name for its id, the bot's word when it
   await expect(eng.getByText(unchecked)).toHaveCount(0);
   await expect(unseen).toContainText("Sam · U_NEW");
   await expect(unseen.getByText(unchecked)).toBeVisible();
-  await expect(dm).toContainText("Bhanu, Priya Shah · D_PRIYA");
+  await expect(dm).toContainText("Bhanu; Priya Shah · D_PRIYA");
   await expect(dm.getByText(/The bot wrote|isn’t checked/)).toHaveCount(0);
+  for (const wrong of [rahul, rahulDm]) {
+    await expect(wrong).toContainText("Shah, Priya · ");
+    await expect(wrong.getByText("The bot wrote “Shah, Rahul”")).toBeVisible();
+  }
+  for (const right of [priya, priyaDm]) {
+    await expect(right).toContainText("Shah, Priya · ");
+    await expect(right.getByText(/The bot wrote/)).toHaveCount(0);
+  }
   await page.screenshot({ path: "test-results/cards-names.png" });
 
   await lena.getByRole("button", { name: "Send" }).click();
   await expect(lena).toHaveText(/^Sent to Lena Ortiz · \d{1,2}:\d{2}$/);
+});
+
+test("cards.56 a job card shows the ref, checks and limits its brief has", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  // backend/e2e/ui_fixtures_test.go seeds the four cards.
+  await expect(card(page)).toHaveCount(4);
+  const [all, usd, minutes, none] = [0, 1, 2, 3].map((n) => card(page).nth(n));
+  const row = (on: typeof all, label: string) =>
+    on.getByText(label, { exact: true }).locator("xpath=following-sibling::span");
+  await expect(all).toContainText("Not started yet");
+  await expect(row(all, "From")).toHaveText("release/4.2");
+  await expect(row(all, "Checks")).toHaveText("go test ./...\nmake lint", { useInnerText: true });
+  await expect(row(all, "Limits")).toHaveText("60 min · $5");
+  await expect(row(usd, "Limits")).toHaveText("$2.5");
+  await expect(row(minutes, "Limits")).toHaveText("15 min");
+  await expect(usd.getByText(/^(From|Checks)$/)).toHaveCount(0);
+  await expect(none).toContainText("Tidy the readme");
+  await expect(none.getByText(/^(From|Checks|Limits)$/)).toHaveCount(0);
+  await all.screenshot({ path: "test-results/cards-job-brief.png" });
+});
+
+test("cards.61 a pending card says it has not happened, under a reply that says it has", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  const reply = page.locator('[data-from="bot"]').filter({ hasText: "Sent it to the eng team." });
+  await expect(reply).toBeVisible();
+  await expect(card(page)).toContainText("Not sent yet");
 });
 
 test("chat.31 a Slack send card shows the Slack logo before Slack message", async ({
@@ -124,7 +167,7 @@ test("chat.31 a Slack send card shows the Slack logo before Slack message", asyn
   const [at, over] = [await logo.boundingBox(), await title.boundingBox()];
   expect(at && over && at.x + at.width <= over.x).toBe(true);
   await expect(logo.locator("path").first()).toHaveAttribute("fill", "var(--color-slack-pink)");
-  await expect(card(page).getByText("Needs your OK", { exact: true })).toBeVisible();
+  await expect(card(page).getByText("Not sent yet", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/cards-send.png" });
 });
 
@@ -232,6 +275,7 @@ test("cards.27 an ended card's line sits centred in the chat column", async ({ p
 // cards.21 to cards.24 share one model script: three me.md changes (add "Likes oat milk", replace
 // "Reviews PRs at 9" with "Reviews PRs at 10", add "Prefers tea"), then a text reply. me.md starts
 // with the line "Reviews PRs at 9". cards.23 has reef.hook() rewrite me.md so that line is gone.
+// The bot reads #eng first, so the three wait.
 const meHead = "# Me: who the owner is and how they like things\n";
 const day = String.raw`\d{4}-\d{2}-\d{2}`;
 
@@ -254,6 +298,7 @@ test("cards.21 pending me.md cards after one message show as one card that steps
 }) => {
   await askStack(page, reef);
   await expect(card(page)).toHaveCount(1);
+  await expect(stack(page).getByText("Wants to remember this", { exact: true })).toBeVisible();
   await expect(stack(page)).toContainText("Likes oat milk");
   await expect(stack(page).getByRole("button", { name: "Back" })).toBeDisabled();
   await page.screenshot({ path: "test-results/cards-stack.png" });
@@ -262,6 +307,9 @@ test("cards.21 pending me.md cards after one message show as one card that steps
   await expect(stack(page)).toContainText("2 of 3");
   await expect(stack(page)).toContainText("Reviews PRs at 10");
   await expect(stack(page)).toContainText("Replaces: Reviews PRs at 9");
+  await expect(
+    stack(page).getByText("Wants to change what it remembers", { exact: true }),
+  ).toBeVisible();
 
   await stack(page).getByRole("button", { name: "Edit", exact: true }).click();
   await expect(stack(page).getByRole("textbox", { name: "Card text" })).toHaveValue(
@@ -289,7 +337,7 @@ test("cards.22 answering the change on screen ends that card alone and the stack
 }) => {
   await askStack(page, reef);
   await stack(page).getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(card(page).first()).toHaveText("Saved to me.md");
+  await expect(card(page).first()).toHaveText("Remembered");
   await expect(stack(page)).toHaveCount(1);
   await expect(stack(page)).toContainText("1 of 2");
   await expect(stack(page)).toContainText("Reviews PRs at 10");
@@ -356,7 +404,7 @@ test("cards.23 Approve all applies the stacked changes in order, each with its o
   await expect(card(page).nth(0)).toHaveText("Not done — me.md could not be written");
   await expect(card(page).nth(0)).toHaveCSS("color", "rgb(241, 154, 157)");
   await expect(card(page).nth(1)).toContainText("Stale — redraft?");
-  await expect(card(page).nth(2)).toHaveText("Saved to me.md");
+  await expect(card(page).nth(2)).toHaveText("Remembered");
   await expect(stack(page)).toHaveCount(0);
   expect(await meText(page, reef)).toMatch(
     new RegExp(`^${meHead}- Reviews PRs at noon\\n- ${day}: Prefers tea\\n$`),
@@ -376,8 +424,8 @@ test("cards.34 a failed last answer of Approve all shows its error under the car
   );
   await stack(page).getByRole("button", { name: "Approve all" }).click();
 
-  await expect(card(page).nth(0)).toHaveText("Saved to me.md");
-  await expect(card(page).nth(1)).toHaveText("Saved to me.md");
+  await expect(card(page).nth(0)).toHaveText("Remembered");
+  await expect(card(page).nth(1)).toHaveText("Remembered");
   await expect(page.getByRole("alert")).toHaveText(
     "Couldn't do that: Something went wrong in Reef. Try again.",
   );

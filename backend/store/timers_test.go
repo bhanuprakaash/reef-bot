@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -378,6 +379,65 @@ func TestCommitTimer_blankName(t *testing.T) {
 	}
 }
 
+func TestExchanges_closed(t *testing.T) {
+	t.Parallel()
+	t.Run("briefs.39 the model is told a brief's Closed lines above its text, as read from outside", func(t *testing.T) {
+		s, bot := openBot(t)
+		now := time.Now()
+		for _, name := range []string{"First", "Second", "Third", "Fourth"} {
+			if _, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+				Name: name, Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.FireDue(t.Context(), bot, now, every30); err != nil {
+			t.Fatal(err)
+		}
+		claim := func() int64 {
+			t.Helper()
+			c, err := s.Claim(t.Context(), bot, KindTimer)
+			if err != nil || c.Timer == nil {
+				t.Fatalf("Claim = %+v, %v", c, err)
+			}
+			return c.RunID
+		}
+		commit := func(said *Said, w Wrote) {
+			t.Helper()
+			if err := s.CommitTimer(t.Context(), claim(), "", said, w, Meta{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		commit(&Said{Reply: "Three wait for you."}, Wrote{Items: []Item{
+			{ID: "gmail:t_lena", Summary: "Lena waits for the invoice", Status: "open"},
+			{ID: "gmail:t_p99", Summary: "p99 on /charge", Status: "open"},
+			{ID: "gmail:t_ops", Summary: "deploy froze", Status: "open"},
+		}})
+		commit(nil, Wrote{Resolved: []string{"gmail:t_lena"}})
+		commit(&Said{Reply: "That's the rest."}, Wrote{Resolved: []string{"gmail:t_ops", "gmail:t_p99"}})
+		if err := s.FailTimer(t.Context(), claim(), "boom", Said{Error: "Couldn't run: boom"}); err != nil {
+			t.Fatal(err)
+		}
+
+		want := []Exchange{
+			{Reply: "Three wait for you.", Label: `Routine "First"`},
+			{Reply: "Closed: Lena waits for the invoice", Label: `Routine "Second"`, Outside: true},
+			{Reply: "Closed: p99 on /charge\nClosed: deploy froze\n\nThat's the rest.", Label: `Routine "Third"`, Outside: true},
+		}
+		mark, err := s.BriefMark(t.Context(), bot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		since, err := s.BriefsSince(t.Context(), bot, 0, mark)
+		if err != nil || !slices.Equal(since, want) {
+			t.Errorf("BriefsSince = %+v, %v, want %+v", since, err, want)
+		}
+		recent, err := s.Exchanges(t.Context(), bot, 5)
+		if err != nil || !slices.Equal(recent, want) {
+			t.Errorf("Exchanges = %+v, %v, want %+v", recent, err, want)
+		}
+	})
+}
+
 func TestChat_briefsWithOneSeq(t *testing.T) {
 	t.Parallel()
 	t.Run("timers.32 briefs written with no event between sit in the order written, the last as the preview", func(t *testing.T) {
@@ -521,8 +581,11 @@ func TestDeleteTimer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, _, err := s.AddFollowup(ctx, claimed(t, s, bot, "m1", "ask Ravi").RunID,
-		NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: at, Key: "ravi"})
+	var f Timer
+	err = inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		f, err = insertFollowup(ctx, tx, bot, NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: at})
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

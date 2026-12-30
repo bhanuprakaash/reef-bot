@@ -1,6 +1,7 @@
 package prompt
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,5 +60,46 @@ func TestUnusable(t *testing.T) {
 	}
 	if setup := capabilities(store.Claim{}); strings.Count(setup, "Not connected yet") != len(Needs()) {
 		t.Errorf("setup lists:\n%s\nwant every one of %v as not connected", setup, Needs())
+	}
+}
+
+func TestNamed(t *testing.T) {
+	t.Parallel()
+	all := []string{"github:code", "github:pulls", "github:issues", "github:ci"}
+	tests := []struct {
+		text string
+		want []string
+	}{
+		{"Tell me what Slack says", []string{"slack"}},
+		{"Read #eng since the last brief.", []string{"slack"}},
+		{"Summarise (#eng)", []string{"slack"}},
+		{"Do a web search for fares", []string{"web"}},
+		{"Run web searches on rivals", []string{"web"}},
+		{"Search the web for news", []string{"web"}},
+		{"It searches the internet for news", []string{"web"}},
+		{"Keep searching online", []string{"web"}},
+		{"See what is new on the web", []string{"web"}},
+		{"List GitHub pull requests waiting on me", []string{"github:pulls"}},
+		{"GitHub: my PRs and new issues", []string{"github:pulls", "github:issues"}},
+		{"Is GitHub CI green?", []string{"github:ci"}},
+		{"Check the workflow runs on GitHub", []string{"github:ci"}},
+		{"New commits on github", []string{"github:code"}},
+		{"Which GitHub repositories and branches changed?", []string{"github:code"}},
+		{"Anything new on GitHub?", all},
+		{"GitHub: is my ci config fine?", all},
+		{"Post GitHub news to #eng after a web search", append(append([]string{"slack"}, all...), "web")},
+		{"Test the web app", nil},
+		{"Look at #423 and docs.example.com/page#top", nil},
+		{"Chase the open issue and the PR", nil},
+		{"Is CI green on the repo?", nil},
+		{"Fix the code and write the report", nil},
+	}
+	for _, tt := range tests {
+		t.Run("cards.60 "+tt.text, func(t *testing.T) {
+			t.Parallel()
+			if got := Named(tt.text); !slices.Equal(got, tt.want) {
+				t.Errorf("Named(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+		})
 	}
 }

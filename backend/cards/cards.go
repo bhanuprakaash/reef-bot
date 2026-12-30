@@ -1,11 +1,11 @@
 // Package cards is what a bot proposes and the owner clicks: an action that runs only on the
-// click, with no model judgement. A send, a me.md or people.md change, a persona change, a routine, a
-// follow-up, a skill and a job are the kinds so far (own.go has the middle two, timers.go the next
-// two, skills.go and jobs.go the last two). The bot's
-// call is turned into a
-// card by the gate and never runs; Answer does what the click says. How a card ended reaches the bot
-// as an `[Update: …]` line with the owner's next message. Nothing here knows memory or the
-// run: what a click does outside the store is the caller's Effects.
+// click, or at once with an Undo when the owner asked for it, with no model judgement. A send, a
+// me.md or people.md change, a persona change, a routine, a follow-up, a skill and a job are the
+// kinds so far (own.go has the middle two, timers.go the next two, skills.go and jobs.go the last
+// two). The bot's call is turned into a card and never runs; Answer does what the click says. How a
+// card ended reaches the bot as an `[Update: …]` line with the owner's next message, but for one that
+// applied at once, whose call was answered with it. Nothing here knows memory or the run: what a
+// click does outside the store is the caller's Effects.
 package cards
 
 import (
@@ -204,7 +204,7 @@ func recipient(c store.Card) string {
 // described is how a card stands for a card that is no longer pending.
 func described(owner string, c store.Card) string {
 	if c.Kind != api.CardSend {
-		return describedOwn(owner, c)
+		return DescribedOwn(owner, c)
 	}
 	to := recipient(c)
 	switch c.State {

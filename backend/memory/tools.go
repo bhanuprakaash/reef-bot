@@ -16,7 +16,8 @@ func Servers() []protocol.Server {
 				Description: "Save one fact for later as a dated line in a memory file (created if missing). " +
 					"A fact that holds only for a while says until when, as a date: " +
 					"'Omar Haddad covers billing until 2026-12-14'. On me.md, the owner's own file, the line " +
-					"becomes a card they approve.",
+					"is saved too, unless the result says pending_approval: then it is a card they approve, and " +
+					"nothing is written until they do.",
 				InputSchema: json.RawMessage(`{"type":"object","properties":{"file":{"type":"string",` +
 					`"description":"memory file, e.g. people.md"},"line":{"type":"string"}},` +
 					`"required":["file","line"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
@@ -24,8 +25,9 @@ func Servers() []protocol.Server {
 			{
 				Name: "edit_memory",
 				Description: "Change or remove text in a memory file. `old` must match exactly once; " +
-					"empty `new` removes it. On me.md, the owner's own file, this is how you propose a change: " +
-					"it becomes a card they approve, and nothing is written until they do.",
+					"empty `new` removes it. me.md is the owner's own file: a change to it is saved too, unless " +
+					"the result says pending_approval: then it is a card they approve, and nothing is written " +
+					"until they do.",
 				InputSchema: json.RawMessage(`{"type":"object","properties":{"file":{"type":"string",` +
 					`"description":"memory file, e.g. people.md"},"old":{"type":"string"},` +
 					`"new":{"type":"string"}},"required":["file","old","new"],` +

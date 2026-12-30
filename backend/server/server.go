@@ -69,6 +69,7 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("POST /api/bots/{bot}/jobs/{job}/stop", s.stopJob)
 	mux.HandleFunc("POST /api/bots/{bot}/jobs/{job}/not-saved/{run}/show", s.showNotSaved)
 	mux.HandleFunc("POST /api/bots/{bot}/cards/{card}", s.answerCard)
+	mux.HandleFunc("POST /api/bots/{bot}/cards/{card}/undo", s.undoCard)
 	mux.HandleFunc("POST /api/bots/{bot}/timers", s.createRoutine)
 	mux.HandleFunc("PATCH /api/bots/{bot}/timers/{timer}", s.updateRoutine)
 	mux.HandleFunc("DELETE /api/bots/{bot}/timers/{timer}", s.deleteTimer)
@@ -510,6 +511,18 @@ func (s *server) answerCard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, card)
+}
+
+// undoCard answers api.Undone -> 200, also when nothing could be put back; run.ErrInvalid -> 400 for a
+// card with nothing to undo, run.ErrNoBot or run.ErrNoCard -> 404.
+func (s *server) undoCard(w http.ResponseWriter, r *http.Request) {
+	id, _ := strconv.ParseInt(r.PathValue("card"), 10, 64)
+	out, err := s.wk.UndoCard(r.Context(), botID(r), id)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // createRoutine decodes api.NewRoutine -> 201 with the timer; run.ErrInvalid -> 400, run.ErrNoBot ->

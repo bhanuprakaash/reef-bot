@@ -111,6 +111,20 @@ func TestFollowups(t *testing.T) {
 		}
 	})
 
+	t.Run("timers.66 a follow-up the bot cancels leaves a notice with its name; a call that cancels none leaves none", func(t *testing.T) {
+		t.Parallel()
+		d, morning := tools(t)
+		_, written, _ := inDays(2)
+		f1 := followups(d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?")))[0]
+		id := fmt.Sprintf("f%d", f1.ID)
+		snap := d.ask(t, "cancel it", cancelCall(id), cancelCall(id), cancelCall("f99"),
+			cancelCall(fmt.Sprintf("r%d", morning.ID)))
+		if len(snap.Notices) != 1 || snap.Notices[0].Tool != "cancel_followup" || snap.Notices[0].File != "check-ravi" ||
+			snap.Notices[0].After != "m2" {
+			t.Errorf("notices %+v, want one for check-ravi after m2", snap.Notices)
+		}
+	})
+
 	t.Run("timers.18 cancel_followup on a routine is refused and points to set_routine", func(t *testing.T) {
 		t.Parallel()
 		d, morning := tools(t)
@@ -279,6 +293,7 @@ func TestFollowups(t *testing.T) {
 			Name: "Weekly", Schedule: "daily 17:00", Prompt: "Summarise the week.", Paused: true})
 		_, written, stamp := inDays(2)
 		snap := d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?"),
+			slackCall("read_channel", `{"channel_id":"eng"}`),
 			call{"mcp__routines__set_routine",
 				`{"name":"Evening brief","schedule":"daily 18:00","prompt":"Say goodnight."}`})
 		f := followups(snap)[0]

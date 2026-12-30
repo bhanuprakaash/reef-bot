@@ -202,7 +202,7 @@ const (
 	ReadExplore  = "explore"  // an explore job's report or log, read with jobs
 	ReadArtifact = "artifact" // a file a job made, in the bot's artifacts
 	ReadWeb      = "web"      // a WebSearch
-	ReadChat     = "chat"     // earlier messages of the chat that a run which read outside wrote
+	ReadChat     = "chat"     // earlier messages of the chat that are Exchange.Outside
 )
 
 // ReadKinds are the sources in the order Reads keeps them.
@@ -237,8 +237,10 @@ type Last struct {
 }
 
 // Exchange is what the owner said in one run and the bot's reply. A timer run's has no Say, but its
-// Label (see Label) and the reply it told the owner. Outside is true when the run read from outside; ReadChat
-// alone doesn't count, so what one read taints ends with the exchanges of the run that made it.
+// Label (see Label) and, as its reply, the Closed lines of the items it closed above the text it
+// told the owner. Outside is true when the run read from outside, or closed an item, whose summary
+// an earlier run wrote from what it read; ReadChat alone doesn't count, so what one read taints ends
+// with the exchanges of the run that made it.
 type Exchange struct {
 	Say     string
 	Reply   string
@@ -247,8 +249,13 @@ type Exchange struct {
 }
 
 // _outside is Exchange.Outside of an outbox row.
-const _outside = `EXISTS (SELECT 1 FROM runs r, json_each(r.reads) j
-	WHERE r.id = outbox.run_id AND j.value != '` + ReadChat + `')`
+const _outside = `(brief->>'closed' IS NOT NULL OR EXISTS (SELECT 1 FROM runs r, json_each(r.reads) j
+	WHERE r.id = outbox.run_id AND j.value != '` + ReadChat + `'))`
+
+// _asTold is an outbox row's text as the model is told it.
+const _asTold = `concat_ws(char(10) || char(10),
+	(SELECT group_concat('Closed: ' || value, char(10) ORDER BY key) FROM json_each(outbox.brief, '$.closed')),
+	NULLIF(reply, ''))`
 
 // Wait puts a run's events back to pending until Until. The run's try is given back; ServerError
 // adds one to the events' server-error waits.
@@ -282,6 +289,7 @@ type JobBadge struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
 	Kind  string `json:"kind"`
+	Goal  string `json:"goal"` // "" on a reply stored before badges had it
 }
 
 // Brief is what a timer run's outbox row records besides its text: the timer, the slot it was due,
@@ -1154,7 +1162,8 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 			(bot_id, run_id, prompt, reply, meta, created_at, jobs)
 			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?,
 			       (SELECT json_group_array(json_object('id', payload->>'job', 'state', payload->>'state',
-			         'kind', (SELECT kind FROM jobs WHERE jobs.id = events.payload->>'job')))
+			         'kind', (SELECT kind FROM jobs WHERE jobs.id = events.payload->>'job'),
+			         'goal', (SELECT brief->>'goal' FROM jobs WHERE jobs.id = events.payload->>'job')))
 			        FROM events WHERE run_id = runs.id AND source = 'job' HAVING count(*) > 0)
 			FROM runs WHERE id = ?`,
 			prompt, reply, m.CostUSD, m.Duration.Milliseconds(), m.Turns, nowMs(), runID)
@@ -1381,10 +1390,10 @@ func (s *Store) BriefMark(ctx context.Context, botID int64) (int64, error) {
 }
 
 // BriefsSince returns the bot's briefs with an outbox id above after and up to upto, oldest first,
-// as Exchanges returns them: a brief that said nothing is none.
+// as Exchanges returns them: a brief with no text and no closed item is none.
 func (s *Store) BriefsSince(ctx context.Context, botID, after, upto int64) ([]Exchange, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT reply, label, brief->>'kind', `+_outside+` FROM outbox
-		WHERE bot_id = ? AND brief IS NOT NULL AND reply != '' AND id > ? AND id <= ? ORDER BY id`,
+	rows, err := s.db.QueryContext(ctx, `SELECT `+_asTold+`, label, brief->>'kind', `+_outside+` FROM outbox
+		WHERE bot_id = ? AND brief IS NOT NULL AND `+_asTold+` != '' AND id > ? AND id <= ? ORDER BY id`,
 		botID, after, upto)
 	if err != nil {
 		return nil, fmt.Errorf("list briefs: %w", err)
@@ -1415,14 +1424,14 @@ func (s *Store) AddRunUsage(ctx context.Context, runID int64, u Usage) error {
 }
 
 // Exchanges returns the bot's last n exchanges, oldest first: replies to the owner and briefs. The
-// greeting answers no message, so it is none; nor is a timer run that said nothing.
+// greeting answers no message, so it is none; nor is a brief with no text and no closed item.
 func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT prompt, reply || COALESCE((SELECT
+	rows, err := s.db.QueryContext(ctx, `SELECT prompt, `+_asTold+` || COALESCE((SELECT
 			CASE reply WHEN '' THEN '' ELSE char(10) || char(10) END || 'I asked: ' || q.question ||
 			' (' || (SELECT group_concat(value, ' / ') FROM json_each(q.options)) || ')'
 			FROM questions q WHERE q.run_id = outbox.run_id), ''), label, COALESCE(brief->>'kind', ''),
 			`+_outside+`
-		FROM outbox WHERE bot_id = ? AND CASE WHEN brief IS NULL THEN prompt != '' ELSE reply != '' END
+		FROM outbox WHERE bot_id = ? AND CASE WHEN brief IS NULL THEN prompt != '' ELSE `+_asTold+` != '' END
 		ORDER BY id DESC LIMIT ?`, botID, n)
 	if err != nil {
 		return nil, fmt.Errorf("list exchanges: %w", err)

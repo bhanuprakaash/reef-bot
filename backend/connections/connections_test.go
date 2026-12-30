@@ -64,7 +64,7 @@ func TestSlackNames(t *testing.T) {
 			map[string]string{"C0ENG": "#eng", "U0SAM": "Sam Lee"}},
 		{"read_channel", "Channel: DM (D0RAVI)\n\n=== Message from Ravi Menon <r@x.com> (U0RAVI) at 2026-11-24 09:12 UTC === \n> hi\n\n" +
 			"=== Message from Bhanu <b@x.com> (U0BHANU) at 2026-11-24 09:10 UTC === \n> hi\n",
-			map[string]string{"D0RAVI": "Bhanu, Ravi Menon", "U0RAVI": "Ravi Menon", "U0BHANU": "Bhanu"}},
+			map[string]string{"D0RAVI": "Bhanu; Ravi Menon", "U0RAVI": "Ravi Menon", "U0BHANU": "Bhanu"}},
 		{"read_channel", "Channel: DM (D0RAVI)\n\n=== Message from Bhanu <b@x.com> (U0BHANU) at 2026-11-24 09:10 UTC === \n> hi\n",
 			map[string]string{"U0BHANU": "Bhanu"}},
 		{"search_public", "### Result 1 of 1\nChannel: #eng (ID: C0ENG)\nFrom: Sam Lee <sam@x.com> (ID: U0SAM) \nText: \n> hi\n",

@@ -254,7 +254,7 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 		return m.broke("read", base, err)
 	}
 	if after, added := withLine(body, time.Now().In(loc).Format(time.DateOnly), a.Line); added {
-		if why := secretAdded(body, after); why != "" {
+		if why := SecretAdded(body, after); why != "" {
 			return fail(why)
 		}
 		if err := c.put(path, base, after); err != nil {
@@ -292,7 +292,7 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 		return fail(fmt.Sprintf(`"old" matched %d times; it must match exactly once`, count))
 	}
 	after := replaced(body, a.Old, a.New)
-	if why := secretAdded(body, after); why != "" {
+	if why := SecretAdded(body, after); why != "" {
 		return fail(why)
 	}
 	if c.tidy {
@@ -627,8 +627,18 @@ func withLine(body, day, line string) (string, bool) {
 }
 
 // replaced is body with its one old text swapped for with, and the blank lines that leaves closed.
+// Blank lines elsewhere stay, or an Undo would take the lines up to them for part of the change.
 func replaced(body, old, with string) string {
-	return _blankLines.ReplaceAllString(strings.Replace(body, old, with, 1), "\n")
+	head, tail, found := strings.Cut(body, old)
+	if !found {
+		return body
+	}
+	if strings.Trim(with, "\n") == "" {
+		top, rest := strings.TrimRight(head, "\n"), strings.TrimLeft(tail, "\n")
+		with = head[len(top):] + with + tail[:len(tail)-len(rest)]
+		head, tail = top, rest
+	}
+	return head + _blankLines.ReplaceAllString(with, "\n") + tail
 }
 
 func isLeaf(name string) bool {

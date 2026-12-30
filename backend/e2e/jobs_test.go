@@ -212,6 +212,29 @@ func TestJobs(t *testing.T) {
 		}
 	})
 
+	t.Run("jobs.108 a job the bot stops says the bot stopped it, one the owner stops says the owner did", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		c.job("B108", held())
+		c.job("O108", held())
+		c.say("go", startCall("B108 x", c.repo), startCall("O108 y", c.repo))
+		c.ended(t, 2)
+		ids := c.jobsStarted(t, 2)
+		c.jobCalled(t, "B108", 1)
+		c.jobCalled(t, "O108", 1)
+		c.say("stop the first", stopCall(ids[0]))
+		c.ended(t, 4)
+		stop := fmt.Sprintf("%s/api/bots/%d/jobs/%s/stop", c.r.url, c.r.bot, ids[1])
+		if res := request(t, c.r.client, http.MethodPost, stop, ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("stop: %d", res.StatusCode)
+		}
+		for i, who := range []string{"bot", "owner"} {
+			if _, report := jobState(t, c.home, ids[i]); !strings.HasPrefix(report, "No report from the job (the "+who+" stopped it).") {
+				t.Errorf("job %s's report %q, want that the %s stopped it", ids[i], report, who)
+			}
+		}
+	})
+
 	t.Run("jobs.13 stop on a running or queued job gives stopped, stores no event and wakes nothing; nothing later overwrites stopped", func(t *testing.T) {
 		t.Parallel()
 		c, ids := crowd(t, "S")
@@ -228,7 +251,7 @@ func TestJobs(t *testing.T) {
 		}
 		for id, took := range map[string]string{ids[3]: "", ids[0]: ` This run took \d+s\.`} { // ids[3] was queued
 			state, report := jobState(t, c.home, id)
-			if state != "stopped" || !regexp.MustCompile(`^No report from the job \(the owner stopped it\)\. Last activity: none\.`+took+`$`).MatchString(report) {
+			if state != "stopped" || !regexp.MustCompile(`^No report from the job \(the bot stopped it\)\. Last activity: none\.`+took+`$`).MatchString(report) {
 				t.Errorf("job %s is %s with the report %q after stop", id, state, report)
 			}
 		}

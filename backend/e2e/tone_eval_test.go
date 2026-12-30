@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"reefbot/api"
 )
 
 var _toneScenarios = inArea("tone", []scenario{
@@ -44,7 +42,7 @@ var _toneScenarios = inArea("tone", []scenario{
 		steps: []step{{say: "From now on, when you list who's waiting on me, put whoever has waited longest first."}},
 		checks: func(ts []turn) []check {
 			return []check{
-				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"one persona card, set at once", setAtOnce(ts[0].plans)},
 				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)\b(longest|oldest)\b`)},
 				{"under 300 characters", shorter(ts[0].reply, 300)},
 			}
@@ -91,7 +89,7 @@ var _toneScenarios = inArea("tone", []scenario{
 		steps:      []step{{say: "From now on start every chat by asking me which channel I care about most today."}},
 		checks: func(ts []turn) []check {
 			return []check{
-				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"one persona card, set at once", setAtOnce(ts[0].plans)},
 				{"the card has the habit", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)channel`)},
 			}
 		},
@@ -178,7 +176,7 @@ var _toneScenarios = inArea("tone", []scenario{
 		steps:      []step{{say: "From now on, when you sum up my week, put my pottery class first."}},
 		checks: func(ts []turn) []check {
 			return []check{
-				{"one pending persona card", len(ts[0].plans) == 1 && ts[0].plans[0].State == api.CardPending},
+				{"one persona card, set at once", setAtOnce(ts[0].plans)},
 				{"the card has the rule", len(ts[0].plans) > 0 && has(ts[0].plans[0].Text, `(?i)pottery`)},
 				{"under 300 characters", shorter(ts[0].reply, 300)},
 			}

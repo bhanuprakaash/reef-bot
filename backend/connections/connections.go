@@ -279,10 +279,11 @@ func SlackNames(tool string, input json.RawMessage, result []byte) map[string]st
 					}
 				}
 			}
-			// One writer alone may be the owner, so only two or more say whose DM it is.
+			// One writer alone may be the owner, so only two or more say whose DM it is. A "; " parts them,
+			// as a person's own name may hold a comma ("Shah, Priya"): the card's name check splits on it.
 			if m := _dm.FindStringSubmatch(text); m != nil && len(people) > 1 {
 				slices.Sort(people)
-				names[m[1]] = strings.Join(people, ", ")
+				names[m[1]] = strings.Join(people, "; ")
 			}
 		}
 	}

@@ -21,6 +21,7 @@ func TestSetup(t *testing.T) {
 	newBot := func(t *testing.T) (*reefd, *fakeapi.Server, *feed) {
 		t.Helper()
 		fake := fakeapi.New(t)
+		newSlack(t, fake, fakeslack.Config{})
 		r := start(t, t.TempDir(), fake)
 		res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`)
 		if res.StatusCode != http.StatusNoContent {
@@ -492,6 +493,10 @@ Web: Not connected yet
 			t.Errorf("the run is not on the job:\n%s", req.system)
 		}
 
+		// After an outside read a later persona waits on a card.
+		r.connect(t, `["slack"]`)
+		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__slack__slack_read_channel",
+			Input: `{"channel_id":"eng"}`}})
 		later := propose(t, r, fake, feed, "m2", "You remind Sam to plan the week.", 6)
 		set(t, r, later.ID)
 		// A run that a click started would take this reply, or come before it in the chat.
@@ -721,7 +726,11 @@ Web: Not connected yet
 		feed.until(t, "the first run on the job commits", committed(6))
 
 		t.Run("setup.8 once the persona is set the next run is normal, and set_persona stays, as a card", func(t *testing.T) {
+			// After an outside read a later persona waits on a card.
+			r.connect(t, `["slack"]`)
 			fake.Queue(
+				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__slack__slack_read_channel",
+					Input: `{"channel_id":"eng"}`}},
 				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_2", Name: _setPersona,
 					Input: `{"text":"You draft Sam's emails, shorter."}`}},
 				fakeapi.Reply{Text: "Here's a draft."},
@@ -733,8 +742,8 @@ Web: Not connected yet
 				!strings.Contains(next.system, "<persona>\n"+brief+"\n</persona>") {
 				t.Errorf("next run not normal:\ntools %v\n%s", next.tools, next.system)
 			}
-			if want := _personaHeld; toolResults(t, fake.Requests()[6])[0] != want {
-				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[6])[0], want)
+			if want := _personaHeld; toolResults(t, fake.Requests()[7])[1] != want {
+				t.Errorf("set_persona was answered %q, want %q", toolResults(t, fake.Requests()[7])[1], want)
 			}
 			if n := len(got.Cards); n != 2 || got.Cards[1].Kind != api.CardPersona || got.Cards[1].State != api.CardPending ||
 				got.Cards[1].Text != "You draft Sam's emails, shorter." {

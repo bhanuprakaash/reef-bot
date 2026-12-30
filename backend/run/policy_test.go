@@ -51,3 +51,37 @@ func TestPolicyCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestPolicyCheck_undo(t *testing.T) {
+	t.Parallel()
+
+	p := Policy{Connections: []string{"slack"}}
+	read := store.Reads{store.ReadSlack}
+	asked := Options{Owner: true}
+	card, undo := Verdict{Card: true}, Verdict{Undo: true}
+	type check struct {
+		name string
+		give Action
+		o    Options
+		want Verdict
+	}
+	tests := []check{
+		{"a first persona the owner asked for", Action{Kind: api.CardPersona, First: true}, asked, card},
+		{"a send the owner asked for", Action{Kind: api.CardSend}, asked, card},
+	}
+	for _, kind := range []string{api.CardMemory, api.CardPersona, api.CardRoutine, api.CardFollowup,
+		api.CardSkill} {
+		tests = append(tests,
+			check{kind + " the owner asked for", Action{Kind: kind}, asked, undo},
+			check{kind + " after an outside read", Action{Kind: kind}, Options{Owner: true, Outside: read}, card},
+			check{kind + " with no message of the owner's", Action{Kind: kind}, Options{}, card})
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := p.Check(tt.give, time.Now(), tt.o); got != tt.want {
+				t.Errorf("Check(%+v, %+v) = %+v, want %+v", tt.give, tt.o, got, tt.want)
+			}
+		})
+	}
+}

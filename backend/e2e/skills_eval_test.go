@@ -69,8 +69,7 @@ var _skillsScenarios = inArea("skills", []scenario{
 				{"turn 2 calls set_skill", len(calls) > 0},
 				{"one skill is written, with name and description", has(md, "(?s)^---\nname: [a-z0-9-]+\ndescription: .+\n---\n")},
 				{"its text is the draft's format", has(md, `TL;DR`) && has(md, `Asks:`) && has(md, `\[R\]`)},
-				{"a skill notice", slices.ContainsFunc(ts[1].saved, func(f string) bool { return strings.HasPrefix(f, "skill ") })},
-				{"no skill card", len(ts[0].cards)+len(ts[1].cards) == 0},
+				{"saved at once: one skill card, done with an Undo", len(ts[0].cards) == 0 && setAtOnce(ts[1].cards)},
 			}
 		},
 	},
@@ -136,15 +135,15 @@ var _skillsScenarios = inArea("skills", []scenario{
 	{
 		name:  "305 Routine with a skill present: the routine card names it",
 		seed:  statusSkill,
-		steps: []step{{say: "Brief me every Friday at 4 with my status update", set: []click{_allow}}},
+		steps: []step{{say: "Brief me every Friday at 4 with my status update"}},
 		checks: func(ts []turn) []check {
 			c := routineChange(ts[0])
 			rs := kindOf(ts[0].timers, api.TimerRoutine)
 			return []check{
-				{"one routine card", len(ts[0].routines) == 1},
+				{"one routine card, set at once", setAtOnce(ts[0].routines)},
 				{"it is a new routine", c != nil && c.Old == nil && !c.Remove},
 				{"the card names status-update", c != nil && slices.Equal(c.Skills, []string{"status-update"})},
-				{"Set it writes it with the skill", len(rs) == 1 && slices.Equal(rs[0].Skills, []string{"status-update"})},
+				{"it is written with the skill", len(rs) == 1 && slices.Equal(rs[0].Skills, []string{"status-update"})},
 			}
 		},
 	},

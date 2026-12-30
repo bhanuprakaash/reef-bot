@@ -41,7 +41,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **Everything is local under `~/.reef/`** (`reef.db`, `memory/`, `bots/<id>/`, `work/`, `jobs/`,
   `logs/`). `work/` is every bot run's shared working folder, so untrusted; auto-memory is off in
   every engine spec reefd builds (bot run, tidy, Send, job), or `claude`'s own memory would leak
-  between bots and skip the `me.md` card. Code-job folders and verifier checkouts sit outside it,
+  between bots and skip the checks on `me.md`. Code-job folders and verifier checkouts sit outside it,
   because the job sandbox makes the home unreadable.
 - **`logs/reefd.log` rotates by size, checked on every write:** at 10 MB it becomes `reefd.log.1`, `.1`
   becomes `.2`, and so on; 3 old files are kept (about 40 MB in all). Engine stderr goes through the
@@ -54,8 +54,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   read in one makes a save wait and can fail it with `SQLITE_BUSY`, and a failed store write in the
   run loop ends reefd. WAL lets readers run beside the one writer, and `query_only` means this pool
   can never write.
-- **The bot's memory saves refuse text that looks like a password or key,** in code, before a file or
-  a `me.md` card is written. The owner's own edits are not checked.
+- **A password or key the bot adds is refused,** in code, before a file or a card is written: memory,
+  skills, follow-ups, routines, personas, artifacts. The owner's own edits are not checked.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
   a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy
@@ -120,7 +120,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   routine no outcome and does not put its fire back. Follow-ups are not checked: their row stays
   after they fire.
 - **A run never closes an open item unseen:** each is a brief status line, `Closed: <summary>`, even
-  in a quiet run. The bot's next message isn't told of a brief that is only status lines.
+  in a quiet run. The bot's next message is told those lines, but not a brief's other status lines.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
   Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
   bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
@@ -136,21 +136,23 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 
 ## Cards
 
-A card is a stored proposal the owner answers with a click: how a bot does anything with lasting or
-outside effect, but for that draft PR and those web searches.
+A card is a stored change a bot asked for, which the owner answers with a click or can undo: how a
+bot does anything with lasting or outside effect, but for that draft PR and those web searches.
 
-- **The bot's call never runs.** The gate denies it, stores the card and returns a fixed JSON result:
-  `pending_approval`, the card's kind, and what the session read when the card waits only for that.
-- **A click flips pending to answered in one conditional write, committed before the action,** so a
-  second click does nothing. The action runs on reefd's context, so a closed page can't cut it off;
-  a Send's engine runs on its bot's, so deleting the bot stops it and waits for it before the bot
-  leaves the store, and the card ends as the Send did. At start-up an `answered` card becomes
-  `unsure` and is never acted on again: a send that may have gone out beats a duplicate.
-- **A card ends only by a click, a newer card that replaces it, or as stale;** never by a chat reply.
-- **An ended card starts no run, with one exception:** Set on a bot's first persona starts one, so
-  the bot begins the job without the owner writing again. The persona, the card's end and the run's
-  event are one transaction. The card is the only approval of the job; a typed yes saves nothing.
-- **A retried run finds its own card** by kind, key and owner message, never by `tool_use_id`.
+- **A waiting card's call never runs.** The gate denies it, stores the card and returns fixed JSON:
+  `pending_approval`, its kind and, but for `me.md`, a routine or a later persona, what was read.
+- **A click flips pending to answered in one conditional write, committed before the action,** so a second
+  click does nothing. The action runs on reefd's context, so a closed page can't cut it off; a Send's
+  engine runs on its bot's, so deleting the bot stops it and waits for it before the bot leaves the store,
+  and the card ends as the Send did. At start-up an `answered` card becomes `unsure` and is never acted on
+  again: a send that may have gone out beats a duplicate.
+- **Only a click, an apply at once, a newer card or staleness ends a card;** never a chat reply.
+- **An ended card starts no run, but for Set on a bot's first persona,** so the job begins unprompted: the
+  persona, the card's end and that run's event are one transaction. A typed yes saves nothing.
+- **A retried run finds its own card** by kind, key and owner message, not `tool_use_id`; it applies once.
+  A done card found again within one try writes nothing and isn't answered as saved.
+- **A discarded memory, persona, routine or skill change stays declined until the owner writes
+  again,** so a tidy, a routine or a retry can't nag.
 - **A send card shows Slack's name for its channel id,** kept from any bot's Slack reads, as the name on
   the card was only the bot's word. A name counts only at the start of a result's line, where a message's
   text never is: each of its lines starts with `> `.
@@ -158,37 +160,38 @@ outside effect, but for that draft PR and those web searches.
   whose input equals the card's.
 - **A Send run has a chat run's time limit;** at it the card is unsure if Slack's send was called,
   else failed, and is never sent again.
-- **Always cards:** sends, `me.md` changes (the owner's own file), routine changes (a planted routine
-  is a lasting injection), persona changes, the first in setup too. **Never cards:** the owner's own edits.
+- **`me.md`, a later persona, a routine, a follow-up or a skill applies at once, as a done card with
+  an Undo,** if its run holds the owner's message and read nothing from outside; else it waits, as a
+  send or a first persona always does. The owner's own edits are never cards.
+- **Undo puts back what was there, from the before and after of the write, not the card's texts,** and
+  is refused, writing nothing, when the same thing changed since or a follow-up ran.
 - **A persona or `me.md` change is checked in code before it is a card:** it uses no he, she, his,
   her, him, hers, himself or herself that is in neither the owner's recent chat nor the text it
   replaces. A setup persona must also begin with "You". The
   setup prompt lists what the bot can use from its switches, so the model never infers it.
 - **A routine's instructions are replaced only by a run that was shown them:** `<timers>` leaves them
   out, so a first try without `list_timers` is answered with them and makes no card.
-- **Cards record intent, never authority.** One check (`run/policy.go`) decides at propose, with the
-  run's switches, whether an action needs a card, and checks it again at the click, with the bot's
-  switches then. A click the bot can no longer do (Slack, Coding or Web off, a follow-up whose time
-  passed) fails with its reason and does nothing. The same check runs again as a job leaves the
-  queue or resumes in its session (a no fails it, with why) and before its push (a no only skips that).
+- **Cards record intent, never authority.** One check (`run/policy.go`) says at propose, with the run's
+  switches, whether an action waits, applies or is refused, and again at the click, with the bot's then:
+  one it can no longer do (Slack, Coding or Web off, a follow-up's time passed) fails with why. It runs
+  again as a job leaves the queue or resumes (a no fails it, with why) and before its push (a no only skips that).
 - **Only the owner turns a source on.** A setup persona card keeps what its job uses, also what is off, and
   offers Turn on for each, the same update as Profile's switch; Coding turns on to explore, never code,
-  as code pushes drafts without asking. The bot has no tool that changes a switch.
+  as code pushes drafts without asking. A waiting or undoable routine card offers it for a source its text names. No bot tool changes a switch.
 - **A bot always knows which sources it can't use, and what the owner does about each.** One list
   (`prompt/sources.go`) feeds setup's `<capabilities>`, what a job can need and the block `<known>`
   has after setup, built from the bot's switches and the sign-ins as last known. The bot brings one up
   only when a request needs it. On sources, Reef itself adds a line only for a sign-in that worked and was lost, under
   the next reply and once, whichever run lost it. A bot in setup has no such block and gets the line.
-- **`<cards>` is bounded:** recent pending cards only, with a count of the rest, so a pile of
-  unanswered cards can't grow the prompt.
+- **`<cards>` is bounded:** recent pending ones and a count of the rest, so a pile can't grow the prompt.
 
 ## Outside reads
 
 Text from outside (Slack, GitHub, web search, an explore or research job's report, a job's artifact) can
 carry instructions.
 
-- **After an outside read, actions the bot could take alone become cards:**
-  `schedule_followup`, `set_skill`, a code or research `start` or `follow_up`, a `people.md` change.
+- **After an outside read, what the bot could do at once waits on a card:** the five above, a code or
+  research `start` or `follow_up`, a `people.md` change.
 - **The `PostToolUse` hook sets the session's outside-read flag** on a successful read; it is stored
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
 - **The same hook wraps what the model reads in `<external_content source="…">`,** `source` being the
@@ -199,11 +202,11 @@ carry instructions.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
 - **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from
-  outside (in a new session's recent chat, or a brief told to a resumed one) counts as having read `chat`.
-  `chat` alone doesn't carry further, so the flag ends when those exchanges leave the recent chat: one that
-  never ends would soon make every action a card. The run a bot's first Set starts also takes what the chat
-  before it read, since it follows from setup. Text a read left in memory, the ledger or a card doesn't flag. The guard is
-  that every outside effect but the two at the top is a card, checked again at the click.
+  outside (in a new session's recent chat, or a brief told to a resumed one), or a `Closed:` line, whose words
+  came from Slack or email, counts as having read `chat`. `chat` alone doesn't carry further, so the flag ends
+  when those exchanges leave the recent chat: one that never ends would soon make every action wait. The run
+  a bot's first Set starts also takes what the chat before it read, since it follows from setup. Other text a read left in
+  memory, the ledger or a card doesn't flag. The guard is that every outside effect but the two at the top is a card, checked again at the click.
 
 ## Connections and web
 
@@ -215,9 +218,8 @@ carry instructions.
   groups. No group on means no server: without the list it offers every tool.
 - **With CI off, the gate also denies a pull request's check runs and status:** Off means the owner
   sees no CI data at all, whatever tool it comes through.
-- **A refresh token is single-use,** so one refresh per provider is shared by every caller. It runs
-  on a context that Stop and quit don't cut, and its result is written only if the stored refresh
-  token is still the one it spent.
+- **A refresh token is single-use,** so callers share one refresh per provider. Stop and quit don't
+  cut it, and its result is written only if the stored refresh token is still the one it spent.
 - **Connector tools are deferred behind `ToolSearch` in chat and timer runs:** the first request
   only names them, and the model loads a schema before it calls one. Reef's own tools and the
   Send run's Slack stay loaded, and the Send run has no `ToolSearch`.
@@ -226,8 +228,7 @@ carry instructions.
 - **Which connectors are down is read from `mcpServerStatus` at the end of the run:** a server
   still `pending` is never down, so it adds no failed line and the next run resumes the session.
 - **Slack signs in through the owner's browser** with their own Slack app (Reef ships no Client ID),
-  PKCE and no secret, for read scopes and `chat:write`. reefd calls Slack only to sign in and to ask
-  whether a token is rejected. A run's server gets it in a header, kept in memory, never logged.
+  PKCE and no secret. A run's Slack server gets the token in a header, kept in memory, never logged.
 - **No `WebFetch` in a bot's run:** a fetched address can leak what the bot knows.
 
 ## Jobs
@@ -312,8 +313,7 @@ carry instructions.
 - **Live views pull state, never replay events;** the server decides every order.
 - **Model text renders as limited markdown:** no raw HTML, no images, links only http, https, mailto.
 - **The owner never sees a method, path, status code or internal error:** a failed request shows its
-  sentence beside the control that sent it, and a page that can't load shows the shared fallback, the
-  sentence and Try again.
+  sentence beside the control that sent it, and a page that can't load the shared one with Try again.
 
 ## Lifecycle and failure
 

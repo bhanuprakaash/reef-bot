@@ -408,6 +408,13 @@ func (d *deck) ask(t *testing.T, text string, calls ...call) api.Snapshot {
 	return d.feed.until(t, "the run commits", committed(2*d.n))
 }
 
+// readOutside has the bot read #eng in a message of its own, so that for the rest of the session
+// what would apply at once with an Undo waits on a card.
+func (d *deck) readOutside(t *testing.T) {
+	t.Helper()
+	d.ask(t, "what's new in eng?", slackCall("read_channel", `{"channel_id":"eng"}`))
+}
+
 // propose is ask for a send.
 func (d *deck) propose(t *testing.T, calls ...call) api.Snapshot {
 	t.Helper()
