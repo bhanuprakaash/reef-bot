@@ -289,7 +289,8 @@ carry instructions.
 - **A bot gets file tools only for files directly in its own `artifacts/` folder;** the gate and a
   `PreToolUse` hook check the resolved path (symlinks followed, no dotfiles, no subfolders).
 - **A bot can't write `.html`, `.htm` or `.svg`;** those are a job's, since a page can exfiltrate
-  and a job holds none of the bot's memory or the owner's context.
+  and a job holds none of the bot's memory or the owner's context. A bot may write a `.view.json`: it
+  is data that Go checks and Reef draws, so nothing in it runs or loads. Its Export holds no script.
 - **The artifacts folder is a git repo with none of the owner's git settings, file names never read
   as patterns, and no remote.** An SVG shows only through `<img>`, never inline or in a frame.
 - **A job adds artifacts or updates one in place, a new version in its history, never deletes one;**
@@ -297,9 +298,8 @@ carry instructions.
   committed before a job replaces the file. Only the owner deletes one, as a commit: history stays.
 - **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest.
 - **An HTML artifact runs only once opened, sealed in its dialog's frame:** `sandbox="allow-scripts"`,
-  never `allow-same-origin`, with our CSP. On its card no script runs: WebKit runs a frame's scripts
-  on the window's own thread, so an endless one freezes Reef. Reef's own page has `frame-src 'self'`,
-  so no frame can leave for another site. The content route sends `nosniff` and `CSP: sandbox`.
+  never `allow-same-origin`, with our CSP. Its card runs no script: an endless one freezes WebKit.
+  `frame-src 'self'` keeps frames off other sites. The content route sends `nosniff` and `CSP: sandbox`.
 - **The app's window reaches only `127.0.0.1`, WebRTC and early connections off,** as no CSP stops
   those: private WebKit settings, skipped if macOS lacks them. "No network" shows only with WebRTC off.
 
