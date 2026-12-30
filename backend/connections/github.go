@@ -71,20 +71,12 @@ func (c *Connections) addGitHub(ctx context.Context, names []string, run *Run) {
 		c.log.Warn("GitHub's token not available to a run", "err", err)
 		return
 	}
-	config, _ := json.Marshal(map[string]any{
+	run.add(GitHub, token, map[string]any{
 		"type": "http", "url": githubMCPURL() + "readonly",
 		"headers": map[string]string{
 			"Authorization": "Bearer " + token, "X-MCP-Tools": strings.Join(tools, ","),
 		},
 	})
-	if run.MCPServers == nil {
-		run.MCPServers = map[string]json.RawMessage{}
-	}
-	run.MCPServers[GitHub] = config
-	if run.Tokens == nil {
-		run.Tokens = map[string]string{}
-	}
-	run.Tokens[GitHub] = token
 	for _, t := range tools {
 		run.GitHub = append(run.GitHub, "mcp__"+GitHub+"__"+t)
 	}
@@ -227,14 +219,13 @@ func (c *Connections) SignOutGitHub() error {
 	return DeleteGitHub(c.home)
 }
 
-// Close stops the sign-in in progress and a probe in flight, and waits for them and for a token
-// refresh in flight, which it lets finish. No sign-in, probe or refresh starts after it.
+// Close stops GitHub's sign-in and waits for it and for a token refresh in flight, which it lets
+// finish. No sign-in or refresh starts after it.
 func (c *Connections) Close() {
 	c.mu.Lock()
 	c.closed = true
 	c.stopSigning()
 	c.mu.Unlock()
-	c.stopProbe()
 	c.wg.Wait()
 }
 

@@ -31,11 +31,12 @@ func TestVerifyApp(t *testing.T) {
 	t.Cleanup(func() { _ = os.Remove(on) }) // the browser ends with it too
 	home, config := t.TempDir(), t.TempDir()
 	sl := fakeslack.Default(t)
-	slack := fakeslack.NewIn(t, config, fakeslack.Config{Slack: sl})
+	slack := fakeslack.New(t, fakeslack.Config{Slack: sl})
 	_, github := startGitHub(t, home, fakegithub.Config{})
 	// A job on a real repo, named by its path, can't push, so it opens no PR either.
-	env := append(evalEnv(config), "GIT_ALLOW_PROTOCOL=file")
+	env := append(append(evalEnv(config), slack.Env()...), "GIT_ALLOW_PROTOCOL=file")
 	r := start(t, home, nil, append(env, github...)...)
+	r.signInSlack(t)
 	r.signInGitHub(t)
 	if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Bhanu"}`); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("set owner: %d", res.StatusCode)

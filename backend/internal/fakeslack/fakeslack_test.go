@@ -2,15 +2,15 @@ package fakeslack_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
-	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakeslack"
 )
 
@@ -33,37 +33,14 @@ func TestLoad_movesByWholeWeeks(t *testing.T) {
 
 func TestServer(t *testing.T) {
 	t.Parallel()
-	api := fakeapi.New(t)
-	existing := `{"theme":"dark","mcpServers":{"other":{"type":"http","url":"http://x"}}}`
-	if err := os.WriteFile(filepath.Join(api.ConfigDir(), ".claude.json"), []byte(existing), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	var big []fakeslack.Message
 	for i := range 500 { // five pages
 		big = append(big, fakeslack.Message{TS: "2026-12-01T09:12", User: "U", Text: strings.Repeat("x", 100) + string(rune('a'+i%26))})
 	}
-	s := fakeslack.New(t, api, fakeslack.Config{Slack: fakeslack.Slack{
+	s := fakeslack.New(t, fakeslack.Config{Slack: fakeslack.Slack{
 		Users:    map[string]string{"U": "Una"},
 		Channels: map[string]fakeslack.Channel{"C_BIG": {Name: "big", Messages: big}},
 	}})
-
-	t.Run("it registers as the real connector's name and keeps what was there", func(t *testing.T) {
-		var file struct {
-			Theme      string                       `json:"theme"`
-			MCPServers map[string]map[string]string `json:"mcpServers"`
-		}
-		data, err := os.ReadFile(filepath.Join(api.ConfigDir(), ".claude.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(data, &file); err != nil {
-			t.Fatal(err)
-		}
-		if file.Theme != "dark" || file.MCPServers["other"]["url"] != "http://x" ||
-			file.MCPServers["plugin:slack:slack"]["url"] != s.URL() {
-			t.Fatalf("%s", data)
-		}
-	})
 
 	t.Run("a read gives the newest 100 first with the next page's cursor, and records the call", func(t *testing.T) {
 		first := call(t, s, "slack_read_channel", `{"channel_id":"big"}`)
@@ -102,18 +79,13 @@ func TestServer(t *testing.T) {
 	})
 }
 
-func TestNewIn(t *testing.T) {
+func TestArrive(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	s := fakeslack.NewIn(t, dir, fakeslack.Config{Slack: fakeslack.Slack{
+	s := fakeslack.New(t, fakeslack.Config{Slack: fakeslack.Slack{
 		Users:    map[string]string{"U": "Una"},
 		Channels: map[string]fakeslack.Channel{"C_ONE": {Name: "one"}},
 	}})
 
-	data, err := os.ReadFile(filepath.Join(dir, ".claude.json"))
-	if err != nil || !strings.Contains(string(data), `"plugin:slack:slack"`) || !strings.Contains(string(data), s.URL()) {
-		t.Fatalf("%s, %v", data, err)
-	}
 	if err := s.Arrive("C_NONE", fakeslack.Message{}); err == nil {
 		t.Error("a message arrived in a channel the fake doesn't have")
 	}
@@ -131,7 +103,7 @@ func TestNewIn(t *testing.T) {
 
 func TestSend_toUserID(t *testing.T) {
 	t.Parallel()
-	s := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{Slack: fakeslack.Slack{
+	s := fakeslack.New(t, fakeslack.Config{Slack: fakeslack.Slack{
 		Owner: "U_ME",
 		Users: map[string]string{"U_SAM": "Sam Lee", "U_RAVI": "Ravi Menon", "U_ME": "Me"},
 		Channels: map[string]fakeslack.Channel{"D_RAVI": {Name: "dm-ravi", Messages: []fakeslack.Message{
@@ -155,7 +127,12 @@ func TestSend_toUserID(t *testing.T) {
 func call(t *testing.T, s *fakeslack.Server, tool, args string) string {
 	t.Helper()
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `","arguments":` + args + `}}`
-	res, err := http.Post(s.URL(), "application/json", bytes.NewReader([]byte(body)))
+	req, err := http.NewRequest(http.MethodPost, s.MCPURL(), bytes.NewReader([]byte(body)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+s.Token())
+	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +152,7 @@ func call(t *testing.T, s *fakeslack.Server, tool, args string) string {
 
 func TestResults(t *testing.T) {
 	t.Parallel()
-	s := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{Slack: fakeslack.Slack{
+	s := fakeslack.New(t, fakeslack.Config{Slack: fakeslack.Slack{
 		Owner: "U_ME",
 		Users: map[string]string{"U_SAM": "Sam Lee", "U_ME": "Me"},
 		Channels: map[string]fakeslack.Channel{"C_ENG": {Name: "eng", Messages: []fakeslack.Message{
@@ -223,7 +200,7 @@ func TestResults(t *testing.T) {
 
 func TestSearchAfter(t *testing.T) {
 	t.Parallel()
-	s := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{Slack: fakeslack.Slack{
+	s := fakeslack.New(t, fakeslack.Config{Slack: fakeslack.Slack{
 		Owner: "U_ME",
 		Users: map[string]string{"U_SAM": "Sam Lee", "U_ME": "Me"},
 		Channels: map[string]fakeslack.Channel{"C_ENG": {Name: "eng", Messages: []fakeslack.Message{
@@ -247,5 +224,60 @@ func TestSearchAfter(t *testing.T) {
 				t.Errorf("hits %v, want %v: %s", hit, tt.hits, got)
 			}
 		})
+	}
+}
+
+func TestSignIn(t *testing.T) {
+	t.Parallel()
+	s := fakeslack.New(t, fakeslack.Config{})
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	code := func() string {
+		sum := sha256.Sum256([]byte("verifier"))
+		res, err := client.Get(s.URL() + "/oauth/v2_user/authorize?" + url.Values{
+			"redirect_uri": {"http://localhost:1/oauth/slack"}, "response_type": {"code"}, "state": {"s"},
+			"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
+		}.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		back, err := res.Location()
+		if err != nil || back.Query().Get("state") != "s" {
+			t.Fatalf("sent back to %v, %v", back, err)
+		}
+		return back.Query().Get("code")
+	}
+	post := func(form url.Values) (got struct {
+		Error        string `json:"error"`
+		RefreshToken string `json:"refresh_token"`
+	}) {
+		res, err := http.PostForm(s.URL()+"/api/oauth.v2.user.access", form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	exchange := func(code, verifier string) url.Values {
+		return url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier},
+			"redirect_uri": {"http://localhost:1/oauth/slack"}}
+	}
+
+	if got := post(exchange(code(), "another")); got.Error != "invalid_code_verifier" {
+		t.Errorf("a wrong verifier: %+v", got)
+	}
+	signed := post(exchange(code(), "verifier"))
+	if signed.Error != "" || signed.RefreshToken == "" {
+		t.Fatalf("the sign-in: %+v", signed)
+	}
+	refresh := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {signed.RefreshToken}}
+	if got := post(refresh); got.Error != "" {
+		t.Errorf("the first refresh: %+v", got)
+	}
+	if got := post(refresh); got.Error != "invalid_refresh_token" {
+		t.Errorf("a spent refresh token: %+v", got)
 	}
 }

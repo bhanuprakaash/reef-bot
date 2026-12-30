@@ -131,8 +131,8 @@ func (s *Server) Env() []string {
 	}
 }
 
-// ConfigDir is the CLAUDE_CONFIG_DIR that Env gives claude. A test may seed it, as fakeslack does with
-// the connector claude finds there.
+// ConfigDir is the CLAUDE_CONFIG_DIR that Env gives claude. A test may seed it with the owner's own
+// settings and MCP servers.
 func (s *Server) ConfigDir() string { return s.dir }
 
 // Queue adds replies for the next model calls, in order.

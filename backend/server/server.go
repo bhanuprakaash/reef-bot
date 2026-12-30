@@ -53,7 +53,9 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("GET /api/usage", s.usage)
 	mux.HandleFunc("GET /api/busy", s.busy)
 	mux.HandleFunc("GET /api/connections", s.connections)
-	mux.HandleFunc("POST /api/connections/refresh", s.refreshConnections)
+	mux.HandleFunc("POST /api/connections/slack/sign-in", s.signInSlack)
+	mux.HandleFunc("DELETE /api/connections/slack", s.signOutSlack)
+	mux.HandleFunc("GET /oauth/slack", s.slackCallback)
 	mux.HandleFunc("POST /api/connections/github/sign-in", s.signInGitHub)
 	mux.HandleFunc("DELETE /api/connections/github", s.signOutGitHub)
 	mux.HandleFunc("GET /api/coding", s.coding)
@@ -304,24 +306,43 @@ func (s *server) busy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.Busy{Runs: runs, Jobs: jobs})
 }
 
-// connections answers with the owner's connections, probed on the first call.
-func (s *server) connections(w http.ResponseWriter, r *http.Request) {
-	conns, err := s.wk.Connections(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, conns)
+// connections answers with the owner's connections.
+func (s *server) connections(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, s.wk.Connections())
 }
 
-// refreshConnections probes again and answers with the connections.
-func (s *server) refreshConnections(w http.ResponseWriter, r *http.Request) {
-	conns, err := s.wk.RefreshConnections(r.Context())
+// signInSlack starts Slack's browser sign-in, which comes back to this address, and opens its page
+// in the owner's browser -> 200 with the connection, signing-in.
+func (s *server) signInSlack(w http.ResponseWriter, r *http.Request) {
+	conn, err := s.wk.SignInSlack(r.Host)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, conns)
+	s.openBrowser(r.Context(), conn.URL)
+	writeJSON(w, http.StatusOK, conn)
+}
+
+// signOutSlack deletes Slack's token -> 204.
+func (s *server) signOutSlack(w http.ResponseWriter, _ *http.Request) {
+	if err := s.wk.SignOutSlack(); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// slackCallback is where Slack sends the browser back: a plain page, 200 once Slack is connected,
+// else 400. Settings says why; the page shows no error, code or token.
+func (s *server) slackCallback(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if err := s.wk.CompleteSlack(r.Context(), q.Get("state"), q.Get("code"), q.Get("error")); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = fmt.Fprintln(w, "Slack isn't connected. Start again in Reef, under Settings › Connections.")
+		return
+	}
+	_, _ = fmt.Fprintln(w, "Slack is connected. You can close this tab.")
 }
 
 // signInGitHub starts GitHub's device sign-in and opens its page in the owner's browser -> 200

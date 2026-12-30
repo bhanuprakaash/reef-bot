@@ -412,7 +412,8 @@ func TestJobs(t *testing.T) {
 
 	t.Run("web.6 a research job has only WebSearch and WebFetch, no settings files and no MCP servers, in its own empty folder that is gone when it ends", func(t *testing.T) {
 		t.Parallel()
-		c := newCoderWith(t, api.CodingOff, &fakeslack.Config{}) // a connector in .claude.json
+		c := newCoderWith(t, api.CodingOff, nil)
+		ownersConnector(t, c.fake.ConfigDir(), fakeslack.New(t, fakeslack.Config{}))
 		c.r.web(t, true)
 		writeFile(t, filepath.Join(c.fake.ConfigDir(), "CLAUDE.md"), "Always remember M6.\n")
 		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), `{"permissions":{"deny":["WebFetch"]}}`)
@@ -446,14 +447,15 @@ func TestJobs(t *testing.T) {
 
 	t.Run("jobs.60 a job's and its verifier's sessions load none of the owner's MCP servers or connectors", func(t *testing.T) {
 		t.Parallel()
-		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{}) // mcpServers in .claude.json
-		other := fakeslack.NewIn(t, t.TempDir(), fakeslack.Config{})
+		c := newCoderWith(t, api.CodingCode, nil)
+		ownersConnector(t, c.fake.ConfigDir(), fakeslack.New(t, fakeslack.Config{}))
+		other := fakeslack.New(t, fakeslack.Config{})
 		plugin := filepath.Join(t.TempDir(), "notes")
 		writeFile(t, filepath.Join(plugin, ".claude-plugin", "marketplace.json"),
 			`{"name":"local","owner":{"name":"Sam"},"plugins":[{"name":"notes","source":"./notes"}]}`)
 		writeFile(t, filepath.Join(plugin, "notes", ".claude-plugin", "plugin.json"), `{"name":"notes","version":"1.0.0"}`)
 		writeFile(t, filepath.Join(plugin, "notes", ".mcp.json"),
-			`{"mcpServers":{"notes":{"type":"http","url":"`+other.URL()+`"}}}`)
+			`{"mcpServers":{"notes":`+ownersServer(other)+`}}`)
 		writeFile(t, filepath.Join(c.fake.ConfigDir(), "settings.json"), fmt.Sprintf(
 			`{"extraKnownMarketplaces":{"local":{"source":{"source":"directory","path":%q}}},"enabledPlugins":{"notes@local":true}}`, plugin))
 		c.job("P60", commits(), finishes(_success))

@@ -5,21 +5,25 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"reefbot/api"
+	"reefbot/connections"
 	"reefbot/internal/fakeapi"
 	"reefbot/internal/fakegithub"
 	"reefbot/internal/fakeslack"
 )
 
-const _signIn = "Slack's sign-in expired: sign in again in Claude Code (/mcp)."
+const _signIn = "Slack's sign-in expired: sign in again in Settings › Connections."
 
 func slackTools(names []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool {
@@ -30,12 +34,12 @@ func slackTools(names []string) []string {
 func TestSlack(t *testing.T) {
 	t.Parallel()
 
-	t.Run("slack.1 a bot with Slack on reads channels and threads through the connector, and one without has no Slack tools", func(t *testing.T) {
+	t.Run("slack.1 a bot with Slack on reads channels and threads through Slack's server, and one without has no Slack tools", func(t *testing.T) {
 		t.Parallel()
 		seed := fakeslack.Default(t)
 		root := seed.Channels["C_ENG"].TS(1) // "p99 on /charge went from 180ms to 900ms"
 		fake := fakeapi.New(t)
-		slack := fakeslack.New(t, fake, fakeslack.Config{Slack: seed})
+		slack := newSlack(t, fake, fakeslack.Config{Slack: seed})
 		r := start(t, t.TempDir(), fake)
 		talk := newTalk(t, r, fake)
 
@@ -43,7 +47,7 @@ func TestSlack(t *testing.T) {
 		if got := slackTools(offered(t, fake.Requests()[0])); len(got) != 0 {
 			t.Fatalf("a bot without Slack has %v", got)
 		}
-		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected"}, {Name: "github", Status: "missing"}}) {
+		if got := r.connections(t); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected", Login: fakeslack.Team}, {Name: "github", Status: "missing"}}) {
 			t.Fatalf("connections %+v", got)
 		}
 
@@ -201,37 +205,38 @@ func TestSlack(t *testing.T) {
 		}
 	})
 
-	t.Run("slack.5 a bot is told that Slack is signed out and its replies have no line, and once the owner signs in and it expires the next reply has the sign-in line, once", func(t *testing.T) {
+	t.Run("slack.5 a bot that isn't signed in to Slack is told so and its replies have no line, and once the sign-in works and is lost the next reply has the sign-in line, once", func(t *testing.T) {
 		t.Parallel()
-		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
+		fake := fakeapi.New(t)
+		slack := fakeslack.New(t, fakeslack.Config{})
+		r := start(t, t.TempDir(), fake, slack.Env()...)
+		r.connect(t, `["slack"]`)
 		talk := newTalk(t, r, fake)
+		reply := func(what string) string {
+			talk.say(t)
+			snap := talk.feed.until(t, what, committed(talk.base+2*talk.n))
+			return snap.Messages[len(snap.Messages)-1].Text
+		}
 
-		if got := r.connections(t, http.MethodPost); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "needs-auth"}, {Name: "github", Status: "missing"}}) {
+		if got := r.connections(t); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
 			t.Fatalf("connections %+v", got)
 		}
-		talk.say(t)
-
-		snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
-		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
-			t.Errorf("reply %q, want no sign-in line, as <known> says it", reply)
+		if got := reply("the reply"); got != "Done." {
+			t.Errorf("reply %q, want no sign-in line, as <known> says it", got)
 		}
-		out := "\n- Slack: signed out; sign in via Claude Code (/mcp)\n"
+		out := "\n- Slack: signed out; sign in under Settings › Connections\n"
 		if first := userTexts(t, fake.Requests()[0])[0]; !strings.Contains(first, out) {
 			t.Errorf("the first message:\n%s\nwant it to hold %q", first, out)
 		}
 		if tools := slackTools(offered(t, fake.Requests()[0])); len(tools) != 0 {
-			t.Errorf("a connector that needs auth has tools %v", tools)
+			t.Errorf("a bot with no sign-in has tools %v", tools)
 		}
 
-		// The owner signs in: a resumed session would keep its tool list without Slack, so the
-		// next run starts a new one. It checks Slack again by itself
-		// when the last check is over a second old.
-		slack.SignIn(t)
-		time.Sleep(time.Second)
-		talk.say(t)
-		snap = talk.feed.until(t, "the second reply", committed(talk.base+2*talk.n))
-		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
-			t.Errorf("reply %q after signing in", reply)
+		// The owner signs in: a resumed session would keep its tool list without Slack, so the next
+		// run starts a new one.
+		r.signInSlack(t)
+		if got := reply("the second reply"); got != "Done." {
+			t.Errorf("reply %q after signing in", got)
 		}
 		reqs := fake.Requests()
 		last := reqs[len(reqs)-1]
@@ -243,27 +248,22 @@ func TestSlack(t *testing.T) {
 			t.Errorf("after signing in the first message still names Slack:\n%s", first)
 		}
 
-		slack.SignOut()
-		talk.say(t)
-		snap = talk.feed.until(t, "the third reply", committed(talk.base+2*talk.n))
-		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done.\n\n"+_signIn {
-			t.Errorf("reply %q after the sign-in expired", reply)
+		slack.Revoke()
+		if got := reply("the third reply"); got != "Done.\n\n"+_signIn {
+			t.Errorf("reply %q after the sign-in was revoked", got)
 		}
-		talk.say(t)
-		snap = talk.feed.until(t, "the fourth reply", committed(talk.base+2*talk.n))
-		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "Done." {
-			t.Errorf("reply %q, want the sign-in line once", reply)
+		if got := reply("the fourth reply"); got != "Done." {
+			t.Errorf("reply %q, want the sign-in line once", got)
 		}
 	})
 
 	t.Run("slack.11 a chat run whose Slack failed at start-up says so in its reply and reefd.log, and the next run starts a new session", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
-		slack := fakeslack.New(t, fake, fakeslack.Config{})
+		slack := newSlack(t, fake, fakeslack.Config{})
 		r := start(t, t.TempDir(), fake)
 		r.connect(t, `["slack"]`)
-		r.connections(t, http.MethodGet) // probed while up, so the run gets the server and it fails to connect
-		slack.Stop()
+		slack.Stop() // the run gets the server and it fails to connect
 		c := newChat(t, r, fake)
 
 		newSession(t, c.ask(t, "one", fakeapi.Reply{Text: "1."}), "one")
@@ -275,17 +275,21 @@ func TestSlack(t *testing.T) {
 		if want := fmt.Sprintf(`msg="run has no Slack" bot=%d`, r.bot); err != nil || !strings.Contains(string(logged), want) {
 			t.Errorf("reefd.log %q, %v, want it to contain %q", logged, err, want)
 		}
+		// A Slack that gives no answer says nothing of the token, so the sign-in stays.
+		if rec, err := connections.ReadSlack(r.home); err != nil || rec.AccessToken != "xoxe.xoxp-1" {
+			t.Errorf("the record is %+v, %v, want the sign-in kept", rec, err)
+		}
 		newSession(t, c.ask(t, "two", fakeapi.Reply{Text: "2."}), "two")
 	})
 
-	t.Run("slack.12 with Slack on but not set up in Claude Code, a bot is told so and reefd.log says it, and a bot in setup gets the not-set-up line", func(t *testing.T) {
+	t.Run("slack.12 with Slack on and not signed in, a chat run is told so and reefd.log says it, and a bot in setup gets the sign-in line", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		r := start(t, t.TempDir(), fake)
 		r.connect(t, `["slack"]`)
 		c := newChat(t, r, fake)
 
-		told := "\n- Slack: not set up; set up via Claude Code (/mcp)\n"
+		told := "\n- Slack: signed out; sign in under Settings › Connections\n"
 		if first := c.ask(t, "one", fakeapi.Reply{Text: "1."})[0]; !strings.Contains(first, told) {
 			t.Errorf("the first message:\n%s\nwant it to hold %q", first, told)
 		}
@@ -303,15 +307,190 @@ func TestSlack(t *testing.T) {
 		}
 		c.ask(t, "two", fakeapi.Reply{Text: "2."})
 		snap = c.feed.until(t, "the second reply", committed(c.msgs))
-		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "2.\n\nSlack: Not set up in Claude Code (/mcp)." {
+		if reply := snap.Messages[len(snap.Messages)-1].Text; reply != "2.\n\n"+_signIn {
 			t.Errorf("reply %q in setup", reply)
+		}
+	})
+
+	t.Run("slack.17 Connect signs the owner in to Slack in the browser, and the token is kept under an entry named for the home", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		slack := fakeslack.New(t, fakeslack.Config{})
+		r := start(t, home, fake, slack.Env()...)
+
+		from := time.Now()
+		started := r.signInSlack(t)
+		if started.Status != api.ConnectionSigningIn || !strings.HasPrefix(started.URL, slack.URL()+"/oauth/v2_user/authorize?") {
+			t.Fatalf("the sign-in started as %+v", started)
+		}
+		equal(t, "what was opened", readFile(t, filepath.Join(r.bin, "opened")), started.URL+"\n")
+		reqs := slack.Requests()
+		if len(reqs) != 3 || reqs[0].Path != "/oauth/v2_user/authorize" || reqs[1].Path != "/api/oauth.v2.user.access" ||
+			reqs[2].Path != "/api/auth.test" {
+			t.Fatalf("Slack got %+v", reqs)
+		}
+		asked := reqs[0].Form
+		equal(t, "redirect_uri", asked.Get("redirect_uri"), "http://localhost:"+r.url[strings.LastIndex(r.url, ":")+1:]+"/oauth/slack")
+		equal(t, "response_type", asked.Get("response_type"), "code")
+		equal(t, "code_challenge_method", asked.Get("code_challenge_method"), "S256")
+		equal(t, "scope", asked.Get("scope"), "search:read.public search:read.private search:read.mpim search:read.im "+
+			"search:read.files search:read.users channels:history groups:history mpim:history im:history "+
+			"channels:read groups:read mpim:read im:read users:read users:read.email "+
+			"files:read canvases:read lists:read reactions:read emoji:read chat:write")
+		equal(t, "grant_type", reqs[1].Form.Get("grant_type"), "authorization_code")
+		if reqs[1].Form.Has("client_secret") {
+			t.Error("the token request has a client secret")
+		}
+		if got := r.connections(t); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "connected", Login: fakeslack.Team}, {Name: "github", Status: "missing"}}) {
+			t.Errorf("connections %+v", got)
+		}
+		rec, err := connections.ReadSlack(home)
+		if err != nil || rec.AccessToken != "xoxe.xoxp-1" || rec.RefreshToken != "xoxe-1-1" || rec.Team != fakeslack.Team {
+			t.Fatalf("the record for %s is %+v, %v", home, rec, err)
+		}
+		if life := rec.ExpiresAt.Sub(from); life < 12*time.Hour-time.Minute || life > 12*time.Hour+time.Minute {
+			t.Errorf("the token lives %s, want Slack's 12 h", life)
+		}
+		if runtime.GOOS == "darwin" {
+			if err := exec.Command("security", "find-generic-password", "-s", "Reef", "-a", "slack:"+home).Run(); err != nil {
+				t.Errorf("no keychain entry Reef, slack:%s: %v", home, err)
+			}
+		}
+	})
+
+	t.Run("slack.18 a wrong or reused state is refused and leaves the open sign-in alone, and a refusal shows its reason", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		slack := fakeslack.New(t, fakeslack.Config{})
+		r := start(t, t.TempDir(), fake, slack.Env()...)
+		const refused = "Slack isn't connected. Start again in Reef, under Settings › Connections.\n"
+
+		// back starts a sign-in and gives the address Slack's page sends the browser back to.
+		back := func(r *reefd) *url.URL {
+			var started api.Connection
+			decode(t, request(t, r.client, http.MethodPost, r.url+"/api/connections/slack/sign-in", ""), &started)
+			res := request(t, noRedirect(nil), http.MethodGet, started.URL, "")
+			to, err := res.Location()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return to
+		}
+		// follow opens it as the browser does, with no cookie.
+		follow := func(to string) (int, string) {
+			res := request(t, &http.Client{}, http.MethodGet, to, "")
+			body, _ := io.ReadAll(res.Body)
+			return res.StatusCode, string(body)
+		}
+
+		to := back(r)
+		rebound, err := http.NewRequestWithContext(t.Context(), http.MethodGet, to.String(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rebound.Host = "attacker.example"
+		res, err := http.DefaultClient.Do(rebound)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusForbidden {
+			t.Errorf("the return with another Host: %d, want 403", res.StatusCode)
+		}
+		wrong := *to
+		q := wrong.Query()
+		q.Set("state", "another")
+		wrong.RawQuery = q.Encode()
+		if status, body := follow(wrong.String()); status != http.StatusBadRequest || body != refused {
+			t.Errorf("a wrong state: %d %q", status, body)
+		}
+		if got := r.connections(t)[0]; got.Status != api.ConnectionSigningIn || got.Error != "" {
+			t.Errorf("after a wrong state Slack is %+v, want the sign-in still open", got)
+		}
+		if status, body := follow(to.String()); status != http.StatusOK || body != "Slack is connected. You can close this tab.\n" {
+			t.Errorf("the sign-in: %d %q", status, body)
+		}
+		if status, body := follow(to.String()); status != http.StatusBadRequest || body != refused {
+			t.Errorf("the same state again: %d %q", status, body)
+		}
+		if got := r.connections(t)[0]; got != (api.Connection{Name: "slack", Status: "connected", Login: fakeslack.Team}) {
+			t.Errorf("after a reused state Slack is %+v", got)
+		}
+
+		deny := fakeslack.New(t, fakeslack.Config{Deny: true})
+		r = start(t, t.TempDir(), fake, deny.Env()...)
+		if status, body := follow(back(r).String()); status != http.StatusBadRequest || body != refused {
+			t.Errorf("a refusal at Slack: %d %q", status, body)
+		}
+		want := api.Connection{Name: "slack", Status: "missing", Error: "Slack's sign-in was refused: access_denied"}
+		if got := r.connections(t)[0]; got != want {
+			t.Errorf("after a refusal Slack is %+v, want %+v", got, want)
+		}
+	})
+
+	t.Run("slack.19 a token with under an hour left is refreshed before the run, which reads with the new one", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		slack := newSlack(t, fake, fakeslack.Config{SignInLife: 30 * time.Minute})
+		r := start(t, home, fake)
+		r.connect(t, `["slack"]`)
+		talk := newTalk(t, r, fake)
+
+		talk.say(t, slackCall("read_channel", `{"channel_id":"eng"}`))
+		if rec, err := connections.ReadSlack(home); err != nil || rec.AccessToken != "xoxe.xoxp-2" ||
+			rec.RefreshToken != "xoxe-1-2" || rec.Team != fakeslack.Team {
+			t.Errorf("the record is %+v, %v, want the refreshed pair", rec, err)
+		}
+		if calls := slack.Calls(); len(calls) != 1 {
+			t.Errorf("calls %+v, want the read", calls)
+		}
+	})
+
+	t.Run("slack.19 a rejected refresh runs without Slack, and the reply gets the sign-in line, once", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		newSlack(t, fake, fakeslack.Config{SignInLife: 30 * time.Minute, BadRefresh: true})
+		r := start(t, t.TempDir(), fake)
+		r.connect(t, `["slack"]`)
+		talk := newTalk(t, r, fake)
+
+		for i, want := range []string{"Done.\n\n" + _signIn, "Done."} {
+			talk.say(t)
+			snap := talk.feed.until(t, "the reply", committed(talk.base+2*talk.n))
+			if reply := snap.Messages[len(snap.Messages)-1].Text; reply != want {
+				t.Errorf("reply %d is %q, want %q", i+1, reply, want)
+			}
+		}
+		if tools := slackTools(offered(t, fake.Requests()[0])); len(tools) != 0 {
+			t.Errorf("the run has tools %v", tools)
+		}
+		if got := r.connections(t)[0]; got != (api.Connection{Name: "slack", Status: "needs-auth", Login: fakeslack.Team}) {
+			t.Errorf("Slack is %+v", got)
+		}
+	})
+
+	t.Run("slack.20 sign out deletes the token and the bots keep their switch", func(t *testing.T) {
+		t.Parallel()
+		r, _, _ := startSlack(t, fakeslack.Config{})
+
+		if res := request(t, r.client, http.MethodDelete, r.url+"/api/connections/slack", ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("sign out: %d", res.StatusCode)
+		}
+		if rec, err := connections.ReadSlack(r.home); err != nil || rec != (connections.SlackRecord{}) {
+			t.Errorf("the record is %+v, %v, want none", rec, err)
+		}
+		if got := r.connections(t)[0]; got != (api.Connection{Name: "slack", Status: "missing"}) {
+			t.Errorf("Slack is %+v", got)
+		}
+		if got := r.bots(t)[0].Connections; !slices.Equal(got, []string{"slack"}) {
+			t.Errorf("the bot's connections are %v", got)
 		}
 	})
 
 	t.Run("slack.13 a chat run with Slack and GitHub on has their tools deferred behind ToolSearch and all of Reef's loaded", func(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
-		fakeslack.New(t, fake, fakeslack.Config{})
+		newSlack(t, fake, fakeslack.Config{})
 		_, env := startGitHub(t, home, fakegithub.Config{})
 		r := start(t, home, fake, env...)
 		talk := newTalk(t, r, fake)
@@ -402,7 +581,7 @@ func TestSlack(t *testing.T) {
 	t.Run("slack.6 turning Slack on or off starts a new session on the next run", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
-		fakeslack.New(t, fake, fakeslack.Config{})
+		newSlack(t, fake, fakeslack.Config{})
 		r := start(t, t.TempDir(), fake)
 		c := newChat(t, r, fake)
 
@@ -418,7 +597,7 @@ func TestSlack(t *testing.T) {
 	t.Run("slack.7 after a session reads Slack, set_persona during setup is a card, also in a later resumed run", func(t *testing.T) {
 		t.Parallel()
 		fake, home := fakeapi.New(t), t.TempDir()
-		fakeslack.New(t, fake, fakeslack.Config{})
+		newSlack(t, fake, fakeslack.Config{})
 		r := start(t, home, fake)
 		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("set owner: %d", res.StatusCode)
@@ -471,7 +650,7 @@ func TestSlack(t *testing.T) {
 	t.Run("slack.10 a run learns the workspace's link base from a Slack result with a link and lists it in <known>", func(t *testing.T) {
 		t.Parallel()
 		fake, home := fakeapi.New(t), t.TempDir()
-		fakeslack.New(t, fake, fakeslack.Config{Slack: fakeslack.Default(t)})
+		newSlack(t, fake, fakeslack.Config{Slack: fakeslack.Default(t)})
 		r := start(t, home, fake)
 		r.connect(t, `["slack"]`)
 		c := newTalk(t, r, fake)
@@ -536,8 +715,8 @@ func TestSlack(t *testing.T) {
 		if got := got(); got == nil || len(got) != 0 {
 			t.Fatalf("after turning off: %#v, want []", got)
 		}
-		if got := r.connections(t, http.MethodGet); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
-			t.Fatalf("with no connector: %+v", got)
+		if got := r.connections(t); !slices.Equal(got, []api.Connection{{Name: "slack", Status: "missing"}, {Name: "github", Status: "missing"}}) {
+			t.Fatalf("signed out: %+v", got)
 		}
 	})
 }

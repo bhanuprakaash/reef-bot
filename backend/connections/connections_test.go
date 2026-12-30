@@ -1,21 +1,13 @@
 package connections
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
-	"time"
 
 	"reefbot/api"
-	"reefbot/engine"
 	"reefbot/prompt"
 	"reefbot/store"
 )
@@ -160,74 +152,6 @@ func TestHost(t *testing.T) {
 	}
 }
 
-// Refresh after the owner signed in must not return what a probe that began before the sign-in saw.
-// The stand-in engine reads the connector's status when it starts, then waits for the go file.
-func TestRefresh_waitsForAProbeStartedAfterTheCall(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	script := filepath.Join(dir, "engine")
-	body := `#!/bin/sh
-status=$(cat "$DIR/status")
-echo started >>"$DIR/starts"
-read line
-while [ ! -e "$DIR/go" ]; do sleep 0.02; done
-echo '{"jsonrpc":"2.0","id":1,"result":{"connectors":[{"name":"slack","status":"'$status'","config":{"type":"http","url":"http://slack.test"}}]}}'
-`
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "status"), []byte("needs-auth"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cfg := engine.Config{Path: script, Dir: dir, Env: []string{"PATH=/usr/bin:/bin", "DIR=" + dir}, Stderr: io.Discard}
-	c := New(cfg, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
-	t.Cleanup(c.Close)
-
-	type answer struct {
-		conns []api.Connection
-		err   error
-	}
-	starts := func() int {
-		b, _ := os.ReadFile(filepath.Join(dir, "starts"))
-		return strings.Count(string(b), "started")
-	}
-	wait := func(cond func() bool, what string) {
-		t.Helper()
-		for end := time.Now().Add(10 * time.Second); !cond(); time.Sleep(5 * time.Millisecond) {
-			if time.Now().After(end) {
-				t.Fatalf("timed out waiting for %s", what)
-			}
-		}
-	}
-
-	before := make(chan answer, 1)
-	go func() {
-		conns, err := c.Refresh(context.Background())
-		before <- answer{conns, err}
-	}()
-	wait(func() bool { return starts() == 1 }, "the first probe to start")
-
-	if err := os.WriteFile(filepath.Join(dir, "status"), []byte("connected"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	after := make(chan answer, 1)
-	go func() {
-		conns, err := c.Refresh(context.Background())
-		after <- answer{conns, err}
-	}()
-	time.Sleep(100 * time.Millisecond) // the second call joins the first probe, or waits for the next
-	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := <-before; got.err != nil || got.conns[0].Status != api.ConnectionNeedsAuth {
-		t.Errorf("the call before the sign-in got %+v, %v, want needs-auth", got.conns, got.err)
-	}
-	if got := <-after; got.err != nil || got.conns[0].Status != api.ConnectionConnected {
-		t.Errorf("the call after the sign-in got %+v, %v, want connected", got.conns, got.err)
-	}
-}
-
 func TestEverySourceIsTold(t *testing.T) {
 	t.Parallel()
 	names := slices.Clone(All)
@@ -244,60 +168,4 @@ func TestEverySourceIsTold(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestSlackStaysSignedOut(t *testing.T) {
-	t.Run("slack.5 a Slack that is signed out stays so when the check before a run fails, and one a run finds signed out is so", func(t *testing.T) {
-		t.Parallel()
-		dir := t.TempDir()
-		script := filepath.Join(dir, "engine")
-		// With its status file gone, the probe fails.
-		body := `#!/bin/sh
-status=$(cat "$DIR/status") || exit 1
-read line
-echo '{"jsonrpc":"2.0","id":1,"result":{"connectors":[{"name":"slack","status":"'$status'","config":{"type":"http","url":"http://slack.test"}}]}}'
-`
-		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "status"), []byte("needs-auth"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		cfg := engine.Config{Path: script, Dir: dir, Env: []string{"PATH=/usr/bin:/bin", "DIR=" + dir}, Stderr: io.Discard}
-		c := New(cfg, t.TempDir(), slog.New(slog.DiscardHandler))
-		t.Cleanup(c.Close)
-		run := func(want string) {
-			t.Helper()
-			if _, err := c.ForRun(context.Background(), []string{Slack}); err != nil {
-				t.Fatal(err)
-			}
-			if got := c.Statuses()[Slack]; got != want {
-				t.Errorf("Slack is %q, want %q", got, want)
-			}
-		}
-
-		run(api.ConnectionNeedsAuth)
-		if err := os.Remove(filepath.Join(dir, "status")); err != nil {
-			t.Fatal(err)
-		}
-		c.mu.Lock()
-		c.probedAt = time.Now().Add(-time.Minute)
-		checked := c.probedAt
-		c.mu.Unlock()
-		run(api.ConnectionNeedsAuth)
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		if !c.probedAt.After(checked) {
-			t.Error("the second run didn't check Slack again")
-		}
-		for _, status := range []string{api.ConnectionConnected, api.ConnectionFailed} {
-			c.slack.status = status
-			c.mu.Unlock()
-			c.SlackSignedOut()
-			c.mu.Lock()
-			if c.slack.status != api.ConnectionNeedsAuth {
-				t.Errorf("a run found %s Slack signed out: %q, want %q", status, c.slack.status, api.ConnectionNeedsAuth)
-			}
-		}
-	})
 }

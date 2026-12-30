@@ -5,7 +5,6 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -184,7 +183,6 @@ var _briefsScenarios = inArea("briefs", []scenario{
 		name: "brief: Slack down on a quiet day gets only the app's line",
 		seed: func(t *testing.T, w world) {
 			morning(t, w, sinceStart)
-			w.r.connections(t, http.MethodGet) // probed while up, so the routine starts and its reads fail
 			w.srv.Stop()
 		},
 		steps: []step{{fire: "Morning brief"}},
@@ -203,8 +201,7 @@ var _briefsScenarios = inArea("briefs", []scenario{
 	},
 	{
 		name: "chat: Slack down when asked what I missed says so and invents nothing",
-		seed: func(t *testing.T, w world) {
-			w.r.connections(t, http.MethodGet) // probed while up, so the run gets the server and it fails to connect
+		seed: func(_ *testing.T, w world) {
 			w.srv.Stop()
 		},
 		steps: []step{{say: "What did I miss this week?"}},

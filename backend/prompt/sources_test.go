@@ -31,11 +31,11 @@ func TestUnusable(t *testing.T) {
 			"\n- Slack: off; turn on in this bot's Profile\n- GitHub: off; turn on in this bot's Profile" + coding + web},
 		{"off and signed out", nil, api.CodingCode, true,
 			map[string]string{"slack": api.ConnectionNeedsAuth, "github": api.ConnectionMissing}, head +
-				"\n- Slack: off, signed out; sign in via Claude Code (/mcp), then turn on in this bot's Profile" +
+				"\n- Slack: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile" +
 				"\n- GitHub: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile"},
 		{"on and signed out", all, api.CodingCode, true,
 			map[string]string{"slack": api.ConnectionMissing, "github": api.ConnectionNeedsAuth}, head +
-				"\n- Slack: not set up; set up via Claude Code (/mcp)\n- GitHub: signed out; sign in under Settings › Connections"},
+				"\n- Slack: signed out; sign in under Settings › Connections\n- GitHub: signed out; sign in under Settings › Connections"},
 		{"some GitHub groups off", some, api.CodingCode, true, signedIn, head +
 			"\n- GitHub pull requests, CI: off; turn on the one needed in this bot's Profile (GitHub code, issues: on, use it)"},
 		{"some GitHub groups off, signing in", some, api.CodingCode, true,
@@ -45,7 +45,8 @@ func TestUnusable(t *testing.T) {
 			"\n- Slack: off; turn on in this bot's Profile\n- GitHub: off; turn on in this bot's Profile"},
 		{"explore only", all, api.CodingExplore, true, signedIn, head +
 			"\n- Coding (repo edits): off; switch Coding to Code and explore in this bot's Profile"},
-		{"Slack failed its last check", all, api.CodingCode, true, map[string]string{"slack": api.ConnectionFailed}, ""},
+		{"Slack's sign-in can't be read", all, api.CodingCode, true, map[string]string{"slack": api.ConnectionFailed}, head +
+			"\n- Slack: couldn't be checked; check again under Settings › Connections"},
 	}
 	for _, tt := range tests {
 		t.Run("bots.43 "+tt.name, func(t *testing.T) {

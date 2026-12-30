@@ -229,7 +229,7 @@ func TestSetup(t *testing.T) {
 	t.Run("setup.24 a setup run's system prompt has <capabilities> from the bot's switches now", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
-		fakeslack.New(t, fake, fakeslack.Config{})
+		newSlack(t, fake, fakeslack.Config{})
 		r := start(t, t.TempDir(), fake)
 		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("set owner: %d", res.StatusCode)

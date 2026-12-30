@@ -88,7 +88,7 @@ func TestRun(t *testing.T) {
 func TestRun_hooks(t *testing.T) {
 	t.Parallel()
 	api := fakeapi.New(t)
-	slack := fakeslack.New(t, api, fakeslack.Config{})
+	slack := fakeslack.New(t, fakeslack.Config{})
 	for i, call := range []fakeapi.ToolUse{
 		{Name: "mcp__slack__slack_read_channel", Input: `{"channel_id":"eng"}`},
 		{Name: "mcp__slack__slack_read_thread", Input: `{"channel_id":"nowhere","message_ts":"1796115600.000100"}`},
@@ -103,7 +103,8 @@ func TestRun_hooks(t *testing.T) {
 	_, err := engine.Run(context.Background(), config(t, api), engine.Spec{
 		Prompt: "read", Model: "sonnet",
 		MCPServers: map[string]json.RawMessage{
-			"slack": json.RawMessage(`{"type":"http","url":"` + slack.URL() + `","alwaysLoad":true}`),
+			"slack": json.RawMessage(`{"type":"http","url":"` + slack.MCPURL() +
+				`","alwaysLoad":true,"headers":{"Authorization":"Bearer ` + slack.Token() + `"}}`),
 		},
 		Gate: func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 			seen = append(seen, "can "+p.ToolName)
@@ -131,63 +132,6 @@ func TestRun_hooks(t *testing.T) {
 	}
 	if !slices.Equal(seen, want) {
 		t.Fatalf("saw\n%s\nwant\n%s", strings.Join(seen, "\n"), strings.Join(want, "\n"))
-	}
-}
-
-// Connectors asks claude for the owner's MCP servers, spending no tokens: the fake API has nothing
-// queued, so a model call would fail the test.
-func TestConnectors(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name string
-		give fakeslack.Config
-		want string
-	}{
-		{"a connector that answers is connected", fakeslack.Config{}, "connected"},
-		{"a connector whose sign-in expired needs auth", fakeslack.Config{NeedsAuth: true}, "needs-auth"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			api := fakeapi.New(t)
-			slack := fakeslack.New(t, api, c.give)
-
-			got, err := engine.Connectors(context.Background(), config(t, api))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(got) != 1 || got[0].Name != fakeslack.Name || got[0].Status != c.want ||
-				!strings.Contains(string(got[0].Config), slack.URL()) {
-				t.Fatalf("connectors %+v", got)
-			}
-		})
-	}
-}
-
-// A probe leaves no claude behind. The check finds claude while the probe runs, so its silence
-// after means something.
-func TestConnectors_leavesNothing(t *testing.T) {
-	t.Parallel()
-	api := fakeapi.New(t)
-	fakeslack.New(t, api, fakeslack.Config{})
-	cfg := config(t, api)
-
-	probed := make(chan error, 1)
-	go func() {
-		_, err := engine.Connectors(context.Background(), cfg)
-		probed <- err
-	}()
-	for len(processes(t, cfg.Claude)) == 0 {
-		select {
-		case err := <-probed:
-			t.Fatalf("the probe ended (%v) before the check found its claude", err)
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
-	if err := <-probed; err != nil {
-		t.Fatal(err)
-	}
-	if left := processes(t, cfg.Claude); len(left) != 0 {
-		t.Fatalf("claude left after the probe: %q", left)
 	}
 }
 

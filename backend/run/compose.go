@@ -90,10 +90,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		t.blocks = timerBlocks(c, marks, open)
 	}
 	wk.setWorked(wk.conn.Statuses()) // before ForRun, which may find a sign-in lost
-	conn, err := wk.conn.ForRun(ctx, c.Connections)
-	if err != nil {
-		return toolset{}, err
-	}
+	conn := wk.conn.ForRun(ctx, c.Connections)
 	t.mcp, t.disallowed, t.statuses = conn.MCPServers, conn.Disallowed, wk.conn.Statuses()
 	wk.setWorked(t.statuses)
 	t.github, t.signedOut, t.tokens = conn.GitHub, conn.SignedOut, conn.Tokens
@@ -107,6 +104,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	if c.Web {
 		t.builtin = append(t.builtin, _webSearch)
 	}
+	var err error
 	t.described, err = json.Marshal(struct {
 		Servers     []protocol.Server `json:"servers"`
 		Connections []string          `json:"connections"`
@@ -724,21 +722,18 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		if asked {
 			res.Reply, res.LastTool = answer, ""
 		}
-		if slices.Contains(res.NeedsAuth, connections.Slack) {
-			wk.conn.SlackSignedOut()
-		}
 		signIn := slices.Concat(res.NeedsAuth, t.signedOut)
 		for _, name := range res.Down {
 			if token, ok := t.tokens[name]; ok && wk.conn.Rejected(ctx, name, token) {
 				signIn = append(signIn, name)
 			}
 		}
+		noSlack := wk.noSlack(c, res, t, signIn) // before the quiet ones leave signIn
 		signIn = slices.DeleteFunc(signIn, func(name string) bool { return wk.quiet(c, t, name) })
 		base := pl.Base
 		if pl.Resume == "" {
 			base = res.FirstTokens
 		}
-		noSlack := wk.noSlack(c, res, t)
 		err = wk.store.Commit(ctx, c.RunID, events, reply(res, signIn, noSlack, t.lands), meta,
 			store.Session{ID: res.SessionID, Tokens: res.Tokens, Base: base, Mark: pl.Mark, Date: pl.Date,
 				Timezone: c.Timezone, Seen: pl.Seen, System: sessionHash(pl.Hash, lost(res)),
@@ -746,13 +741,10 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 		if err != nil {
 			return err
 		}
-		if _, has := t.mcp[connections.Slack]; noSlack != "" && !has { // not when it was only down
-			signIn = append(signIn, connections.Slack)
-		}
 		wk.setSaid(signIn)
 		return nil
 	}
-	// A connector that is on but missing is never among the run's servers, so the run counts it down.
+	// A connection that is on but has no sign-in is never among the run's servers, so the run counts it down.
 	down := res.Down
 	if _, ok := t.mcp[connections.Slack]; !ok && slices.Contains(c.Connections, connections.Slack) {
 		down = append(down, connections.Slack)
@@ -1024,7 +1016,7 @@ func routineError(err error) error {
 }
 
 // lost are the connections whose server was not connected when the run ended, needing a sign-in or
-// not: claude reports a GitHub token it rejected as not connected, since the server's config holds
+// not: claude reports a token the server rejected as not connected, since the server's config holds
 // the Authorization header and it then doesn't ask for OAuth. The session lacks their tools either
 // way.
 func lost(res engine.Result) []string {
@@ -1047,7 +1039,7 @@ func (wk *Worker) quiet(c store.Claim, t toolset, name string) bool {
 	}
 	wk.mu.Lock()
 	defer wk.mu.Unlock()
-	ended := name == connections.GitHub && t.statuses[name] != api.ConnectionNeedsAuth
+	ended := t.statuses[name] != api.ConnectionNeedsAuth
 	return ended || !wk.worked[name]
 }
 
@@ -1071,20 +1063,21 @@ func (wk *Worker) setSaid(names []string) {
 	}
 }
 
-// noSlack is the line a chat run's reply gets when its bot has Slack on and the run got none of it:
-// its server didn't connect, or Claude Code has no Slack connector. A server that needs a sign-in
-// has the sign-in line instead. It also goes to reefd.log. "" when Slack is as it should be, or quiet.
-func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset) string {
+// noSlack is the line a chat run's reply gets when its bot has Slack on and the run got none of it
+// though it is signed in: its server didn't connect, or its token couldn't be had. A sign-in that is
+// lost, as in lost, has the sign-in line or <known> instead. A run without Slack also goes to
+// reefd.log. "" when Slack is as it should be, or quiet.
+func (wk *Worker) noSlack(c store.Claim, res engine.Result, t toolset, lost []string) string {
 	_, has := t.mcp[connections.Slack]
-	down := slices.Contains(res.Down, connections.Slack) && !slices.Contains(res.NeedsAuth, connections.Slack)
+	down := slices.Contains(res.Down, connections.Slack)
 	if !down && (has || !slices.Contains(c.Connections, connections.Slack)) {
 		return ""
 	}
 	wk.log.Warn("run has no Slack", "bot", c.Bot, "down", down)
-	if wk.quiet(c, t, connections.Slack) {
+	if slices.Contains(lost, connections.Slack) || wk.quiet(c, t, connections.Slack) {
 		return ""
 	}
-	return connections.NoSlack(down)
+	return connections.SlackDown
 }
 
 // _memorySaves are the memory tools whose call can be the last of a run: the model has written its
@@ -1139,27 +1132,8 @@ func sessionHash(hash string, lost []string) string {
 	return hash + "+needs-auth:" + strings.Join(lost, ",")
 }
 
-// Connections are the owner's connections as last probed; the first call probes. When claude can't
-// be asked, Slack is failed with the reason and GitHub, which doesn't need claude, is as it stands.
-func (wk *Worker) Connections(ctx context.Context) ([]api.Connection, error) {
-	why := wk.claude.Blocked(ctx) // the probe starts claude too
-	if why == "" {
-		conns, err := wk.conn.List(ctx)
-		if err == nil {
-			return conns, nil
-		}
-		why = err.Error()
-	}
-	return wk.conn.SlackFailed(why), nil
-}
-
-// RefreshConnections probes the owner's connections again.
-func (wk *Worker) RefreshConnections(ctx context.Context) ([]api.Connection, error) {
-	if why := wk.claude.Blocked(ctx); why != "" {
-		return nil, errors.New(why)
-	}
-	return wk.conn.Refresh(ctx)
-}
+// Connections are the owner's connections as they stand.
+func (wk *Worker) Connections() []api.Connection { return wk.conn.List() }
 
 // validConnections checks that every name is a connection Reef knows and returns them sorted, each
 // once.
@@ -1344,12 +1318,12 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 			if why := wk.claude.Blocked(botCtx); why != "" {
 				return cards.Outcome{State: api.CardFailed, Result: why}
 			}
-			conn, err := wk.conn.ForRun(botCtx, []string{connections.Slack})
-			if err != nil {
-				return cards.Outcome{State: api.CardFailed, Result: "Slack could not be reached"}
+			conn := wk.conn.ForRun(botCtx, []string{connections.Slack})
+			if slices.Contains(conn.SignedOut, connections.Slack) {
+				return cards.Outcome{State: api.CardFailed, Result: "Slack isn't signed in: sign in under Settings › Connections"}
 			}
 			if _, ok := conn.MCPServers[connections.Slack]; !ok {
-				return cards.Outcome{State: api.CardFailed, Result: "Slack is not set up in Claude Code"}
+				return cards.Outcome{State: api.CardFailed, Result: "Slack could not be reached"}
 			}
 			slot, err := wk.pool.acquire(botCtx, false, nil)
 			if err != nil {

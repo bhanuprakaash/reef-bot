@@ -191,15 +191,15 @@ func TestSessions(t *testing.T) {
 
 	t.Run("sessions.9 after a run whose connection needed sign-in the next message starts a new session", func(t *testing.T) {
 		t.Parallel()
-		r, fake, slack := startSlack(t, fakeslack.Config{NeedsAuth: true})
+		r, fake, slack := startSlack(t, fakeslack.Config{})
 		c := newChat(t, r, fake)
 
-		// Slack stays signed out, so the run sends the same system prompt and tools as the last, which
-		// had no Slack tools: a resume would keep them gone.
+		// Slack rejects the run's token, so its session has no Slack tools: a resume would keep them
+		// gone.
+		slack.Revoke()
 		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
 		newSession(t, c.ask(t, "second", fakeapi.Reply{Text: "Two."}), "second")
-		slack.SignIn(t)
-		r.connections(t, http.MethodPost)
+		r.signInSlack(t)
 		newSession(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), "third")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 2, "fourth")
 	})

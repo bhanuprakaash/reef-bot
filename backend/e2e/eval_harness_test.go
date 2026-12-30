@@ -450,7 +450,7 @@ func toolInputs(tn turn, name string) []string {
 // A failed check fails its run; the summary gives each scenario's score. A scenario's rubric lines
 // are graded by a model on the transcript (grader_eval_test.go), and count as checks.
 //
-// claude runs with a CLAUDE_CONFIG_DIR of its own, where the fake Slack is its Slack connector, so
+// claude runs with a CLAUDE_CONFIG_DIR of its own, so
 // on a Mac its keychain login is not found: run with CLAUDE_CODE_OAUTH_TOKEN set (claude setup-token).
 // ANTHROPIC_API_KEY, the proxy variables and the like are passed on when set. A send card the
 // scenario clicks Send on is sent by reefd's Haiku send run, as in the app.
@@ -586,8 +586,8 @@ func play(t *testing.T, sc scenario) []turn {
 	for id, c := range sl.Channels {
 		names[id] = c.Name
 	}
-	slack := fakeslack.NewIn(t, config, fakeslack.Config{Slack: sl})
-	env := evalEnv(config)
+	slack := fakeslack.New(t, fakeslack.Config{Slack: sl})
+	env := append(evalEnv(config), slack.Env()...)
 	if sc.github {
 		_, ghEnv := startGitHub(t, home, fakegithub.Config{PRMerged: sc.prMerged, FileAsksBot: sc.fileAsks})
 		env = append(env, ghEnv...)
@@ -596,6 +596,7 @@ func play(t *testing.T, sc scenario) []turn {
 		env = append(env, "ANTHROPIC_BASE_URL="+searchProxy(t, sc.web))
 	}
 	r := start(t, home, nil, env...)
+	r.signInSlack(t)
 	if sc.github {
 		r.signInGitHub(t)
 	}

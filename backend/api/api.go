@@ -33,10 +33,14 @@
 //	                               bot a fresh home starts with, Reef; 400 Error on a blank name,
 //	                               404 Error, with no name set, when the home has no bot; 409 Error
 //	                               once the name is set
-//	GET  /api/connections          []Connection, Slack then GitHub: Slack probed on the first call,
-//	                               then as last probed, failed with its Error when claude can't be
-//	                               asked; GitHub as it stands
-//	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
+//	GET  /api/connections          []Connection, Slack then GitHub, as they stand
+//	POST /api/connections/slack/sign-in  starts Slack's browser sign-in -> 200 Connection, signing-in
+//	                               with its URL, which on a Mac opens in the owner's browser; a sign-in
+//	                               already open is replaced
+//	DELETE /api/connections/slack  deletes Slack's token; bots keep their switch -> 204, also when
+//	                               signed out
+//	GET  /oauth/slack              where Slack sends the browser back with code and state: a plain
+//	                               page, 200 once Slack is connected, else 400; no cookie
 //	POST /api/connections/github/sign-in  starts GitHub's device sign-in -> 200 Connection, signing-in
 //	                               with its Code and URL, and on a Mac opens the URL in the owner's
 //	                               browser (the desktop webview can't); reefd polls until the owner
@@ -717,19 +721,17 @@ type AnswerCard struct {
 	Text   *string `json:"text,omitempty"`
 }
 
-// Connection is one of the owner's connections as Reef sees it. Slack is borrowed: Claude Code's
-// own Slack connector. GitHub is provided: Reef signs the owner in and keeps the token.
+// Connection is one of the owner's connections as Reef sees it. Reef signs the owner in and keeps
+// the token.
 type Connection struct {
 	Name string `json:"name"` // "slack" or "github"
-	// Status is "connected"; "needs-auth" (Slack: sign in again in Claude Code, /mcp; GitHub: the
-	// sign-in was lost, sign in again); "failed"; "signing-in" (GitHub: the owner is entering the
-	// code); or "missing" (Slack: Claude Code has no such connector; GitHub: signed out).
+	// Status is "connected"; "needs-auth" (the sign-in was lost: sign in again); "failed" (the stored
+	// sign-in couldn't be read); "signing-in"; or "missing" (signed out).
 	Status string `json:"status"`
-	Login  string `json:"login,omitempty"` // GitHub: who is signed in, once they have been
+	Login  string `json:"login,omitempty"` // who is signed in, once they have been: GitHub's login, Slack's workspace
 	Code   string `json:"code,omitempty"`  // GitHub: the code to enter while signing in
-	URL    string `json:"url,omitempty"`   // GitHub: where to enter it while signing in
-	// Error is why GitHub's latest sign-in failed, or why its token couldn't be read; why Slack
-	// couldn't be probed.
+	URL    string `json:"url,omitempty"`   // where the owner finishes the sign-in, while signing in
+	// Error is why the latest sign-in failed, or why the token couldn't be read.
 	Error string `json:"error,omitempty"`
 }
 

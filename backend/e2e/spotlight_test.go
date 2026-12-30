@@ -19,7 +19,7 @@ func TestSpotlight(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		_, env := startGitHub(t, home, fakegithub.Config{})
-		fakeslack.New(t, fake, fakeslack.Config{})
+		newSlack(t, fake, fakeslack.Config{})
 		r := start(t, home, fake, env...)
 		talk := newTalk(t, r, fake)
 		r.signInGitHub(t)

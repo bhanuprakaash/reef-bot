@@ -115,10 +115,10 @@ func TestClaude(t *testing.T) {
 		if reqs := fake.Requests(); len(reqs) != 0 {
 			t.Errorf("%d model calls, want none", len(reqs))
 		}
-		want := []api.Connection{{Name: "slack", Status: api.ConnectionFailed, Error: line},
+		want := []api.Connection{{Name: "slack", Status: api.ConnectionMissing},
 			{Name: "github", Status: api.ConnectionMissing}}
-		if got := r.connections(t, http.MethodGet); !slices.Equal(got, want) {
-			t.Errorf("connections %+v, want Slack failed with the line and GitHub listed: %+v", got, want)
+		if got := r.connections(t); !slices.Equal(got, want) {
+			t.Errorf("connections %+v, want both listed without claude: %+v", got, want)
 		}
 		if fc.ran() {
 			t.Error("an engine started claude")
