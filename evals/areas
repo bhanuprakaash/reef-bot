@@ -1,8 +1,8 @@
 # What each eval input feeds. A line is an input (a path or a glob from the repo root) and the areas
 # it feeds; * is every area. The areas are the inArea names of backend/e2e/*_eval_test.go, and tidy.
-# scripts/eval-gate hashes an area from the inputs listed for it, and make eval-affected runs the areas
-# a diff feeds. Both read origin/main's copy of this file together with the branch's, so a branch can
-# add lines but can't remove one of main's.
+# scripts/eval-gate hashes each case from the inputs listed for its area: a *_test.go one counts only for
+# the cases that reach the Go that changed, any other for the whole area. It reads origin/main's copy of
+# this file together with the branch's, so a branch can add lines but can't remove one of main's.
 #
 # backend/e2e/testdata/grader/ is not listed: the labels check the grader, they are not read by a run.
 #

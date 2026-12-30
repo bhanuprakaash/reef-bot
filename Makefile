@@ -72,7 +72,7 @@ guard:
 	elif git cat-file -e origin/main:scripts/guard 2>/dev/null; then git show origin/main:scripts/guard | sh; \
 	else echo "guard: skipped, origin/main has no scripts/guard yet"; fi
 
-# A branch that changes what the evals read must carry a baseline recorded for the areas they feed.
+# A branch that changes what an eval case reads must carry a baseline with that case recorded.
 # Runs origin/main's scripts/eval-gate, as guard does, so a branch can't weaken its own gate.
 eval-gate:
 	@if git cat-file -e origin/main:scripts/eval-gate 2>/dev/null; then git show origin/main:scripts/eval-gate | bash -s; \
@@ -119,7 +119,7 @@ dev: $(ENGINE)
 
 # Real model, the owner's claude, real tokens: the mock-up's scenarios with fake Slack, 3 runs
 # each on temp homes (backend/e2e/*_eval_test.go). RUN picks the eval tests: none runs both,
-# tidy or tidy/<case id> the tidy cases, grader the grader's calibration
+# affected the cases scripts/eval-gate todo lists, tidy or tidy/<case id> the tidy cases, grader the grader's calibration
 # against the owner's labels, anything else the scenarios whose name has it (setup, brief_ledger;
 # spaces are _). go test exits 0 when -run matches nothing, so each RUN names a test that exists and
 # TestEval and TestEvalTidy fail when no case ran, unless REEF_EVAL_AREAS filtered every case out (they
@@ -127,7 +127,7 @@ dev: $(ENGINE)
 # REEF_EVAL_OUT, with the -run filter so a partial run shows. scripts/eval-gate record reads them.
 # scripts/eval-spend caps what a PR spends: it refuses a run that doesn't fit, before the last results
 # are removed, and drops the cases the cap stopped (backend/e2e/eval_spend_test.go) from the new ones.
-EVAL_RUN = $(if $(RUN),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter grader,$(RUN)),^TestGraderCalibration$$,^TestEval$$/scenarios/$(RUN)))),^(TestEval|TestEvalTidy)$$)
+EVAL_RUN = $(if $(RUN),$(if $(filter affected,$(RUN)),$(or $(shell scripts/eval-gate pattern),^$$),$(if $(filter tidy,$(RUN)),^TestEvalTidy$$,$(if $(filter tidy/%,$(RUN)),^TestEvalTidy$$/^tidy_held-out$$/^$(RUN:tidy/%=%),$(if $(filter grader,$(RUN)),^TestGraderCalibration$$,^TestEval$$/scenarios/$(RUN))))),^(TestEval|TestEvalTidy)$$)
 
 # The dollars one PR may spend on evals; only the owner's yes raises it (make eval EVAL_CAP=45).
 EVAL_CAP = 30
@@ -140,13 +140,13 @@ eval: $(ENGINE)
 		REEF_ENGINE=$(CURDIR)/$(ENGINE) REEF_EVAL_OUT=$(CURDIR)/.test-results/eval go test -tags eval -count=1 -parallel 3 -timeout=60m -v -run '$(EVAL_RUN)' ./e2e); st=$$?; \
 	if [ -f .test-results/eval/capped ]; then scripts/eval-spend trim; else exit $$st; fi; }
 
-# The evals of the areas this branch's diff against origin/main feeds (evals/areas), as make eval runs
-# them: REEF_EVAL_AREAS names them. scripts/eval-gate areas prints the list without running them.
+# The cases whose inputs this branch changes against origin/main (evals/areas) and that are not recorded
+# since, as make eval runs them. scripts/eval-gate todo prints the list without running them.
 eval-affected:
-	@areas=$$(scripts/eval-gate areas); \
-	if [ -z "$$areas" ]; then echo "eval-affected: no eval area is fed by this branch's diff"; exit 0; fi; \
-	echo "eval-affected: running the areas $$areas"; \
-	REEF_EVAL_AREAS="$$areas" $(MAKE) eval
+	@todo=$$(scripts/eval-gate todo) || exit 1; \
+	if [ -z "$$todo" ]; then echo "eval-affected: no eval case is left to run for this branch's diff"; exit 0; fi; \
+	printf 'eval-affected: running these cases\n%s\n' "$$todo"; \
+	$(MAKE) eval RUN=affected
 
 CHROMIUM = e2e/node_modules/.chromium
 

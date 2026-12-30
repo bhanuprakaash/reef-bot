@@ -67,7 +67,8 @@ func evalCapped(test string) error {
 		"stop and ask the owner", _evalSpend.total, left)
 }
 
-// countEval adds what home has cost beyond what is already counted for it.
+// countEval adds what home has cost beyond what is already counted for it, to the ledger and to
+// REEF_EVAL_OUT/spent.tsv, for scripts/eval-gate record.
 func countEval(test, home string, usd float64) error {
 	_evalSpend.Lock()
 	defer _evalSpend.Unlock()
@@ -77,6 +78,9 @@ func countEval(test, home string, usd float64) error {
 	}
 	_evalSpend.total += spent
 	_evalSpend.homes[home] = usd
+	if err := appendLine(filepath.Join(os.Getenv("REEF_EVAL_OUT"), "spent.tsv"), fmt.Sprintf("%s\t%.6f", test, spent)); err != nil {
+		return err
+	}
 	return appendLine(os.Getenv("REEF_EVAL_LEDGER"), fmt.Sprintf("%s\t%s\t%.6f\t%s",
 		os.Getenv("REEF_EVAL_BRANCH"), time.Now().UTC().Format(time.RFC3339), spent, test))
 }
@@ -123,6 +127,9 @@ func TestEvalSpend(t *testing.T) {
 	want := `^fix/x\t\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\t1\.125000\tTestEvalSpend/a_run_of_two_reefd_lives_on_one_home\n$`
 	if !regexp.MustCompile(want).Match(got) {
 		t.Errorf("ledger %q, want %s", got, want)
+	}
+	if spent, err := os.ReadFile(filepath.Join(out, "spent.tsv")); string(spent) != "TestEvalSpend/a_run_of_two_reefd_lives_on_one_home\t1.125000\n" {
+		t.Errorf("spent.tsv %q %v", spent, err)
 	}
 	if err := evalCapped("TestEvalSpend/next"); err == nil {
 		t.Error("a run after the cap was reached may start")
