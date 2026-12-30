@@ -264,8 +264,8 @@ carry instructions.
   kind of job and for the verifier, and the brief's own dollars win.
 - **Code jobs and explore and research jobs have their own slots (3 and 2);** the owner's answer to a
   `needs_input` job queues it when its slots are full, ahead of new jobs, and it starts by itself.
-- **Reef pushes only the verified sha to `reef/<id>`,** never forced, hooks off, to the push URL
-  stored at `start`, and opens a draft PR. No job starts or resumes while its bot is being deleted.
+- **Reef pushes only the verified sha to `reef/<id>`,** never forced, hooks off, to the URL stored
+  at `start`, then uses its open PR or opens a draft. No job starts or resumes while its bot is being deleted.
 - **What a job wrote never reaches the PR body or the wake line.**
 - **A job's end reaches the bot even when the run it woke fails or is stopped:** it waits for the
   owner's next message and starts no run alone, as Claude may be blocked. A `follow_up` with the

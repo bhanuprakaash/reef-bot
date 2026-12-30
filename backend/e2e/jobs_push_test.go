@@ -17,11 +17,17 @@ import (
 	"reefbot/internal/fakeapi"
 )
 
-// _forgeScript is the gh and az these tests put first on reefd's PATH. A call logs its name, its
-// arguments one per line and GH_TOKEN to `calls` beside it, then prints a PR's URL, or exits 1 when
-// a file named fail is there, after sleeping the seconds a file named sleep holds and then for as long
-// as a file named hold is there. A child outlives a gh that is killed, so a call holds its caller either
-// way. Only the account bhanupotteri has a token (gh auth token --user).
+// _forgeScript is the gh and az these tests put first on reefd's PATH. They keep one pull request, as the
+// real ones do per branch: its URL is in a file named pr beside the script, and removing the file is that
+// PR merged or closed (see pushed.endPR). `pr create` is refused while the file is there; else it makes
+// the PR, numbered from 7 (gh) or 9 (az), adds a line to `made`, and prints its URL. Any other call is
+// the lookup: it prints the open PR (az its id only), or an ended one whose last commit it is asked for,
+// or nothing. A call fails when a file named fail holds its kind, create or lookup; with answer there, a
+// create makes its PR and then fails. It logs its name, its arguments one per line and GH_TOKEN to
+// `calls`, after the PR is made. A create then sleeps the seconds a file named sleep holds, and waits as
+// long as a file named hold is there, so a caller cut off there is cut off after the PR was made. A child
+// outlives a gh that is killed, so a call holds its caller either way. Only the account bhanupotteri has
+// a token (gh auth token --user).
 const _forgeScript = `#!/bin/sh
 dir=$(dirname "$0")
 name=$(basename "$0")
@@ -30,11 +36,43 @@ if [ "$name $1 $2" = "gh auth token" ]; then
 	[ "$user" = bhanupotteri ] && { echo token-of-bhanupotteri; exit 0; }
 	exit 1
 fi
+case "$name $*" in
+"gh pr create "* | "az repos pr create "*) op=create ;;
+*) op=lookup ;;
+esac
+for a in "$@"; do case $a in --head=*) head=${a#--head=} ;; --base=*) base=${a#--base=} ;; esac; done
+url= err=
+if [ "$(cat "$dir/fail" 2>/dev/null)" = $op ]; then
+	err="fake $name: not allowed"
+elif [ $op = lookup ]; then
+	if [ -f "$dir/pr" ]; then url=$(cat "$dir/pr")
+	elif [ -f "$dir/ended" ]; then
+		read -r sha was < "$dir/ended"
+		case "$*" in *"$sha"*) url=$was ;; esac
+	fi
+	[ $name = az ] && url=${url##*/}
+elif [ -f "$dir/pr" ]; then
+	if [ $name = gh ]; then
+		err=$(printf 'a pull request for branch "%s" into branch "%s" already exists:\n%s' "$head" "$base" "$(cat "$dir/pr")")
+	else
+		err="ERROR: TF401179: An active pull request for the source and target branch already exists."
+	fi
+else
+	echo x >> "$dir/made"
+	n=$(($(wc -l < "$dir/made")))
+	if [ $name = gh ]; then url=https://github.com/acme/widgets/pull/$((n + 6))
+	else url=https://dev.azure.com/acme/web/_git/widgets/pullrequest/$((n + 8)); fi
+	echo $url > "$dir/pr"
+	[ "$(cat "$dir/fail" 2>/dev/null)" = answer ] && err="fake $name: no answer"
+fi
 { echo "--- $name"; for a in "$@"; do echo "$a"; done; [ "$name" = gh ] && echo "GH_TOKEN=$GH_TOKEN"; } >> "$dir/calls"
-[ -f "$dir/sleep" ] && sleep "$(cat "$dir/sleep")"
-[ -f "$dir/hold" ] && sh -c 'while [ -f "$0/hold" ]; do sleep 0.05; done' "$dir"
-if [ -f "$dir/fail" ]; then echo "fake $name: not allowed" >&2; exit 1; fi
-if [ "$name" = gh ]; then echo https://github.com/acme/widgets/pull/7; else echo https://dev.azure.com/acme/web/_git/widgets/pullrequest/9; fi
+if [ $op = create ]; then
+	[ -f "$dir/sleep" ] && sleep "$(cat "$dir/sleep")"
+	[ -f "$dir/hold" ] && sh -c 'while [ -f "$0/hold" ]; do sleep 0.05; done' "$dir"
+fi
+[ -n "$err" ] && { echo "$err" >&2; exit 1; }
+[ -n "$url" ] && echo "$url"
+exit 0
 `
 
 const (
@@ -168,6 +206,41 @@ func (p pushed) shownPush(t *testing.T, n int) string {
 	return ""
 }
 
+// followUp sends the job a follow-up that commits b.txt and waits for its end, when the chat has n
+// messages.
+func (p pushed) followUp(t *testing.T, marker string, n int) {
+	t.Helper()
+	p.c.job(marker, bash("toolu_c2", "echo b > b.txt && git add b.txt && git commit -qm 'Add b.txt'"), finishes(_success))
+	p.c.verifier(marker, bash("toolu_v2", "test -f a.txt"), passes())
+	p.c.say("and b.txt", followUpCall(p.id, "also add b.txt"))
+	p.c.wakes("It ended again.")
+	p.c.ended(t, n)
+	jobIn(t, p.c.home, p.id, "done")
+}
+
+// stored is the push line and the PR the job's row holds.
+func (p pushed) stored(t *testing.T) (push, pr string) {
+	t.Helper()
+	err := openDB(t, p.c.home).QueryRow("SELECT COALESCE(push, ''), COALESCE(pr, '') FROM jobs WHERE id = ?", p.id).Scan(&push, &pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return push, pr
+}
+
+// endPR merges or closes the job's PR.
+func (p pushed) endPR(t *testing.T) {
+	t.Helper()
+	pr := filepath.Join(p.forge, "pr")
+	writeFile(t, filepath.Join(p.forge, "ended"), gitIn(t, p.bare, "rev-parse", "reef/"+p.id)+" "+readFile(t, pr))
+	if err := os.Remove(pr); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// creates is how many times gh or az was asked to open a PR.
+func creates(dir string) int { return strings.Count(calls(dir), "\npr\ncreate\n") }
+
 func TestJobsPush(t *testing.T) {
 	t.Parallel()
 
@@ -243,7 +316,10 @@ func TestJobsPush(t *testing.T) {
 		t.Run("github", func(t *testing.T) {
 			t.Parallel()
 			p := forgedJob(t, "G32", "https://github.com/bhanupotteri/repo-from-bot.git", nil)
-			want := "--- gh\npr\ncreate\n--draft\n--repo\nbhanupotteri/repo-from-bot\n--head=reef/" + p.id + "\n--base=main\n" +
+			sha := gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id)
+			want := "--- gh\napi\n--hostname\ngithub.com\nrepos/bhanupotteri/repo-from-bot/pulls?state=all&head=bhanupotteri:reef/" + p.id +
+				"\n--jq\n.[] | select(.state == \"open\" or .head.sha == \"" + sha + "\") | .html_url\nGH_TOKEN=token-of-bhanupotteri\n" +
+				"--- gh\npr\ncreate\n--draft\n--repo\nbhanupotteri/repo-from-bot\n--head=reef/" + p.id + "\n--base=main\n" +
 				"--title=G32 add a.txt\n--body=Goal: G32 add a.txt\n\nVerifier verdict: pass\n\nChecks:\n- test -f a.txt: exit 0\n" +
 				"GH_TOKEN=token-of-bhanupotteri\n"
 			equal(t, "gh's calls", calls(p.forge), want)
@@ -259,7 +335,11 @@ func TestJobsPush(t *testing.T) {
 		t.Run("azure", func(t *testing.T) {
 			t.Parallel()
 			p := forgedJob(t, "Z32", "https://dev.azure.com/acme/web/_git/widgets", nil)
-			want := "--- az\nrepos\npr\ncreate\n--draft\n--organization\nhttps://dev.azure.com/acme\n--project\nweb\n" +
+			sha := gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id)
+			want := "--- az\nrepos\npr\nlist\n--organization\nhttps://dev.azure.com/acme\n--project\nweb\n--repository\nwidgets\n" +
+				"--source-branch\nreef/" + p.id + "\n--status\nall\n--query\n[?status=='active' || lastMergeSourceCommit.commitId=='" +
+				sha + "'].pullRequestId\n--output\ntsv\n" +
+				"--- az\nrepos\npr\ncreate\n--draft\n--organization\nhttps://dev.azure.com/acme\n--project\nweb\n" +
 				"--repository\nwidgets\n--source-branch\nreef/" + p.id + "\n--target-branch\nmain\n--title\nZ32 add a.txt\n" +
 				"--description\nGoal: Z32 add a.txt\n\nVerifier verdict: pass\n\nChecks:\n- test -f a.txt: exit 0\n" +
 				"--query\njoin('/', [repository.webUrl, 'pullrequest', to_string(pullRequestId)])\n--output\ntsv\n"
@@ -325,9 +405,7 @@ func TestJobsPush(t *testing.T) {
 		t.Run("pr fails", func(t *testing.T) {
 			t.Parallel()
 			p := forgedJob(t, "F32", "https://github.com/acme/widgets.git", func(p pushed) {
-				if err := os.WriteFile(filepath.Join(p.forge, "fail"), nil, 0o600); err != nil {
-					t.Fatal(err)
-				}
+				writeFile(t, filepath.Join(p.forge, "fail"), "create")
 			})
 			equal(t, "the push jobs shows", p.shownPush(t, 3), "pushed, PR not opened: fake gh: not allowed")
 			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
@@ -382,8 +460,8 @@ func TestJobsPush(t *testing.T) {
 		equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+id), second)
 		equal(t, "the pushes it took", pushes(p.bare),
 			_zeros+" "+first+" refs/heads/reef/"+id+"\n"+first+" "+second+" refs/heads/reef/"+id+"\n")
-		if n := strings.Count(calls(p.forge), "--- gh\n"); n != 1 {
-			t.Errorf("gh was called %d times, want 1: one PR, which the push updates:\n%s", n, calls(p.forge))
+		if n := creates(p.forge); n != 1 {
+			t.Errorf("gh was asked for %d PRs, want 1: one PR, which the push updates:\n%s", n, calls(p.forge))
 		}
 		equal(t, "the push jobs shows", p.shownPush(t, 8), _githubPR)
 
@@ -398,6 +476,151 @@ func TestJobsPush(t *testing.T) {
 		c.wakes("It ended a third time.")
 		c.ended(t, 13)
 		jobIn(t, c.home, id, "done")
+	})
+
+	t.Run("jobs.33 a follow-up whose PR lookup fails opens none, keeps the job's PR and says why", func(t *testing.T) {
+		t.Parallel()
+		p := forgedJob(t, "L33", "https://github.com/acme/widgets.git", nil)
+		writeFile(t, filepath.Join(p.forge, "fail"), "lookup")
+		p.followUp(t, "L33", 6)
+
+		const why = "pushed, PR not checked: fake gh: not allowed"
+		push, pr := p.stored(t)
+		equal(t, "the job's push", push, why)
+		equal(t, "the job's PR", pr, _githubPR)
+		equal(t, "the push jobs shows", p.shownPush(t, 6), why)
+		equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
+		if n := creates(p.forge); n != 1 {
+			t.Errorf("gh was asked for %d PRs, want the first only:\n%s", n, calls(p.forge))
+		}
+	})
+
+	t.Run("jobs.100 a follow-up on a job whose PR was merged or closed opens a new draft PR and shows it, or says why there is none", func(t *testing.T) {
+		t.Parallel()
+		const second = "https://github.com/acme/widgets/pull/8"
+		t.Run("merged, its branch deleted", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "M100", "https://github.com/acme/widgets.git", nil)
+			_, pr := p.stored(t)
+			equal(t, "the job's PR before the merge", pr, _githubPR)
+			p.endPR(t)
+			gitIn(t, p.bare, "update-ref", "refs/heads/main", "refs/heads/reef/"+p.id)
+			gitIn(t, p.bare, "update-ref", "-d", "refs/heads/reef/"+p.id)
+			p.followUp(t, "M100", 6)
+
+			push, pr := p.stored(t)
+			equal(t, "the job's push", push, second)
+			equal(t, "the job's PR", pr, second)
+			equal(t, "the push jobs shows", p.shownPush(t, 6), second)
+			equal(t, "the bare repo's branch", gitIn(t, p.bare, "rev-parse", "reef/"+p.id), gitIn(t, p.c.repo, "rev-parse", "reef/"+p.id))
+		})
+		t.Run("closed, and the new one can't be opened", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "C100", "https://github.com/acme/widgets.git", nil)
+			p.endPR(t)
+			writeFile(t, filepath.Join(p.forge, "fail"), "create")
+			p.followUp(t, "C100", 6)
+
+			const why = "pushed, PR not opened: fake gh: not allowed"
+			push, pr := p.stored(t)
+			equal(t, "the job's push", push, why)
+			equal(t, "the job's PR", pr, "")
+			equal(t, "the push jobs shows", p.shownPush(t, 6), why)
+		})
+		t.Run("merged, and the follow-up commits nothing", func(t *testing.T) {
+			t.Parallel()
+			p := forgedJob(t, "N100", "https://github.com/acme/widgets.git", nil)
+			p.endPR(t)
+			p.c.job("N100", finishes(_success))
+			p.c.verifier("N100", bash("toolu_v2", "test -f a.txt"), passes())
+			p.c.say("why a.txt?", followUpCall(p.id, "why a.txt?"))
+			p.c.wakes("It ended again.")
+			p.c.ended(t, 6)
+			jobIn(t, p.c.home, p.id, "done")
+
+			push, pr := p.stored(t)
+			equal(t, "the job's push", push, _githubPR)
+			equal(t, "the job's PR", pr, _githubPR)
+			if n := creates(p.forge); n != 1 {
+				t.Errorf("gh was asked for %d PRs, want the first only:\n%s", n, calls(p.forge))
+			}
+		})
+	})
+
+	t.Run("jobs.101 a PR that was made though its create failed is the job's", func(t *testing.T) {
+		t.Parallel()
+		p := forgedJob(t, "A101", "https://github.com/acme/widgets.git", func(p pushed) {
+			writeFile(t, filepath.Join(p.forge, "fail"), "answer")
+		})
+		push, pr := p.stored(t)
+		equal(t, "the job's push", push, _githubPR)
+		equal(t, "the job's PR", pr, _githubPR)
+		equal(t, "the PRs made", readFile(t, filepath.Join(p.forge, "made")), "x\n")
+	})
+
+	t.Run("jobs.101 a PR made just before a Stop is the one a follow-up updates and shows: one PR, no second create", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct{ name, marker, remote, pr string }{
+			{"github", "G101", "https://github.com/acme/widgets.git", _githubPR},
+			// Reef builds Azure's URL itself, so the project has a space.
+			{"azure", "Z101", "https://dev.azure.com/acme/Web%20Apps/_git/widgets",
+				"https://dev.azure.com/acme/Web%20Apps/_git/widgets/pullrequest/9"},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				t.Parallel()
+				dir, path := forge(t)
+				c := newCoder(t, path)
+				bare := c.bareRemote()
+				gitIn(t, c.repo, "remote", "add", "origin", tt.remote)
+				hold := filepath.Join(dir, "hold")
+				writeFile(t, hold, "")
+				t.Cleanup(func() { _ = os.Remove(hold) })
+				release := make(chan struct{})
+				c.job(tt.marker, commits(), holds(release))
+				c.verifier(tt.marker, passes())
+				c.say("add a.txt", startCall(tt.marker+" add a.txt", c.repo))
+				c.ended(t, 2)
+				p := pushed{c: c, id: c.soleJob(t), bare: bare, forge: dir}
+				gitIn(t, c.repo, "config", "url."+bare+".insteadOf", tt.remote)
+				close(release)
+				for end := time.Now().Add(30 * time.Second); creates(dir) == 0; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatal("the job never asked for a PR")
+					}
+				}
+				// The session removes its files folder as it ends; until then a follow_up is refused.
+				files := filesDir(c.home, p.id)
+				if _, err := os.Stat(files); err != nil {
+					t.Fatal(err)
+				}
+				stop := fmt.Sprintf("%s/api/bots/%d/jobs/%s/stop", c.r.url, c.r.bot, p.id)
+				if res := request(t, c.r.client, http.MethodPost, stop, ""); res.StatusCode != http.StatusNoContent {
+					t.Fatalf("stop answered %d", res.StatusCode)
+				}
+				if err := os.Remove(hold); err != nil {
+					t.Fatal(err)
+				}
+				for end := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+					if _, err := os.Stat(files); os.IsNotExist(err) {
+						break
+					}
+					if time.Now().After(end) {
+						t.Fatal("the stopped session never ended")
+					}
+				}
+				p.followUp(t, tt.marker, 5)
+
+				push, pr := p.stored(t)
+				equal(t, "the job's push", push, tt.pr)
+				equal(t, "the job's PR", pr, tt.pr)
+				equal(t, "the push jobs shows", p.shownPush(t, 5), tt.pr)
+				equal(t, "the bare repo's branch", gitIn(t, bare, "rev-parse", "reef/"+p.id), gitIn(t, c.repo, "rev-parse", "reef/"+p.id))
+				equal(t, "the PRs made", readFile(t, filepath.Join(dir, "made")), "x\n")
+				if n := creates(dir); n != 1 {
+					t.Errorf("a PR was asked for %d times, want once:\n%s", n, calls(dir))
+				}
+			})
+		}
 	})
 
 	t.Run("cards.48 after an outside read, a follow_up to a code job is a card that runs nothing; one click runs it once", func(t *testing.T) {
@@ -568,6 +791,7 @@ func TestJobsPush(t *testing.T) {
 		if err := openDB(t, c.home).QueryRow("SELECT COALESCE(pr, '') FROM jobs WHERE id = ?", id).Scan(&pr); err != nil || pr != _githubPR {
 			t.Errorf("the job's PR is %q, want %q (%v)", pr, _githubPR, err)
 		}
+		equal(t, "the PRs made", readFile(t, filepath.Join(dir, "made")), "x\n")
 		if log, want := jobLog(t, c.home, id), "reefd restarted: interrupted while pushing\n"; !strings.Contains(log, want) {
 			t.Errorf("the job's log lacks %q:\n%s", want, log)
 		}
