@@ -531,3 +531,49 @@ func TestEndJob_uncommittedNotices(t *testing.T) {
 		}
 	})
 }
+
+func TestEndJob_stoppedMeanwhile(t *testing.T) {
+	t.Parallel()
+	t.Run("jobs.114 a stopped job's end wakes nothing, and its files have their notices after the newest event the chat shows", func(t *testing.T) {
+		s, bot := openBot(t)
+		job := NewJob{ID: "j1", Key: "k", Bot: bot, Kind: "code", Brief: "{}", Repo: "/work/a", RepoName: "a"}
+		if err := s.AddJob(t.Context(), job); err != nil {
+			t.Fatal(err)
+		}
+		if started, err := s.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m1", "stop it"); err != nil {
+			t.Fatal(err)
+		}
+		// A card's outcome is no place in the chat for a notice.
+		if _, err := s.db.ExecContext(t.Context(), `INSERT INTO events (bot_id, source, source_id, payload, created_at)
+			VALUES (?, 'card', 'c1', '{}', ?)`, bot, nowMs()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.StopJob(t.Context(), bot, "j1", "stopped", "why"); err != nil {
+			t.Fatal(err)
+		}
+
+		end := JobEnd{State: JobDone, Report: "late", Artifacts: []string{"a.md"}, Uncommitted: []string{"b.md"}}
+		if applied, err := s.EndJob(t.Context(), "j1", end, "ended"); err != nil || applied {
+			t.Fatalf("EndJob = %v, %v, want it not applied", applied, err)
+		}
+
+		chat, err := s.Chat(t.Context(), bot, 40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, n := range chat.Notices {
+			got = append(got, n.After+" "+n.Tool+" "+n.File)
+		}
+		if want := []string{"m1 job artifacts/a.md", "m1 not_committed artifacts/b.md"}; !slices.Equal(got, want) {
+			t.Errorf("the chat's notices %q, want %q", got, want)
+		}
+		var events int
+		if err := s.db.QueryRowContext(t.Context(), "SELECT count(*) FROM events WHERE source = 'job'").Scan(&events); err != nil || events != 0 {
+			t.Errorf("%d job events, %v, want none", events, err)
+		}
+	})
+}

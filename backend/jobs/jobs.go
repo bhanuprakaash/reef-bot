@@ -130,7 +130,7 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 // no job row names; and each verifier checkout in the temp folder of a job this home
 // has, one cut off in its verifier too. The temp folder is shared with other reefds, so a checkout
 // of a job this home doesn't have is not ours to remove. A stopped job's files folder still there,
-// reefd having been killed before it was swept, is swept first.
+// reefd having been killed before it was swept, is swept first. Each job log no row names goes too.
 func (r *Runner) RemoveStrays(ctx context.Context) error {
 	dirs, err := os.ReadDir(r.home + "-worktrees")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -147,6 +147,19 @@ func (r *Runner) RemoveStrays(ctx context.Context) error {
 			continue
 		}
 		if err := os.RemoveAll(r.worktree(d.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	logs, err := os.ReadDir(filepath.Join(r.home, "jobs"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		errs = append(errs, fmt.Errorf("list job logs: %w", err))
+	}
+	for _, f := range logs {
+		id, isLog := strings.CutSuffix(f.Name(), ".log")
+		if !isLog || f.IsDir() || !_jobDir.MatchString(id) || slices.Contains(ids, id) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(r.home, "jobs", f.Name())); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -234,6 +247,9 @@ func (r *Runner) start() {
 		return
 	}
 	for _, j := range js {
+		// reefd may have died between storing the last run's end and removing its folder: this run's end
+		// would name the artifacts listed there again.
+		_ = os.Remove(filepath.Join(r.jobFiles(j), _kept))
 		words, resume := r.prompt(j), ""
 		if j.Session != "" {
 			words, resume = j.FollowUps[len(j.FollowUps)-1]+"\n\n"+r.reportRule(j), j.Session

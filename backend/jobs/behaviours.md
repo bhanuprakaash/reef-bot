@@ -37,13 +37,14 @@ lives with the evals, not here.
 - `jobs.15` A job past its minutes or dollar limit, or that hit a rate limit, ends `limited`.
 - `jobs.16` A job cut off (stuck, limited or stopped) in its session ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
 - `jobs.109` A job cut while its work is checked keeps its own report and says the check was cut off (stuck, limited) or that it was stopped then, with no verdict or checks.
+- `jobs.114` A file kept as the owner pressed Stop has its notice, and the job still wakes nothing.
 
 - `jobs.48` A follow-up on a job whose old session is still ending (the owner stopped it a moment ago) is refused, and the job stays stopped.
 
 ## Recovery
 
 - `jobs.17` ~~A reefd restart while a job runs resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session, and the job goes on to its end.~~ Retired: a restart resumes a job at the phase it was in; replaced by `jobs.70`.
-- `jobs.70` A reefd restart while a job's session works resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session; while a code job is verifying it runs only the verifier again, and while it is pushing only the push, with no model call of the job's own; the job goes on to its end.
+- `jobs.70` A reefd restart while a job's session works resumes its same session (its log says it was interrupted), or starts again from its brief when the model had not replied yet; while a code job is verifying it runs only the verifier again, and while it is pushing only the push, with no model call of the job's own; the job goes on to its end.
 - `jobs.110` Past its session, an old `claude` at a restart doesn't stop a push; whatever ends the job, its report and verdict stay, and a failure names the branch that holds the work.
 - `jobs.71` The owner committing on `main` and running `git fetch` in the repo while a code job runs doesn't fail the job: it finishes and its branch is pushed.
 - `jobs.72` ~~A code job's `git update-ref refs/heads/main HEAD` is refused, also in the session a reefd restart resumes: `main` stays at its sha and the job goes on to `done`.~~ Retired: the job's `main` is its clone's own, and it may move it; replaced by `jobs.93`.
@@ -114,6 +115,8 @@ lives with the evals, not here.
 
 - `jobs.39` The nightly tidy removes a job's folder 3 days after the job last ended and keeps its branch; a done job's branch the owner deleted stays deleted.
 - `jobs.83` Each start removes the job and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, one cut off in its verifier too, and leaves those of any other id.
+- `jobs.112` A follow-up that writes no file names none, though reefd died before the last run's folder was removed.
+- `jobs.113` Each start removes the job logs (`jobs/<id>.log`) that no job row names, and no other file.
 - `jobs.84` Deleting a bot removes its jobs' logs (`jobs/<id>.log`) and no other bot's.
 - `jobs.86` The nightly tidy removes a job's folder without holding up `Stop`: while a removal is slow, stopping a job returns at once.
 - `jobs.87` A job its bot's switches no longer allow, such as with Coding turned off, ends failed with why and runs no session: when it leaves the queue, and when it was interrupted by a reefd restart while its session worked.

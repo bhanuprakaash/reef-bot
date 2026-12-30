@@ -61,7 +61,7 @@ type Job struct {
 	Brief        string // the bot's brief, JSON
 	Repo         string // the repo's path; "" for a research job
 	State        string
-	Session      string // the model session, "" until its init message
+	Session      string // the model session, "" until the model's first reply
 	Branch       string
 	Base         string // the commit it started from
 	RunNo        int    // 1, and one more for each follow-up
@@ -450,7 +450,8 @@ func (s *Store) StopJob(ctx context.Context, bot int64, id, report, why string) 
 
 // EndJob ends a running job's run as end says, and stores the event that wakes the bot with wake as
 // its text, in the same transaction. A job that is not running, because it was stopped, is left as
-// it is: applied is false.
+// it is and wakes nothing: applied is false, and the files end names still get their notices, after
+// the bot's newest event.
 func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) (applied bool, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		now := nowMs()
@@ -463,8 +464,14 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 		if err != nil {
 			return fmt.Errorf("end job: %w", err)
 		}
-		if n, err := res.RowsAffected(); err != nil || n == 0 {
+		n, err := res.RowsAffected()
+		if err != nil {
 			return err
+		}
+		if n == 0 {
+			// The sources are those a notice can follow in the chat.
+			return noticeFiles(ctx, tx, id, end, `e.bot_id = j.bot_id AND e.source IN ('chat', 'timer', 'job', 'start')
+				WHERE j.id = ? AND j.state = 'stopped' ORDER BY e.id DESC LIMIT 1`)
 		}
 		applied = true
 		_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO events (bot_id, source, source_id, payload, created_at)
@@ -473,25 +480,29 @@ func (s *Store) EndJob(ctx context.Context, id string, end JobEnd, wake string) 
 		if err != nil {
 			return fmt.Errorf("tell the bot of job: %w", err)
 		}
-		for _, name := range end.Artifacts {
-			_, err = tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
-				SELECT e.id, 'job', ?, ? FROM events e JOIN jobs j ON e.source = 'job'
-				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
+		return noticeFiles(ctx, tx, id, end, `e.source = 'job' AND e.source_id = j.id || ':' || j.run_no
+			WHERE j.id = ?`)
+	})
+	return applied, err
+}
+
+// noticeFiles adds a notice for each artifact the job's end names, after the event that after picks:
+// the rest of a join of events e and jobs j, its one ? the job's id.
+func noticeFiles(ctx context.Context, tx *sql.Tx, id string, end JobEnd, after string) error {
+	now := nowMs()
+	for _, files := range []struct {
+		tool  string
+		names []string
+	}{{"job", end.Artifacts}, {"not_committed", end.Uncommitted}} {
+		for _, name := range files.names {
+			_, err := tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
+				SELECT e.id, ?, ?, ? FROM events e JOIN jobs j ON `+after, files.tool, "artifacts/"+name, now, id)
 			if err != nil {
 				return fmt.Errorf("notice job's artifact: %w", err)
 			}
 		}
-		for _, name := range end.Uncommitted {
-			_, err = tx.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
-				SELECT e.id, 'not_committed', ?, ? FROM events e JOIN jobs j ON e.source = 'job'
-				AND e.source_id = j.id || ':' || j.run_no WHERE j.id = ?`, "artifacts/"+name, now, id)
-			if err != nil {
-				return fmt.Errorf("notice job's uncommitted artifact: %w", err)
-			}
-		}
-		return nil
-	})
-	return applied, err
+	}
+	return nil
 }
 
 func (s *Store) jobs(ctx context.Context, where string, args ...any) (out []Job, err error) {

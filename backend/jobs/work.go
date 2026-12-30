@@ -656,6 +656,8 @@ func (r *Runner) finish(write context.Context, j store.Job, end store.JobEnd) {
 		r.broke(err)
 	case applied:
 		r.wake(j.Bot)
+	case len(end.Artifacts) > 0 || len(end.Uncommitted) > 0: // stopped meanwhile: only the chat has news
+		r.update(j.Bot)
 	}
 }
 
@@ -761,9 +763,10 @@ func (r *Runner) read(ctx context.Context, bot int64, id string, raw json.RawMes
 	}
 	switch {
 	case m.Type == "system" && m.Subtype == "init":
-		stored(r.st.SetJobSession(ctx, id, m.SessionID))
 		r.logLine(id, fmt.Sprintf("init model=%s mode=%s tools=%s", m.Model, m.Mode, strings.Join(m.Tools, ",")))
 	case m.Type == "assistant":
+		// Not from init: claude writes a session it can resume only a moment after it.
+		stored(r.st.SetJobSession(ctx, id, m.SessionID))
 		for _, b := range blocks {
 			if b.Type == "tool_use" {
 				arg := short(argument(b.Input), 100)

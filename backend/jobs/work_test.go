@@ -1112,3 +1112,41 @@ func TestWork_codingTurnedOff(t *testing.T) {
 		}
 	})
 }
+
+func TestFinish_stoppedAsItsFilesWereKept(t *testing.T) {
+	t.Run("jobs.114 a file kept as the owner pressed Stop has its notice", func(t *testing.T) {
+		g := newRig(t, KindCode, _engine, `{"goal":"Add a.txt"}`)
+		if err := g.st.AddMessage(t.Context(), g.bot, "m1", "do it"); err != nil {
+			t.Fatal(err)
+		}
+		if started, err := g.st.StartQueued(t.Context(), 1, 1); err != nil || len(started) != 1 {
+			t.Fatalf("started %v, %v", started, err)
+		}
+		j := g.job()
+		leave(t, g.r, j.ID, map[string]string{"report.md": "x\n"})
+		if _, _, err := g.r.Stop(t.Context(), g.bot, j.ID); err != nil {
+			t.Fatal(err)
+		}
+		updates, wakes := 0, 0
+		g.updated = func() { updates++ }
+		g.r.wake = func(int64) { wakes++ }
+
+		g.r.finish(t.Context(), j, store.JobEnd{State: store.JobDone, Report: _succeeded})
+
+		chat, err := g.st.Chat(t.Context(), g.bot, 40)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var notices []string
+		for _, n := range chat.Notices {
+			notices = append(notices, n.After+" "+n.Tool+" "+n.File)
+		}
+		if want := []string{"m1 job artifacts/report.md"}; !slices.Equal(notices, want) {
+			t.Errorf("the chat's notices %q, want %q", notices, want)
+		}
+		if updates != 1 || wakes != 0 || g.job().State != store.JobStopped {
+			t.Errorf("%d redraws, %d wakes, the job %s; want the chat redrawn once, no wake and it stopped",
+				updates, wakes, g.job().State)
+		}
+	})
+}

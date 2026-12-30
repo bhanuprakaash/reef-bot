@@ -240,6 +240,9 @@ carry instructions.
 - **The clone is made as the job leaves the queue,** so a queued job holds none, and afresh while the
   job has no session: every ref, no hard link into the owner's repo, the identity in the repo's
   config, and the repo's own `origin`.
+- **A job's session is stored at the model's first reply,** not at `init`: `claude` writes a session
+  it can resume only a moment later. A restart before that starts the job again from its brief, with
+  nothing lost, as no tool has run; a job stopped or stuck before it has no session to follow up.
 - **Only the job's branch comes back,** as each session ends, however it ends short of a quit, and
   before the folder is removed. No git runs in the folder once the job has it: alternates or a link
   there would carry in what the job's sandbox may not read. Reef reads the branch's sha and copies
@@ -269,8 +272,8 @@ carry instructions.
 - **A research job has only `WebSearch` and `WebFetch`** and holds none of the bot's memory.
 - **Each start removes the job and `<id>-artifacts` folders no job row names, and the verifier
   checkouts in the temp folder of this home's jobs, one cut off in its verifier too:** the temp folder
-  is shared with other reefds, so a checkout of an id this home lacks stays. Deleting a bot removes
-  its jobs' folders and logs.
+  is shared with other reefds, so a checkout of an id this home lacks stays. Each start removes the
+  job logs no row names too. Deleting a bot removes its jobs' folders and logs.
 - **A bot's snapshot holds its queued and running jobs and its 25 newest,** with the count of all;
   the rest page through `GET /api/bots/{bot}/jobs`. A job's change redraws its own bot's chat only,
   and a bot with a queued job when the queue moves.
