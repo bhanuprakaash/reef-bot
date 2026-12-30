@@ -203,6 +203,10 @@ export async function stopJob(botId: number, jobId: string): Promise<void> {
   await request("POST", `/api/bots/${botId}/jobs/${jobId}/stop`);
 }
 
+export async function showNotSaved(botId: number, jobId: string, run: number): Promise<void> {
+  await request("POST", `/api/bots/${botId}/jobs/${jobId}/not-saved/${run}/show`);
+}
+
 export async function sendMessage(botId: number, req: SendRequest): Promise<void> {
   await request("POST", `/api/bots/${botId}/messages`, req);
 }

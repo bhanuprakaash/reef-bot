@@ -2,8 +2,8 @@
 // works in a sandbox, in a clone of its own; an explore job reads the repo's folder; a research
 // job has an empty folder and no sandbox. It runs inside reefd and outside the bots' run loop;
 // a job's end is an event that wakes its bot. The tools the bot has are tools.go, a job's session
-// is work.go, which makes a code job's clone as the job leaves the queue (git.go), and the repo it
-// names is start.go.
+// is work.go, which makes a code job's clone as the job leaves the queue (git.go), the repo it
+// names is start.go, and the files of a job that no artifact takes are notsaved.go.
 package jobs
 
 import (
@@ -30,7 +30,7 @@ import (
 // the rest are queued. Code jobs are heavy, so the others start beside them.
 const _codeSlots, _otherSlots = 3, 2
 
-// _tidyAfter is how long a job's folder stays once it has ended.
+// _tidyAfter is how long a job's folder, and what it left in not-saved, stay once it has ended.
 const _tidyAfter = 3 * 24 * time.Hour
 
 var (
@@ -62,6 +62,7 @@ type Runner struct {
 	// it may; err is a failed read.
 	allowed func(ctx context.Context, bot int64, kind string) (why string, err error)
 	log     *slog.Logger
+	leaving sync.Mutex // held over each move of a job's files to not-saved
 
 	mu     sync.Mutex // guards the fields below; held across a store change and the launch it goes with
 	ctx    context.Context
@@ -127,7 +128,8 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 // RemoveStrays removes, before any job runs, each job and artifacts folder beside the home that
 // no job row names; and each verifier checkout in the temp folder of a job this home
 // has, one cut off in its verifier too. The temp folder is shared with other reefds, so a checkout
-// of a job this home doesn't have is not ours to remove.
+// of a job this home doesn't have is not ours to remove. A stopped job's files folder still there,
+// reefd having been killed before it was swept, is swept first.
 func (r *Runner) RemoveStrays(ctx context.Context) error {
 	dirs, err := os.ReadDir(r.home + "-worktrees")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -144,6 +146,18 @@ func (r *Runner) RemoveStrays(ctx context.Context) error {
 			continue
 		}
 		if err := os.RemoveAll(r.worktree(d.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	stopped, err := r.st.StoppedJobs(ctx)
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	for _, j := range stopped {
+		if _, err := os.Lstat(r.jobFiles(j)); err != nil {
+			continue
+		}
+		if err := r.sweep(ctx, j, r.jobFiles(j), true); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -438,10 +452,10 @@ func (r *Runner) removeFolder(ctx context.Context, j store.Job) error {
 	return os.RemoveAll(dir)
 }
 
-// Tidy removes the folders of the bot's jobs that ended more than three days before now, branches
-// kept. It holds mu only to choose them: each is marked active with one placeholder session until
-// its removal ends, so FollowUp refuses it and StopBot waits for it, while Stop and starts don't
-// wait for git.
+// Tidy removes the folders of the bot's jobs that ended more than three days before now, and what
+// they left in not-saved, branches kept. It holds mu only to choose them: each is marked active with
+// one placeholder session until its removal ends, so FollowUp refuses it and StopBot waits for it,
+// while Stop and starts don't wait for git.
 func (r *Runner) Tidy(ctx context.Context, bot int64, now time.Time) error {
 	held := &session{cancel: func(error) {}, started: now, done: make(chan struct{})}
 	r.mu.Lock()
@@ -450,7 +464,9 @@ func (r *Runner) Tidy(ctx context.Context, bot int64, now time.Time) error {
 		r.mu.Unlock()
 		return err
 	}
-	js = slices.DeleteFunc(js, func(j store.Job) bool { return r.active[j.ID] != nil || !r.holdsWorktree(j.ID) })
+	js = slices.DeleteFunc(js, func(j store.Job) bool {
+		return r.active[j.ID] != nil || !r.holdsWorktree(j.ID) && len(r.notSavedRuns(j)) == 0
+	})
 	for _, j := range js {
 		r.active[j.ID] = held
 	}
@@ -466,6 +482,11 @@ func (r *Runner) Tidy(ctx context.Context, bot int64, now time.Time) error {
 		close(held.done)
 	}()
 	for _, j := range js {
+		for _, n := range r.notSavedRuns(j) {
+			if err := os.RemoveAll(r.runFolder(j, n.Run)); err != nil {
+				return err
+			}
+		}
 		if err := r.removeFolder(ctx, j); err != nil {
 			return err
 		}

@@ -353,7 +353,7 @@ func (r *Runner) list(ctx context.Context, bot int64, access Access, cursor *str
 }
 
 func (r *Runner) show(ctx context.Context, bot int64, id, part string, cursor *string) protocol.CallToolResult {
-	j, ok, err := r.st.Job(ctx, bot, id)
+	j, ok, err := r.settled(ctx, bot, id)
 	switch {
 	case err != nil:
 		return r.failed("read the job", err)

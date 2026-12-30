@@ -40,3 +40,4 @@ lives with the evals, not here.
 - `art.35` An opened page can't take its frame to another site.
 - `art.36` Closing an artifact while it is being deleted goes back one page, and the delete still happens.
 - `art.37` The search in Profile › Artifacts finds artifacts by name, in any case, among all the bot has, not only those loaded; what it finds pages with Show more, and with nothing found it says so with Clear search.
+- `art.40` A job that replaces an artifact differing from its last commit commits that first: History shows the owner's edit as "You updated <name>" ("You added <name>" for a file they made), readable as it was, then the job's version. When that commit fails the owner's file stays and the job's is not saved.

@@ -59,6 +59,9 @@ generated from it.
 	GET  /api/bots/{bot}/jobs/{job}  JobDetail of one of the bot's jobs; 404
 	POST /api/bots/{bot}/jobs/{job}/stop  stops a queued or running job -> 204, also when it
 	                               already ended; 404
+	POST /api/bots/{bot}/jobs/{job}/not-saved/{run}/show  opens in Finder the folder of what that run of
+	                               the job left that is no artifact -> 204; 404 for no such job or a run
+	                               with no such folder
 	POST /api/bots/{bot}/cards/{card}  AnswerCard -> 200 Card as it ended; a card no longer
 	                               pending comes back unchanged and nothing is done; 404
 	POST /api/bots/{bot}/timers    NewRoutine -> 201 Timer; 400 Error on a blank name or prompt, a
@@ -719,6 +722,17 @@ export interface JobDetail {
    * will start on as the settings are now. "" for a job from before it was kept.
    */
   model: string;
+  /**
+   * NotSaved is what the job's runs left that is no artifact and is still kept, newest run first.
+   */
+  not_saved: NotSaved[];
+}
+/**
+ * NotSaved is what one run of a job left that is no artifact: the names in its folder.
+ */
+export interface NotSaved {
+  run: number /* int */;
+  files: string[];
 }
 /**
  * JobCheck is one check of a job and its exit code; Exit is null when it never ran.

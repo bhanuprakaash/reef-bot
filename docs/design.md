@@ -273,6 +273,10 @@ carry instructions.
   and a bot with a queued job when the queue moves.
 - **The nightly tidy's folder removal never holds up `Stop` or a start;** a `follow_up` refuses a
   job whose folder it is removing, and a bot delete waits for it.
+- **What no artifact takes of a job's files is moved, not deleted,** to
+  `bots/<id>/not-saved/<job>-run<n>/`: links as links, gone with the tidy, moved to `deleted/` with
+  the bot. A bot keeps at most 250 MB there; what would pass that is deleted and named. The job's
+  folder is removed only when every move succeeded.
 
 ## Artifacts
 
@@ -283,8 +287,9 @@ carry instructions.
 - **The artifacts folder is a git repo with none of the owner's git settings, file names never read
   as patterns, and no remote.** An SVG shows only through `<img>`, never inline or in a frame.
 - **A job adds artifacts or updates one in place, a new version in its history, never deletes one;**
-  files opened no-follow, regular, size-capped, up to the bot's artifact budget. Only the owner
-  deletes one, as a commit, so its history stays.
+  files opened no-follow, regular, size-capped, up to the bot's artifact budget. An owner's edit not
+  yet committed is committed before a job replaces the file. Only the owner deletes one, as a commit,
+  so its history stays.
 - **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest.
 - **An HTML artifact runs in a sealed frame, and only once opened:** in its dialog
   `sandbox="allow-scripts"`, never `allow-same-origin`, with our CSP. On its card no

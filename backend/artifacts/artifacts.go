@@ -126,6 +126,12 @@ type Change struct {
 	Added bool
 }
 
+// NotSaved is the folder, beside the bot's artifacts folder in home, of the files its jobs left that
+// are no artifacts.
+func NotSaved(home string, botID int64) string {
+	return filepath.Join(home, "bots", strconv.FormatInt(botID, 10), "not-saved")
+}
+
 // Dir is the bot's artifacts folder.
 func (a *Artifacts) Dir(botID int64) string {
 	return filepath.Join(a.home, "bots", strconv.FormatInt(botID, 10), "artifacts")
@@ -216,8 +222,11 @@ func (a *Artifacts) Detail(botID int64, name string) (api.ArtifactDetail, error)
 		History: make([]api.ArtifactVersion, 0, len(commits)),
 	}
 	for _, c := range commits {
-		d.History = append(d.History, api.ArtifactVersion{
-			Version: c.sha, At: c.at, Change: strings.TrimPrefix(_job.ReplaceAllString(c.subject, ""), "bot: ")})
+		change := strings.TrimPrefix(_job.ReplaceAllString(c.subject, ""), "bot: ")
+		if edit, ok := strings.CutPrefix(change, "owner: "); ok { // "Added <name>" or "Updated <name>"
+			change = "You " + strings.ToLower(edit[:1]) + edit[1:]
+		}
+		d.History = append(d.History, api.ArtifactVersion{Version: c.sha, At: c.at, Change: change})
 	}
 	if n := len(d.History); n > 0 {
 		d.Updated, d.Created = d.History[0].At, d.History[n-1].At
@@ -344,9 +353,10 @@ func (a *Artifacts) commitFile(ctx context.Context, dir, name, by string) (verb 
 // Add writes content as the bot's artifact name and commits it as "job <job>: Added <name>", or
 // "job <job>: Updated <name>" when the artifact is there: the new bytes replace the file, so its History
 // gains a version and no copy is made. The name is made safe (SafeName) and is the name the folder
-// already has for it in another case. Content already as committed makes no commit. It returns the
-// name it used. A failure to copy leaves nothing; a failure of git leaves the file in the folder and
-// returns an error that wraps ErrNotCommitted.
+// already has for it in another case. Content already as committed makes no commit. What the file
+// there holds beyond its last commit is committed first (commitEdit). It returns the name it used. A
+// failure to copy, or of that first commit, leaves the folder's files as they were; a failure of git
+// after that leaves the new file in the folder and returns an error that wraps ErrNotCommitted.
 func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (string, error) {
 	fold := a.folder(botID)
 	fold.change.Lock()
@@ -368,6 +378,9 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 		err = ErrTooBig
 	}
 	if err = errors.Join(err, f.Close()); err == nil {
+		err = a.commitEdit(ctx, dir, name, tmp)
+	}
+	if err == nil {
 		err = os.Rename(tmp, filepath.Join(dir, name))
 	}
 	if err != nil {
@@ -380,6 +393,36 @@ func (a *Artifacts) Add(botID int64, job, name string, content io.Reader) (strin
 	}
 	a.track(dir, name, false)
 	return name, nil
+}
+
+// commitEdit commits what the file name holds beyond its last commit, before the bytes of tmp replace
+// it: the owner's edit, as "owner: Updated <name>" or "owner: Added <name>", or, for a name on the
+// uncommitted list, a job's text, with no "owner: ". It does nothing when there is no such file, or it
+// holds the same bytes: the job's own commit must take those, or MadeByJob would not count them as a
+// job's.
+func (a *Artifacts) commitEdit(ctx context.Context, dir, name, tmp string) error {
+	if _, err := a.file(dir, name); err != nil || !a.differs(ctx, dir, name) {
+		return nil
+	}
+	old, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return fmt.Errorf("read what is there: %w", err)
+	}
+	if body, err := os.ReadFile(tmp); err == nil && bytes.Equal(old, body) {
+		return nil
+	}
+	by := "owner: "
+	if a.uncommitted(dir, name) {
+		by = ""
+	}
+	_, err = a.commitFile(ctx, dir, name, by)
+	return err
+}
+
+// differs is whether the file name is not as last committed, true also when git can't tell.
+func (a *Artifacts) differs(ctx context.Context, dir, name string) bool {
+	out, err := a.git(ctx, dir, "status", "--porcelain", "--", name)
+	return err != nil || len(out) > 0
 }
 
 // _uncommitted is the file in the repo's .git folder, out of the bot's reach, that lists the names a
@@ -424,8 +467,7 @@ func (a *Artifacts) MadeByJob(botID int64, path string) bool {
 	if err != nil || len(commits) == 0 || jobIn(commits) != "" {
 		return true
 	}
-	out, err := a.git(context.Background(), dir, "status", "--porcelain", "--", name)
-	return err != nil || len(out) > 0
+	return a.differs(context.Background(), dir, name)
 }
 
 // Delete removes the artifact name with a commit "owner: Removed <name>", or just the file when it
@@ -462,13 +504,23 @@ func (a *Artifacts) Delete(botID int64, name string) error {
 }
 
 // Retire moves the bot's artifacts folder to deleted/<id>-<time>-artifacts/ in the home, with a
-// number after it when that name is taken. It does nothing when the bot has no folder.
+// number after it when that name is taken. The bot's NotSaved folder goes into it first, the
+// artifacts folder being made when there is none. It does nothing when the bot has neither.
 func (a *Artifacts) Retire(botID int64, at time.Time) error {
 	f := a.folder(botID)
 	f.change.Lock()
 	defer f.change.Unlock()
 	defer f.changed()
-	src := a.Dir(botID)
+	src, left := a.Dir(botID), NotSaved(a.home, botID)
+	if _, err := os.Stat(left); err == nil {
+		if err := os.MkdirAll(src, 0o700); err != nil {
+			return fmt.Errorf("create artifacts folder: %w", err)
+		}
+		// No artifact has this name: SafeName allows no parenthesis.
+		if err := os.Rename(left, filepath.Join(src, "(not saved)")); err != nil {
+			return fmt.Errorf("move files not saved: %w", err)
+		}
+	}
 	if _, err := os.Stat(src); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	} else if err != nil {
@@ -671,7 +723,7 @@ func (a *Artifacts) git(ctx context.Context, dir string, args ...string) ([]byte
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "user.name=Reef",
 		"-c", "user.email=reef@localhost", "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
-		"-c", "core.fsmonitor=false"}, args...)...)
+		"-c", "core.fsmonitor=false", "-c", "core.excludesFile=/dev/null"}, args...)...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = _gitGrace
 	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",

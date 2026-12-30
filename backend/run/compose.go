@@ -1765,6 +1765,12 @@ func (wk *Worker) StopJob(ctx context.Context, botID int64, id string) error {
 	return err
 }
 
+// NotSavedFolder is the folder of what a run of the bot's job left that is no artifact. ErrNoJob when
+// it has no job by this id, or the run has no such folder.
+func (wk *Worker) NotSavedFolder(ctx context.Context, botID int64, id string, run int) (string, error) {
+	return wk.jobs.NotSavedFolder(ctx, botID, id, run)
+}
+
 // Repos are the repos a job may work in.
 func (wk *Worker) Repos(ctx context.Context) ([]api.Repo, error) {
 	repos, err := wk.store.Repos(ctx)

@@ -5,6 +5,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"os"
 
 	"reefbot/api"
 	"reefbot/store"
@@ -27,7 +28,7 @@ func Row(j store.Job) api.Job {
 
 // Detail is the bot's job as its dialog shows it. ErrNoJob when the bot has none by this id.
 func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetail, error) {
-	j, ok, err := r.st.Job(ctx, bot, id)
+	j, ok, err := r.settled(ctx, bot, id)
 	switch {
 	case err != nil:
 		return api.JobDetail{}, err
@@ -44,8 +45,46 @@ func (r *Runner) Detail(ctx context.Context, bot int64, id string) (api.JobDetai
 	}
 	return api.JobDetail{
 		Job: Row(j), Branch: j.Branch, Report: j.Report, Error: j.Error, Verdict: j.Verdict, Checks: checks(j.Checks),
-		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo, Model: model,
+		Push: j.Push, PR: j.PR, USD: j.USD, Runs: j.RunNo, Model: model, NotSaved: r.notSavedRuns(j),
 	}, nil
+}
+
+// settled is the bot's job, a stopped one once its session is over: the session's end moves the files it
+// left and adds them to its report, and both the dialog and a bot that called stop read the job at once.
+func (r *Runner) settled(ctx context.Context, bot int64, id string) (j store.Job, ok bool, err error) {
+	j, ok, err = r.st.Job(ctx, bot, id)
+	if err != nil || !ok || j.State != store.JobStopped {
+		return j, ok, err
+	}
+	r.mu.Lock()
+	s := r.active[id]
+	r.mu.Unlock()
+	if s == nil {
+		return j, ok, nil
+	}
+	select {
+	case <-s.done:
+	case <-ctx.Done():
+		return j, false, context.Cause(ctx)
+	}
+	return r.st.Job(ctx, bot, id)
+}
+
+// NotSavedFolder is the folder of what that run of the bot's job left that is no artifact. ErrNoJob
+// when the bot has no job by this id, or the run has no such folder.
+func (r *Runner) NotSavedFolder(ctx context.Context, bot int64, id string, run int) (string, error) {
+	j, ok, err := r.st.Job(ctx, bot, id)
+	switch {
+	case err != nil:
+		return "", err
+	case !ok:
+		return "", ErrNoJob
+	}
+	dir := r.runFolder(j, run)
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return "", ErrNoJob
+	}
+	return dir, nil
 }
 
 // Page is up to _paged of the bot's jobs as the side panel lists them, newest first, older than the job
