@@ -1,5 +1,5 @@
 // Package briefs is what a timer run tells the owner: the notify_owner tool, whose text is the only
-// thing of the run that reaches them, the brief status lines Reef adds to a brief, and the words of a
+// prose of the run that reaches them, the brief status lines Reef adds to a brief, and the words of a
 // routine that couldn't run.
 package briefs
 
@@ -114,6 +114,9 @@ func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallTool
 		if !_itemID.MatchString(it.ID) {
 			return answer(`item id "`+it.ID+`" must match `+_itemID.String()+`: nothing was queued`, true)
 		}
+		if it.Status != "open" && it.Status != "resolved" {
+			return answer(`item status "`+it.Status+`" must be open or resolved: nothing was queued`, true)
+		}
 	}
 	s.texts = append(s.texts, strings.TrimSpace(in.Text))
 	s.Items = append(s.Items, in.Items...)
@@ -121,7 +124,7 @@ func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallTool
 }
 
 // _itemID is the pattern of an item's id in notify_owner's schema. The engine serves our tools
-// without checking their input against it, so it is checked here.
+// without checking their input against it, so Call checks the id and the status.
 var _itemID = regexp.MustCompile(`^(slack|gmail):\S+$`)
 
 func answer(text string, isError bool) protocol.CallToolResult {
@@ -137,8 +140,8 @@ func (s *Staged) Text() string {
 }
 
 // Lines are the brief status lines Reef puts at the top of a brief, in zone: the late line, then the
-// failed line, then the half-read line, then the skipped line. A routine has one late line at most:
-// the Mac's sleep when it fired late, else the queue or a rate limit when its run started late. A
+// failed line, then the half-read line, then the skipped line, then one for each item the run closed.
+// A routine has one late line at most: the Mac's sleep when it fired late, else the queue or a rate limit when its run started late. A
 // follow-up's brief has no late line, and its others say nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}
@@ -177,6 +180,9 @@ func Lines(b store.Brief, zone string) []string {
 	skipped := slices.DeleteFunc(slices.Clone(b.Skipped), func(s string) bool { return slices.Contains(b.Failed, s) })
 	if len(skipped) > 0 {
 		lines = append(lines, names(skipped)+" had messages from more than 7 days ago; I skipped those.")
+	}
+	for _, summary := range b.Closed {
+		lines = append(lines, "Closed: "+summary)
 	}
 	return lines
 }

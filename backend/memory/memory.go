@@ -296,8 +296,17 @@ func (m *Memory) edit(botID int64, in json.RawMessage, c *change) protocol.CallT
 		return fail(why)
 	}
 	if c.tidy {
-		if why := dropped(base, body, after); why != "" {
+		orig, copied, kept, err := beforeTidy(path, body)
+		if err != nil {
+			return m.broke("save", base, err)
+		}
+		if why := dropped(base, orig, body, after); why != "" {
 			return fail(why)
+		}
+		if !kept {
+			if err := write(copied, body); err != nil {
+				return m.broke("save", base, err)
+			}
 		}
 	}
 	if err := c.put(path, base, after); err != nil {

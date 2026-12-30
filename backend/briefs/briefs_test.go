@@ -69,6 +69,12 @@ func TestLines(t *testing.T) {
 				"Gmail had more than I read this time; the next brief picks up the rest.",
 				"Slack had messages from more than 7 days ago; I skipped those.",
 			}},
+		{"briefs.38 closed items come after the other lines", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due,
+			Skipped: []string{"slack"}, Closed: []string{"Lena waits for the invoice", "p99 on /charge"}}, "Asia/Tokyo",
+			[]string{"Slack had messages from more than 7 days ago; I skipped those.",
+				"Closed: Lena waits for the invoice", "Closed: p99 on /charge"}},
+		{"briefs.38 a follow-up says what it closed", store.Brief{Kind: api.TimerFollowup, Due: due, Fired: due,
+			Closed: []string{"Lena waits for the invoice"}}, "Asia/Tokyo", []string{"Closed: Lena waits for the invoice"}},
 		{"briefs.31 a source that failed is not also skipped", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due,
 			Failed: []string{"slack"}, Skipped: []string{"slack"}}, "Asia/Tokyo",
 			[]string{"Couldn't read Slack this time, so this doesn't cover it; the next brief will."}},
@@ -84,6 +90,15 @@ func TestLines(t *testing.T) {
 
 func TestStaged_itemIDs(t *testing.T) {
 	t.Parallel()
+	t.Run("briefs.38 notify_owner refuses an item whose status is neither open nor resolved, and queues nothing", func(t *testing.T) {
+		s := NewStaged(nil)
+		res := s.Call("Sam", protocol.CallToolParams{Server: Server, Tool: "notify_owner", Input: json.RawMessage(
+			`{"text":"Lena is waiting.","items":[{"id":"gmail:t_lena","summary":"Lena asked","status":"done"}]}`)})
+		want := `item status "done" must be open or resolved: nothing was queued`
+		if !res.IsError || res.Content[0].Text != want || s.Text() != "" || len(s.Items) != 0 {
+			t.Errorf("got %+v, staged %q %v; want refused with %q and nothing staged", res, s.Text(), s.Items, want)
+		}
+	})
 	t.Run("briefs.18 notify_owner refuses an item id off the pattern, and queues a good one", func(t *testing.T) {
 		call := func(s *Staged, id string) protocol.CallToolResult {
 			return s.Call("Sam", protocol.CallToolParams{Server: Server, Tool: "notify_owner", Input: json.RawMessage(
