@@ -32,7 +32,7 @@ const Slack = "slack"
 var All = []string{Slack, GitHub}
 
 const (
-	_signedOut       = "Slack's sign-in expired: sign in again in Settings › Connections."
+	_signedOut       = "Slack isn't signed in: sign in under Settings › Connections."
 	_githubSignedOut = "GitHub's sign-in expired: sign in again in Settings › Connections."
 	// SlackDown is the line for a run of a signed-in bot with Slack on that got none of it.
 	SlackDown = "Couldn't reach Slack: this reply has nothing from it."

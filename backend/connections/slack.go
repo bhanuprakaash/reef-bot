@@ -188,7 +188,7 @@ func (c *Connections) CompleteSlack(ctx context.Context, state, code, denied str
 	}
 	switch {
 	case denied != "":
-		c.slackError = "Slack's sign-in was refused: " + denied
+		c.slackError = "Slack didn't allow the sign-in."
 	case err != nil:
 		c.log.Warn("Slack sign-in failed", "err", err)
 		c.slackError = "Slack's sign-in didn't finish: connect Slack again."

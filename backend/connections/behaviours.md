@@ -9,7 +9,7 @@ lives with the evals, not here.
 - `slack.2` Slack's own write tools are hidden; a tool outside the allowed reads and our servers is denied.
 - `slack.3` Each Slack read shows its status sentence, with the channel's name once a result has named it ("Checking #eng…"), else "a channel".
 - `slack.4` A long channel reads to the end through the connector's cursor pages.
-- `slack.5` A run without a Slack sign-in is told so in `<known>` and adds no line to the reply, and the run after the owner signs in has Slack. A sign-in that worked and is lost gives the next reply the "sign in again in Settings › Connections" line, once; one the owner ended gives none.
+- `slack.5` A run without a Slack sign-in is told so in `<known>` and adds no line to the reply, and the run after the owner signs in has Slack. A sign-in that worked and is lost gives the next reply the "Slack isn't signed in" line, once; one the owner ended gives none.
 - `slack.6` Turning a connection on or off for a bot starts a new session on its next run.
 - `slack.7` After a session reads Slack, `set_persona` during setup becomes a card, also in a later resumed run.
 - `slack.8` A new bot has no connections; Profile turns Slack on and off.
@@ -21,7 +21,7 @@ lives with the evals, not here.
 - `slack.14` The send run has Slack's send loaded in its request, and no ToolSearch.
 - `slack.16` A Slack tool on neither list has no schema in the request, and a call to it is denied at the gate.
 - `slack.17` Connect signs the owner in to Slack in the browser, with PKCE and no client secret, and keeps the token in the keychain under an entry named for the home (`slack:<home>`).
-- `slack.18` The browser's return needs no cookie. A wrong or reused state is refused and leaves the open sign-in alone, one over 10 minutes old is dropped, and a refusal at Slack shows its reason on the row.
+- `slack.18` The browser's return needs no cookie. A wrong or reused state is refused and leaves the open sign-in alone, one over 10 minutes old is dropped, and a refusal at Slack shows on the row.
 - `slack.19` A due token is refreshed before a run, once for all who need it. A token or refresh that Slack rejects drops the sign-in, and the next reply gets the sign-in line, once.
 - `slack.20` Sign out deletes the token; the bots keep their Slack switch.
 

@@ -959,13 +959,13 @@ test("settings.36 Connections shows Slack's error and GitHub's", async ({ page, 
   await page.route("**/api/connections", (route) =>
     route.fulfill({
       json: [
-        { name: "slack", status: "failed", error: "Slack's sign-in was refused: access_denied" },
+        { name: "slack", status: "failed", error: "Slack didn't allow the sign-in." },
         { name: "github", status: "missing", error: "GitHub's code ran out." },
       ],
     }),
   );
   const dialog = await settings(page, reef, "Connections");
   const problem = dialog.getByRole("alert");
-  await expect(problem).toContainText("Slack's sign-in was refused: access_denied");
+  await expect(problem).toContainText("Slack didn't allow the sign-in.");
   await expect(problem).toContainText("GitHub's code ran out.");
 });

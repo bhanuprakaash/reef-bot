@@ -23,7 +23,7 @@ import (
 	"reefbot/internal/fakeslack"
 )
 
-const _signIn = "Slack's sign-in expired: sign in again in Settings › Connections."
+const _signIn = "Slack isn't signed in: sign in under Settings › Connections."
 
 func slackTools(names []string) []string {
 	return slices.DeleteFunc(slices.Clone(names), func(n string) bool {
@@ -358,7 +358,7 @@ func TestSlack(t *testing.T) {
 		}
 	})
 
-	t.Run("slack.18 a wrong or reused state is refused and leaves the open sign-in alone, and a refusal shows its reason", func(t *testing.T) {
+	t.Run("slack.18 a wrong or reused state is refused and leaves the open sign-in alone, and a refusal shows on the row", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		slack := fakeslack.New(t, fakeslack.Config{})
@@ -422,7 +422,7 @@ func TestSlack(t *testing.T) {
 		if status, body := follow(back(r).String()); status != http.StatusBadRequest || body != refused {
 			t.Errorf("a refusal at Slack: %d %q", status, body)
 		}
-		want := api.Connection{Name: "slack", Status: "missing", Error: "Slack's sign-in was refused: access_denied"}
+		want := api.Connection{Name: "slack", Status: "missing", Error: "Slack didn't allow the sign-in."}
 		if got := r.connections(t)[0]; got != want {
 			t.Errorf("after a refusal Slack is %+v, want %+v", got, want)
 		}
