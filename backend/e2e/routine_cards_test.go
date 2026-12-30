@@ -35,11 +35,12 @@ func TestRoutineCards(t *testing.T) {
 
 	shapes := func(t *testing.T) *deck {
 		d := newDeck(t)
+		d.readOutside(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		return d
 	}
 
-	t.Run("timers.19 set_routine for a new routine makes a card and writes nothing", func(t *testing.T) {
+	t.Run("timers.67 set_routine for a new routine makes a card and writes nothing", func(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
 		snap := d.ask(t, "brief me every weekday at 8:30", setRoutine("Morning brief", "weekdays 08:30", _brief, ""))
@@ -105,7 +106,7 @@ func TestRoutineCards(t *testing.T) {
 		d.wantRoutine(t, api.Timer{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay, Next: slot(true, 8, 30)})
 	})
 
-	t.Run("timers.19 a change shows the routine as it was, and writes nothing", func(t *testing.T) {
+	t.Run("timers.67 a change shows the routine as it was, and writes nothing", func(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _ownWay})
@@ -136,7 +137,7 @@ func TestRoutineCards(t *testing.T) {
 			Prompt: "Read #eng and #ops each morning.", Next: slot(false, 9, 15)})
 	})
 
-	t.Run("timers.19 a routine can be paused", func(t *testing.T) {
+	t.Run("timers.67 a routine can be paused", func(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."})
@@ -152,7 +153,7 @@ func TestRoutineCards(t *testing.T) {
 			Prompt: "Read #eng and #ops each morning.", Paused: true})
 	})
 
-	t.Run("timers.19 a routine can be renamed, and unpausing sets its next slot", func(t *testing.T) {
+	t.Run("timers.67 a routine can be renamed, and unpausing sets its next slot", func(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "daily 09:15",
@@ -173,7 +174,7 @@ func TestRoutineCards(t *testing.T) {
 		}
 	})
 
-	t.Run("timers.19 a routine can be removed", func(t *testing.T) {
+	t.Run("timers.67 a routine can be removed", func(t *testing.T) {
 		t.Parallel()
 		d := shapes(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Dawn brief", Schedule: "daily 09:15", Prompt: "Read #eng and #ops each morning."})
@@ -211,6 +212,7 @@ func TestRoutineCards(t *testing.T) {
 	t.Run("timers.20 a routine is written once across a reefd restart, and a click it was stopped in is never done", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		evening := newest(t, d.ask(t, "evening", setRoutine("Evening brief", "daily 18:00", "Say goodnight.", "")))
 		night := newest(t, d.ask(t, "night", setRoutine("Night brief", "daily 23:00", "Say sleep well.", "")))
 		d.set(t, evening, `{"accept":true}`)
@@ -244,6 +246,7 @@ func TestRoutineCards(t *testing.T) {
 	t.Run("timers.31 Set it in one tab shows the routine in every open tab", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		card := newest(t, d.ask(t, "brief me every weekday at 8:30", setRoutine("Morning brief", "weekdays 08:30", _brief, "")))
 		other := d.r.watch(t)
 		other.until(t, "the other tab's first snapshot", first)
@@ -256,6 +259,7 @@ func TestRoutineCards(t *testing.T) {
 	t.Run("timers.22 an owner edit in Work makes a pending card stale, and Set it then writes nothing", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		lunch := d.r.newRoutine(t, api.NewRoutine{Name: "Lunch", Schedule: "daily 12:00", Prompt: "Order food."})
 
@@ -299,16 +303,17 @@ func TestRoutineCards(t *testing.T) {
 		again.ID = "toolu_2"
 		// Run 1 proposes and then hits a server error; the owner clicks Set it while it waits; run 2
 		// proposes the same change again.
+		d.readOutside(t)
 		d.fake.Queue(fakeapi.Reply{Tool: &set}, fakeapi.Reply{Status: http.StatusInternalServerError})
-		d.r.send(t, "m1", "brief me")
+		d.r.send(t, "m2", "brief me")
 		waiting := d.feed.until(t, "the card shows while the message waits", func(s api.Snapshot) bool {
-			return s.Running == nil && len(s.Cards) == 1 && len(s.Messages) == 1 && s.Messages[0].Status == api.StatusPending
+			return s.Running == nil && len(s.Cards) == 1 && len(s.Messages) == 3 && s.Messages[2].Status == api.StatusPending
 		})
 		if got := d.set(t, waiting.Cards[0], `{"accept":true}`); got.State != api.CardDone {
 			t.Fatalf("click: %+v", got)
 		}
 		d.fake.Queue(fakeapi.Reply{Tool: &again}, fakeapi.Reply{Text: "Already set."})
-		snap := d.feed.until(t, "the retry commits", committed(2))
+		snap := d.feed.until(t, "the retry commits", committed(4))
 
 		if len(snap.Cards) != 1 || snap.Cards[0].ID != waiting.Cards[0].ID || snap.Cards[0].State != api.CardDone {
 			t.Errorf("cards %+v, want only the first, done", snap.Cards)
@@ -323,6 +328,7 @@ func TestRoutineCards(t *testing.T) {
 	t.Run("timers.35 a routine's id from <timers> as the name means that routine, which keeps its name", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		morning := d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _brief})
 
 		snap := d.ask(t, "move my morning brief to 9",
@@ -342,6 +348,7 @@ func TestRoutineCards(t *testing.T) {
 	t.Run("timers.65 instructions the run hasn't read are not replaced: it is told them once, then a rewrite is a card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		d.r.newRoutine(t, api.NewRoutine{Name: "Morning brief", Schedule: "weekdays 08:30", Prompt: _brief})
 		rewrite := setRoutine("Morning brief", "weekdays 09:00", "Catch me up on everything.", "")
 
@@ -372,6 +379,7 @@ func TestRoutineCards(t *testing.T) {
 	t.Run("timers.24 a newer set_routine for the same routine replaces its older pending card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		older := newest(t, d.ask(t, "brief me", setRoutine("Morning brief", "weekdays 08:30", _brief, "")))
 		snap := d.ask(t, "no, daily", setRoutine("morning BRIEF", "daily 09:00", "Newer.", ""),
 			setRoutine("Standup", "weekdays 09:00", "Summarise Slack.", ""))

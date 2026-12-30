@@ -293,6 +293,7 @@ func TestFollowups(t *testing.T) {
 			Name: "Weekly", Schedule: "daily 17:00", Prompt: "Summarise the week.", Paused: true})
 		_, written, stamp := inDays(2)
 		snap := d.ask(t, "check on Ravi", scheduleCall("check-ravi", written, "Did Ravi reply?"),
+			slackCall("read_channel", `{"channel_id":"eng"}`),
 			call{"mcp__routines__set_routine",
 				`{"name":"Evening brief","schedule":"daily 18:00","prompt":"Say goodnight."}`})
 		f := followups(snap)[0]

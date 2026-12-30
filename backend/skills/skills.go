@@ -228,43 +228,28 @@ func (s *Skills) Unknown(botID int64, names []string) string {
 	return ""
 }
 
-// Save writes the skill, replacing the bot's skill of that name whole, and reports whether the file
-// changed: a save of what is already there writes nothing.
-func (s *Skills) Save(botID int64, sk Skill) (changed bool, err error) {
-	if err := Validate(sk); err != nil {
-		return false, err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	body := render(sk)
-	old, err := s.raw(botID, sk.Name)
-	if err != nil || old == body {
-		return false, err
-	}
-	return true, s.put(botID, sk)
-}
-
 // Same is whether raw, a skill's whole SKILL.md, is what saving sk would write.
 func Same(sk Skill, raw string) bool { return raw == render(sk) }
 
-// Apply writes the skill a card proposed, unless its file is no longer old, the whole SKILL.md the
-// card read: then ErrChanged and nothing is written.
-func (s *Skills) Apply(botID int64, sk Skill, old string) error {
+// Apply writes the skill a card proposed and returns the SKILL.md it now is, unless its file is no
+// longer old, the whole SKILL.md the card read: then ErrChanged and nothing is written. A skill that
+// is already as proposed is not written again.
+func (s *Skills) Apply(botID int64, sk Skill, old string) (after string, err error) {
 	if err := Validate(sk); err != nil {
-		return err
+		return "", err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, err := s.raw(botID, sk.Name)
 	switch {
 	case err != nil:
-		return err
+		return "", err
 	case cur != old:
-		return ErrChanged
+		return "", ErrChanged
 	case cur == render(sk):
-		return nil
+		return cur, nil
 	}
-	return s.put(botID, sk)
+	return render(sk), s.put(botID, sk)
 }
 
 // Create writes a skill the bot doesn't have yet, as the owner made it.

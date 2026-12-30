@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -580,8 +581,11 @@ func TestDeleteTimer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, _, err := s.AddFollowup(ctx, claimed(t, s, bot, "m1", "ask Ravi").RunID,
-		NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: at, Key: "ravi"})
+	var f Timer
+	err = inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		f, err = insertFollowup(ctx, tx, bot, NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: at})
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

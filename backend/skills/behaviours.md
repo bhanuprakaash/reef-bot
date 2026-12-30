@@ -25,7 +25,7 @@ lives with the evals, not here.
 - `skills.11` A skill card shows the whole text; for a change, the changed lines are marked.
 - `skills.12` Edit first saves the skill as edited.
 - `skills.13` A skill card whose skill changed after it was proposed is stale and writes nothing; a newer card for the same skill replaces the older pending one.
-- `skills.14` A retried run that saves the same skill writes once and makes one notice or one card.
+- `skills.14` ~~A retried run that saves the same skill writes once and makes one notice or one card.~~ Retired: a clean save makes a card, not a notice; replaced by `skills.44`.
 - `skills.15` ~~Clicking a `✎ skill` notice opens that skill's dialog.~~ Retired: notices open what they name; replaced by `chat.33`.
 - `skills.41` Undoing a change to a skill puts `SKILL.md` back to the byte, or only the changed lines when other lines changed since, and keeps the replaced file in `.old/`, also after a restart.
 - `skills.42` Undoing a new skill removes its `SKILL.md`, and its folder when nothing but `.old/` is left in it.
@@ -40,7 +40,7 @@ lives with the evals, not here.
 - `skills.25` A timer run that names skills is told, on its own line after the skill blocks, that what a skill calls its reply goes to `notify_owner`; a timer run without skills has no such line.
 - `skills.26` The skill dialog is 1040×760 in a 1440×900 window: the skill's name in mono, "<bot>'s skill" and a chip per routine that uses it; Name and When to use it side by side; How to do it below, with its count "n / 8,000".
 - `skills.27` A routine chip in the skill dialog opens that routine's dialog.
-- `skills.28` `set_skill` writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a "Saved skill <name>" notice, also after a reload; the next session's `<skills>` lists it.
+- `skills.28` ~~`set_skill` writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a "Saved skill <name>" notice, also after a reload; the next session's `<skills>` lists it.~~ Retired: a clean save makes a card, not a notice; replaced by `skills.45`.
 - `skills.29` A routine or follow-up card whose skill was deleted after it was proposed is stale ("the skill changed since") and writes nothing.
 - `skills.30` `set_routine` without `skills` keeps the routine's skills; an empty list clears them.
 - `skills.31` A `set_skill` equal to the saved skill writes nothing, leaves no notice and answers "Saved."; after an outside read it makes no card either.
@@ -57,3 +57,5 @@ lives with the evals, not here.
 - `skills.23` An owner edit to a skill with a pending card makes the card stale.
 - `skills.24` A skill changed anywhere (`set_skill`, a card, the dialog, another tab) shows the change in every open tab.
 - `skills.36` A skill folder with a bad name or no `SKILL.md` shows on the profile page's Skills tab as "Broken: <reason>" with only Delete, which asks in place, naming the routines that use the name, and removes the folder; the bot never sees it.
+- `skills.44` A retried run that saves the same skill writes once and makes one card.
+- `skills.45` `set_skill` on the owner's ask writes `SKILL.md` (frontmatter `name` and `description`, then the text) and leaves a done card, also after a reload; the next session's `<skills>` lists it.

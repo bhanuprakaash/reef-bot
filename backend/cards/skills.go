@@ -1,6 +1,6 @@
 package cards
 
-// skills.go is the card for a skill the bot saved after an outside read. A skill card's Input is
+// skills.go is the card for a skill the bot saved. A skill card's Input is
 // the skill's name, description and the SKILL.md it read, and Text is the skill's text.
 
 import (
@@ -26,16 +26,17 @@ func SkillOf(c store.Card) api.SkillChange {
 	return api.SkillChange{Name: in.Name, Description: in.Description, Text: c.Text, Old: in.Old}
 }
 
-// ProposeSkill turns the bot's save of a skill, made after an outside read, into a card and
-// answers the call: nothing is written until the owner saves it. A newer card for the same skill
+// ProposeSkill turns the bot's save of a skill into a card and answers the call: nothing is written
+// until the card is applied. A newer card for the same skill
 // replaces the older pending one.
 func ProposeSkill(ctx context.Context, st *store.Store, run int64, owner string,
-	ch api.SkillChange, read store.Reads) (protocol.CanUseToolResult, error) {
+	ch api.SkillChange, read store.Reads,
+	undo bool) (protocol.CanUseToolResult, store.Card, error) {
 	input, _ := json.Marshal(skillInput{Name: ch.Name, Description: ch.Description, Old: ch.Old})
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardSkill, Channel: ch.Name, Text: ch.Text, Input: input,
 		Key:      sameKey(api.CardSkill, ch.Name, ch.Description, ch.Text),
-		Replaces: true,
+		Replaces: true, Undo: undo,
 	}, refusals{
 		declined: owner + " already declined this skill; don't propose it again.",
 		waiting:  "This skill is already waiting for " + owner + "'s answer.",

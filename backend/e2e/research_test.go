@@ -421,7 +421,7 @@ func TestJobsResearch(t *testing.T) {
 			}
 		})
 
-		t.Run("cards.55 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
+		t.Run("cards.72 a held card names every source the session read, in order, also read in an earlier run of it", func(t *testing.T) {
 			t.Parallel()
 			c := newResearcher(t, api.CodingOff)
 			clearPersona(t, c)

@@ -11,6 +11,119 @@ import (
 	"reefbot/api"
 )
 
+// ErrNoUndo is returned for an Undo of a card with nothing to put back.
+var ErrNoUndo = errors.New("the card has nothing to undo")
+
+// PutBack is what an Undo needs from outside the store.
+type PutBack struct {
+	// File puts a memory or skill card's file back, or says why it can't and writes nothing.
+	File func(before, after string) (why string, err error)
+	// Next is a schedule's first slot after now, in the bot's zone.
+	Next func(schedule string) (time.Time, error)
+}
+
+// UndoCard puts back what the bot's applied card changed and marks it undone, in one transaction,
+// and tells the bot by told. A card already undone comes back as it is. why is what stands in the
+// way, and then nothing is written. ErrNoUndo for a card with nothing to put back, ErrNoCard when the
+// bot has no such card.
+func (s *Store) UndoCard(ctx context.Context, botID, id int64, by PutBack,
+	told Told) (c Card, why string, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		found, err := cards(ctx, tx, "WHERE c.bot_id = ? AND c.id = ?", botID, id)
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return ErrNoCard
+		}
+		c = found[0]
+		switch {
+		case !c.Applied || c.State != api.CardDone:
+			return ErrNoUndo
+		case c.Undone:
+			return nil
+		}
+		before, after, err := kept(ctx, tx, c.ID)
+		if err != nil {
+			return err
+		}
+		switch c.Kind {
+		case api.CardPersona:
+			why, err = undoPersona(ctx, tx, botID, before, after)
+		case api.CardRoutine, api.CardFollowup:
+			why, err = undoTimer(ctx, tx, botID, before, after, time.Now(), by.Next)
+		default:
+			why, err = by.File(before, after)
+		}
+		if err != nil || why != "" {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE undos SET undone_at = ? WHERE card_id = ?", nowMs(), c.ID); err != nil {
+			return fmt.Errorf("mark undone: %w", err)
+		}
+		c.Undone = true
+		return tell(ctx, tx, "u", c, told)
+	})
+	return c, why, err
+}
+
+// Kept is what an applied card changed, as it was before and after.
+func (s *Store) Kept(ctx context.Context, card int64) (before, after string, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+		before, after, err = kept(ctx, tx, card)
+		return err
+	})
+	return before, after, err
+}
+
+func kept(ctx context.Context, tx *sql.Tx, card int64) (before, after string, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT COALESCE(before, ''), COALESCE(after, '') FROM undos WHERE card_id = ?",
+		card).Scan(&before, &after)
+	if err != nil {
+		return "", "", fmt.Errorf("read undo of card %d: %w", card, err)
+	}
+	return before, after, nil
+}
+
+// keepUndo records what a card changed, in the transaction that ends it done. A card the owner
+// clicked has no row, and nothing is kept.
+func keepUndo(ctx context.Context, tx *sql.Tx, card int64, before, after string) error {
+	_, err := tx.ExecContext(ctx, "UPDATE undos SET before = ?, after = ? WHERE card_id = ?", before,
+		after, card)
+	if err != nil {
+		return fmt.Errorf("keep undo of card %d: %w", card, err)
+	}
+	return nil
+}
+
+func undoPersona(ctx context.Context, tx *sql.Tx, botID int64, before, after string) (why string, err error) {
+	res, err := tx.ExecContext(ctx, "UPDATE bots SET persona = ? WHERE id = ? AND persona = ?", before,
+		botID, after)
+	if err != nil {
+		return "", fmt.Errorf("put persona back: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n > 0 {
+		return "", err
+	}
+	return "it was changed since", nil
+}
+
+// ImageTimer is the timer an Undo kept as image; ok is false for "", no timer.
+func ImageTimer(image string) (t Timer, ok bool, err error) {
+	i, err := parseImage(image)
+	if err != nil || i == nil {
+		return Timer{}, false, err
+	}
+	t = Timer{ID: i.ID, Bot: i.BotID, Kind: i.Kind, Name: i.Name, Prompt: i.Prompt, Schedule: i.Schedule,
+		Paused: i.Paused}
+	if i.NextRunAt != nil {
+		t.Next = time.UnixMilli(*i.NextRunAt)
+	}
+	t.Skills, err = decodeNames(i.Skills)
+	return t, true, err
+}
+
 // timerImage is a timer's whole row and its bookmarks, as an Undo keeps them.
 type timerImage struct {
 	ID            int64           `json:"id"`

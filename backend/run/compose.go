@@ -128,12 +128,13 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 // and the status sentences read it, on the same goroutine.
 func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
 	outside *store.Reads, names map[string]string) engine.Spec {
+	read := &routinesRead{names: map[string]bool{}} // one for the gate and the calls it lets through
 	return engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
 		Tools:    t.builtin,
-		Gate:     wk.gate(ctx, b, c, t.servers, t.github, t.builtin, outside),
-		CallTool: wk.callTool(ctx, b, c, pl, t),
+		Gate:     wk.gate(ctx, b, c, t.servers, t.github, t.builtin, outside, read),
+		CallTool: wk.callTool(ctx, b, c, pl, t, outside, read),
 		Hooks: []protocol.HookMatcher{
 			{Event: "PostToolUse", Matcher: _outsideReads},
 			{Event: "PostToolUseFailure", Matcher: _outsideReads},
@@ -351,11 +352,11 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 
 // gate answers canUseTool: Slack's and GitHub's tools as the connections package says (github is
 // the GitHub tools the bot has), a call the policy holds for the owner becomes a card (ownCard), our
-// other tools and the run's built-in tools (builtin) allowed, those for artifacts only inside the
-// bot's folder, anything else denied.
+// other tools, also one whose change is saved at once, and the run's built-in tools (builtin)
+// allowed, those for artifacts only inside the bot's folder, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
-	github, builtin []string, outside *store.Reads) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
-	read := routinesRead{names: map[string]bool{}}
+	github, builtin []string, outside *store.Reads,
+	read *routinesRead) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
 			return res
@@ -369,7 +370,9 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 		if p.ToolName == timers.ListTimers {
 			read.all = true
 		}
-		if res, ok := wk.ownCard(ctx, b, c, p, *outside, &read); ok {
+		// A retried run's call whose card is already applied goes through, to be answered as it was.
+		if res, card, ok := wk.ownCard(ctx, b, c, p, *outside, read, false); ok &&
+			(!card.Applied || card.State == api.CardPending) {
 			b.changed()
 			return res
 		}
@@ -385,9 +388,12 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 // ownCard turns a call that would change what is the owner's own, or speak as them, into a card, and
 // answers it, as the run's policy says. A call it does not hold for the owner, or refuses, is no card:
 // ok is false and the call itself answers it. A follow-up or a skill that adds a password or key is
-// refused here, whether or not it would be a card.
+// refused here, whether or not it would be a card. running says the call is one the gate let through:
+// then a change the policy saves at once gets its card too, for saveOwn to apply. card is the card
+// made or found.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
-	outside store.Reads, read *routinesRead) (res protocol.CanUseToolResult, ok bool) {
+	outside store.Reads, read *routinesRead,
+	running bool) (res protocol.CanUseToolResult, card store.Card, ok bool) {
 	write := context.WithoutCancel(ctx)
 	var a Action
 	var persona, file string
@@ -408,7 +414,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		_ = json.Unmarshal(p.Input, &in)
 		var shared bool
 		if file, shared = memory.SharedName(in.File); !shared {
-			return res, false
+			return res, card, false
 		}
 		a = Action{Kind: api.CardMemory}
 		if file != "me.md" {
@@ -417,9 +423,9 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	case _setPersona:
 		if persona, err = wk.store.Persona(write, b.id); err != nil {
 			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
-			return deny("could not save your persona"), true
+			return deny("could not save your persona"), card, true
 		}
-		a = Action{Kind: api.CardPersona}
+		a = Action{Kind: api.CardPersona, First: strings.TrimSpace(persona) == ""}
 	case timers.SetRoutine:
 		a = Action{Kind: api.CardRoutine}
 	case timers.ScheduleFollowup:
@@ -429,7 +435,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		}
 		_ = json.Unmarshal(p.Input, &in)
 		if why := memory.SecretAdded("", in.Name+"\n"+in.Prompt); why != "" {
-			return deny(why), true
+			return deny(why), card, true
 		}
 		a = Action{Kind: api.CardFollowup}
 	case skills.SetSkill:
@@ -437,32 +443,34 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		// A skill that can't be read compares as "", so what it holds counts as added.
 		old, _ := wk.skills.Raw(b.id, sk.Name)
 		if why := memory.SecretAdded(old, sk.Name+"\n"+sk.Description+"\n"+sk.Text); why != "" {
-			return deny(why), true
+			return deny(why), card, true
 		}
 		a = Action{Kind: api.CardSkill}
 	case jobs.StartTool:
 		if brief, err = jobs.ParseBrief(p.Input); err != nil {
-			return res, false
+			return res, card, false
 		}
 		a = Action{Kind: api.CardJob, Job: brief.Kind}
 	case jobs.FollowUpTool:
 		if json.Unmarshal(p.Input, &up) != nil {
-			return res, false
+			return res, card, false
 		}
 		j, found, err := wk.store.Job(write, b.id, up.ID)
 		if err != nil { // whether it needs a card isn't known, so it doesn't run
 			wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
-			return deny("could not read job " + up.ID), true
+			return deny("could not read job " + up.ID), card, true
 		}
 		if !found {
-			return res, false
+			return res, card, false
 		}
 		job, a = j, Action{Kind: _jobFollowUp, Job: j.Kind}
 	default:
-		return res, false
+		return res, card, false
 	}
-	if !claimPolicy(c).Check(a, time.Now(), Options{Outside: outside}).Card {
-		return res, false
+	v := claimPolicy(c).Check(a, time.Now(), Options{Outside: outside, Owner: len(ownerEvents(c)) > 0})
+	// A call for people.md that was let through writes it itself.
+	if !v.Card && (!running || !v.Undo) || running && a.Kind == _peopleChange {
+		return res, card, false
 	}
 	switch p.ToolName {
 	case cards.SendTool:
@@ -472,16 +480,16 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 		})
 		ok = true
 	case "mcp__memory__remember", "mcp__memory__edit_memory":
-		res, err = wk.memoryCard(write, b, c, p, file, outside)
+		res, card, err = wk.memoryCard(write, b, c, p, file, outside, v.Undo)
 		ok = true
 	case _setPersona:
-		res, ok, err = wk.personaCard(write, c, p, persona, outside)
+		res, card, ok, err = wk.personaCard(write, c, p, persona, outside, v.Undo)
 	case timers.SetRoutine:
-		res, ok, err = wk.routineCard(write, b, c, p, read)
+		res, card, ok, err = wk.routineCard(write, b, c, p, read, v.Undo)
 	case timers.ScheduleFollowup:
-		res, ok, err = wk.followupCard(write, b, c, p, outside)
+		res, card, ok, err = wk.followupCard(write, b, c, p, outside, v.Undo)
 	case skills.SetSkill:
-		res, ok, err = wk.skillCard(write, b, c, p, outside)
+		res, card, ok, err = wk.skillCard(write, b, c, p, outside, v.Undo)
 	case jobs.StartTool:
 		res, ok, err = wk.jobCard(ctx, c, p, brief, outside)
 	case jobs.FollowUpTool:
@@ -490,13 +498,97 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	if err != nil {
 		wk.log.Warn("card not stored", "bot", b.id, "run", c.RunID, "err", err)
 	}
-	return res, ok
+	// A card a cut-off run left to apply waits like any other once this call may not save at once.
+	if v.Card && card.Applied && card.State == api.CardPending {
+		card = store.Card{}
+	}
+	return res, card, ok
+}
+
+// saveOwn runs a call of a tool whose change the gate lets through to be saved at once: the same
+// checks and card makers run again, and the card is applied. A read that landed since the gate leaves
+// the card waiting. ok is false for a call its own server answers.
+func (wk *Worker) saveOwn(ctx context.Context, b *bot, c store.Claim, p protocol.CallToolParams,
+	outside store.Reads, read *routinesRead) (res protocol.CallToolResult, ok bool) {
+	name := "mcp__" + p.Server + "__" + p.Tool
+	switch name {
+	case "mcp__memory__remember", "mcp__memory__edit_memory", _setPersona, timers.SetRoutine,
+		timers.ScheduleFollowup, skills.SetSkill:
+	default:
+		return res, false
+	}
+	said, card, ok := wk.ownCard(ctx, b, c, protocol.CanUseToolParams{ToolName: name, Input: p.Input},
+		outside, read, true)
+	switch {
+	case !ok && name == skills.SetSkill: // a skill saved as it already is makes no card
+		return toolText("Saved.", false), true
+	case !ok:
+		return res, false
+	}
+	b.changed()
+	if !card.Applied {
+		// A card still pending here was made to wait: a read landed since the gate.
+		return toolText(said.Message, card.State != api.CardPending), true
+	}
+	if card.State == api.CardPending {
+		_, err := wk.AnswerCard(b.id, card.ID, api.AnswerCard{Accept: true})
+		if err == nil {
+			card, err = wk.store.Card(context.WithoutCancel(ctx), b.id, card.ID)
+		}
+		if err != nil {
+			wk.log.Warn("card not applied", "bot", b.id, "run", c.RunID, "card", card.ID, "err", err)
+			return toolText("could not save it", true), true
+		}
+	}
+	return wk.saved(context.WithoutCancel(ctx), c, card), true
+}
+
+// saved is what the model reads of a card that applies at once, once it has ended.
+func (wk *Worker) saved(ctx context.Context, c store.Claim, card store.Card) protocol.CallToolResult {
+	switch {
+	case card.Undone:
+		return toolText(c.Owner+" undid this change. Don't make it again.", true)
+	case card.State != api.CardDone:
+		return toolText(cards.DescribedOwn(c.Owner, card), true)
+	case card.Kind == api.CardFollowup:
+		_, after, err := wk.store.Kept(ctx, card.ID)
+		var t store.Timer
+		if err == nil {
+			t, _, err = store.ImageTimer(after)
+		}
+		if err != nil {
+			wk.log.Warn("follow-up not read back", "run", c.RunID, "card", card.ID, "err", err)
+			return toolText("could not read the follow-up back; check list_timers", true)
+		}
+		return toolText(timers.Scheduled(t.ID, time.UnixMilli(cards.FollowupOf(card).At), c.Timezone), false)
+	case card.Kind == api.CardMemory || card.Kind == api.CardSkill:
+		return toolText("Saved.", false)
+	}
+	return toolText("Set.", false)
+}
+
+// applied is the card of the kind an earlier try of this run applied that match picks, else the zero
+// Card.
+func (wk *Worker) applied(ctx context.Context, run int64, kind string,
+	match func(store.Card) bool) (store.Card, error) {
+	made, err := wk.store.RunCards(ctx, run, kind)
+	if err != nil {
+		return store.Card{}, err
+	}
+	i := slices.IndexFunc(made, func(c store.Card) bool {
+		return c.Applied && c.State == api.CardDone && match(c)
+	})
+	if i < 0 {
+		return store.Card{}, nil
+	}
+	return made[i], nil
 }
 
 // memoryCard makes the card of a remember or edit_memory on file, a shared one. outside is what the
-// session has read.
-func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams, file string, outside store.Reads) (protocol.CanUseToolResult, error) {
+// session has read, and undo says the card applies at once.
+func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
+	file string, outside store.Reads, undo bool) (protocol.CanUseToolResult, store.Card, error) {
+	var none store.Card
 	var in struct {
 		Line string `json:"line"`
 		Old  string `json:"old"`
@@ -508,32 +600,36 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 	ch := cards.MemoryChange{File: file, Text: strings.TrimPrefix(in.Line, "- ")}
 	if p.ToolName == "mcp__memory__edit_memory" {
 		n, secret, err := wk.memory.SharedMatches(b.id, file, in.Old, in.New)
+		ch.Old, ch.Text = in.Old, in.New
 		switch {
 		case err != nil:
-			return deny("could not read " + file), err
+			return deny("could not read " + file), none, err
 		case n != 1:
-			return deny(fmt.Sprintf(`"old" matched %d times in %s; it must match exactly once`, n, file)), nil
+			// A retried run's edit has already taken old out of the file.
+			done, err := wk.applied(ctx, c.RunID, api.CardMemory, func(card store.Card) bool {
+				return card.Key == cards.MemoryKey(ch)
+			})
+			return deny(fmt.Sprintf(`"old" matched %d times in %s; it must match exactly once`, n, file)), done, err
 		case secret != "":
-			return deny(secret), nil
+			return deny(secret), none, nil
 		}
-		ch.Old, ch.Text = in.Old, in.New
 	} else if strings.TrimSpace(in.Line) == "" {
-		return deny("a line is required"), nil
+		return deny("a line is required"), none, nil
 	} else if _, secret, err := wk.memory.SharedMatches(b.id, file, "", in.Line); err != nil {
-		return deny("could not read " + file), err
+		return deny("could not read " + file), none, err
 	} else if secret != "" {
-		return deny(secret), nil
+		return deny(secret), none, nil
 	}
-	// A me.md change waits whatever the session read, so its held result names no read.
+	// A me.md change's held result names no read: one from a tidy or a routine waits whatever it read.
 	read := outside
 	if file == "me.md" {
 		read = nil
 		said, err := wk.ownerSaid(ctx, c)
 		if err != nil {
-			return deny("could not propose the change to me.md"), err
+			return deny("could not propose the change to me.md"), none, err
 		}
 		if why := badPronoun(c.Owner, ch.Text, append(said, ch.Old)); why != "" {
-			return deny(why), nil
+			return deny(why), none, nil
 		}
 	}
 	loc, err := time.LoadLocation(c.Timezone)
@@ -541,11 +637,12 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim,
 		loc = time.UTC
 	}
 	ch.Date = time.Now().In(loc).Format(time.DateOnly)
-	return cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, read)
+	return cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, read, undo)
 }
 
 func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.CanUseToolParams,
-	persona string, outside store.Reads) (protocol.CanUseToolResult, bool, error) {
+	persona string, outside store.Reads, undo bool) (protocol.CanUseToolResult, store.Card, bool, error) {
+	var none store.Card
 	var in struct {
 		Text  string   `json:"text"`
 		Needs []string `json:"needs"`
@@ -555,33 +652,33 @@ func (wk *Worker) personaCard(ctx context.Context, c store.Claim, p protocol.Can
 		text = strings.TrimSpace(in.Text)
 	}
 	if text == "" {
-		return deny("could not save your persona"), true, nil
+		return deny("could not save your persona"), none, true, nil
 	}
 	if why := memory.SecretAdded(persona, text); why != "" {
-		return deny(why), true, nil
+		return deny(why), none, true, nil
 	}
 	var read store.Reads // set during setup, as what the session read
 	if strings.TrimSpace(persona) == "" {
 		read = outside
 		if why := badBrief(text); why != "" {
-			return deny(why), true, nil
+			return deny(why), none, true, nil
 		}
 	}
 	said, err := wk.ownerSaid(ctx, c)
 	if err != nil {
-		return deny("could not save your persona"), true, err
+		return deny("could not save your persona"), none, true, err
 	}
 	if why := badPronoun(c.Owner, text, append(said, persona)); why != "" {
-		return deny(why), true, nil
+		return deny(why), none, true, nil
 	}
 	if i := slices.IndexFunc(in.Needs, func(n string) bool { return !slices.Contains(prompt.Needs(), n) }); i >= 0 {
 		return deny(fmt.Sprintf("Not proposed: needs has %q. It takes only %s; leave out any other source.",
-			in.Needs[i], strings.Join(prompt.Needs(), ", "))), true, nil
+			in.Needs[i], strings.Join(prompt.Needs(), ", "))), none, true, nil
 	}
-	res, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, cards.PersonaChange{
+	res, card, err := cards.ProposePersona(ctx, wk.store, c.RunID, c.Owner, cards.PersonaChange{
 		Old: persona, Text: text, Needs: in.Needs, Off: prompt.Off(in.Needs, prompt.Switches{Connections: c.Connections, Coding: c.Coding, Web: c.Web}),
-	}, read)
-	return res, true, err
+	}, read, undo)
+	return res, card, true, err
 }
 
 // routinesRead is the routines whose instructions a run was shown: all of them by list_timers, else
@@ -593,62 +690,76 @@ type routinesRead struct {
 
 // routineCard makes the card of a set_routine. One that replaces instructions the run was not shown is
 // answered with them instead: <timers> leaves them out, so the bot would write over words it never saw.
-func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams, read *routinesRead) (protocol.CanUseToolResult, bool, error) {
+func (wk *Worker) routineCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
+	read *routinesRead, undo bool) (protocol.CanUseToolResult, store.Card, bool, error) {
+	var none store.Card
 	prop, why, err := timers.Propose(ctx, wk.store, b.id, c.Timezone, p.Input, time.Now(),
 		wk.unknownSkills(b.id))
 	switch {
 	case err != nil:
-		return deny("could not read your routines"), true, err
+		return deny("could not read your routines"), none, true, err
 	case why != "":
-		return deny(why), true, nil
+		// A retried run's removal or rename no longer finds the routine under its old name.
+		var in struct {
+			Name     string `json:"name"`
+			RenameTo string `json:"rename_to"`
+			Remove   bool   `json:"remove"`
+		}
+		_ = json.Unmarshal(p.Input, &in)
+		done, err := wk.applied(ctx, c.RunID, api.CardRoutine, func(card store.Card) bool {
+			ch := cards.RoutineOf(card)
+			return (in.Remove || in.RenameTo != "") && ch.Remove == in.Remove &&
+				ch.RenameTo == strings.TrimSpace(in.RenameTo) && strings.EqualFold(ch.Name, strings.TrimSpace(in.Name))
+		})
+		return deny(why), done, true, err
 	}
 	before := ""
 	if old := prop.Change.Old; old != nil {
 		before = old.Name + "\n" + old.Prompt
 	}
 	if why := memory.SecretAdded(before, prop.Change.Name+"\n"+prop.Change.RenameTo+"\n"+prop.Prompt); why != "" {
-		return deny(why), true, nil
+		return deny(why), none, true, nil
 	}
 	if old := prop.Change.Old; old != nil && !prop.Change.Remove && prop.Prompt != old.Prompt &&
 		!read.all && !read.names[old.Name] {
 		read.names[old.Name] = true
 		return deny(fmt.Sprintf("Not proposed yet: this replaces the routine's instructions, which are now:\n%s\n"+
-			"Call set_routine again with these word for word, except for what %s asked to change.", old.Prompt, c.Owner)), true, nil
+			"Call set_routine again with these word for word, except for what %s asked to change.", old.Prompt, c.Owner)), none, true, nil
 	}
-	res, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop.Change, prop.Prompt)
-	return res, true, err
+	res, card, err := cards.ProposeRoutine(ctx, wk.store, c.RunID, c.Owner, prop.Change, prop.Prompt, undo)
+	return res, card, true, err
 }
 
-func (wk *Worker) followupCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
+func (wk *Worker) followupCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
+	read store.Reads, undo bool) (protocol.CanUseToolResult, store.Card, bool, error) {
 	f, why := timers.ParseFollowup(p.Input, c.Timezone, time.Now(), wk.unknownSkills(b.id))
 	if why != "" {
-		return deny(why), true, nil
+		return deny(why), store.Card{}, true, nil
 	}
-	res, err := cards.ProposeFollowup(ctx, wk.store, c.RunID, c.Owner,
+	res, card, err := cards.ProposeFollowup(ctx, wk.store, c.RunID, c.Owner,
 		api.FollowupChange{Name: f.Name, At: f.At.UnixMilli(), Skills: append([]string{}, f.Skills...)},
-		f.Prompt, read)
-	return res, true, err
+		f.Prompt, read, undo)
+	return res, card, true, err
 }
 
-func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim,
-	p protocol.CanUseToolParams, read store.Reads) (protocol.CanUseToolResult, bool, error) {
+func (wk *Worker) skillCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
+	read store.Reads, undo bool) (protocol.CanUseToolResult, store.Card, bool, error) {
+	var none store.Card
 	sk := skills.Parse(p.Input)
 	if err := skills.Validate(sk); err != nil {
-		return deny(err.Error()), true, nil
+		return deny(err.Error()), none, true, nil
 	}
 	old, err := wk.skills.Raw(b.id, sk.Name)
 	if err != nil {
-		return deny("could not read skill " + sk.Name), true, err
+		return deny("could not read skill " + sk.Name), none, true, err
 	}
 	if skills.Same(sk, old) {
-		return protocol.CanUseToolResult{}, false, nil
+		return protocol.CanUseToolResult{}, none, false, nil
 	}
-	res, err := cards.ProposeSkill(ctx, wk.store, c.RunID, c.Owner, api.SkillChange{
+	res, card, err := cards.ProposeSkill(ctx, wk.store, c.RunID, c.Owner, api.SkillChange{
 		Name: sk.Name, Description: strings.Join(strings.Fields(sk.Description), " "),
-		Text: strings.TrimSpace(sk.Text), Old: old}, read)
-	return res, true, err
+		Text: strings.TrimSpace(sk.Text), Old: old}, read, undo)
+	return res, card, true, err
 }
 
 // jobCard makes the card of a code or research start, after the same checks the start makes, which
@@ -702,16 +813,19 @@ func deny(message string) protocol.CanUseToolResult {
 	return protocol.CanUseToolResult{Behavior: "deny", Message: message}
 }
 
-// callTool passes a call of one of our tools to the package that owns it.
-func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan,
-	t toolset) func(protocol.CallToolParams) protocol.CallToolResult {
+// callTool passes a call of one of our tools to the package that owns it, but for a change that is
+// saved at once (saveOwn). outside and read are the gate's.
+func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
+	outside *store.Reads, read *routinesRead) func(protocol.CallToolParams) protocol.CallToolResult {
 	return func(p protocol.CallToolParams) protocol.CallToolResult {
+		if res, ok := wk.saveOwn(ctx, b, c, p, *outside, read); ok {
+			return res
+		}
 		if p.Server == briefs.Server {
 			return t.staged.Call(c.Owner, p)
 		}
 		if p.Server == timers.Server {
-			res, cancelled, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p, time.Now(),
-				wk.unknownSkills(b.id))
+			res, cancelled, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p)
 			if err != nil {
 				wk.log.Warn("timer tool failed", "bot", b.id, "run", c.RunID, "tool", p.Tool, "err", err)
 			}
@@ -727,11 +841,7 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return wk.jobs.Call(ctx, b.id, jobs.Access{Coding: c.Coding, Web: c.Web}, ownerEvents(c), p, t.lands)
 		}
 		if p.Server == skills.Server {
-			res, saved := wk.skills.Call(b.id, c.Owner, p)
-			if saved != "" {
-				wk.notice(ctx, b, c.RunID, p.Tool, "skill "+saved)
-			}
-			return res
+			return wk.skills.Call(b.id, c.Owner, p)
 		}
 		if p.Server == "setup" && p.Tool == "ask" {
 			return wk.ask(ctx, b, c.RunID, p.Input)
@@ -950,7 +1060,7 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 		return err
 	}
 	ch := cards.MemoryChange{File: "me.md", Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
-	_, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, nil)
+	_, _, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, nil, false)
 	return err
 }
 
@@ -981,7 +1091,8 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	overBudget := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers: servers, Gate: wk.gate(ctx, b, c, servers, nil, nil, &outside),
+		Servers:      servers,
+		Gate:         wk.gate(ctx, b, c, servers, nil, nil, &outside, &routinesRead{names: map[string]bool{}}),
 		MaxBudgetUSD: _tidyUSD,
 		Message: func(raw json.RawMessage) {
 			first(raw)
@@ -1389,13 +1500,13 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 		Act: func(ctx context.Context, c store.Card, final string) cards.Outcome {
 			switch c.Kind {
 			case api.CardMemory:
-				return wk.applyMemory(botID, c, final)
+				return wk.applyMemory(ctx, botID, c, final)
 			case api.CardPersona:
 				return wk.applyPersona(ctx, b, c, final)
 			case api.CardRoutine, api.CardFollowup:
 				return wk.applyTimer(ctx, b, c, final)
 			case api.CardSkill:
-				return wk.applySkill(botID, c, final)
+				return wk.applySkill(ctx, botID, c, final)
 			case api.CardJob:
 				return wk.applyJob(ctx, botID, c)
 			}
@@ -1450,11 +1561,149 @@ func (wk *Worker) AnswerCard(botID, id int64, req api.AnswerCard) (api.Card, err
 	return apiCard(c), nil
 }
 
-// applyMemory writes the owner's approved change to a shared file, unless the file no longer has
-// what an edit replaces exactly once.
-func (wk *Worker) applyMemory(botID int64, c store.Card, final string) cards.Outcome {
+// UndoCard puts back what the bot's applied card changed. When it can't, nothing is written and the
+// answer says why, with the text before, the bot's and the one now. A card already undone comes back
+// as it is. ErrInvalid for a card with nothing to undo, ErrNoCard for no such card.
+func (wk *Worker) UndoCard(ctx context.Context, botID, id int64) (api.Undone, error) {
+	ctx = context.WithoutCancel(ctx)
+	b, err := wk.bot(botID)
+	if err != nil {
+		return api.Undone{}, err
+	}
+	// Read before the Undo: it holds the store's one write.
+	card, err := wk.store.Card(ctx, botID, id)
+	if err != nil {
+		return api.Undone{}, err
+	}
+	owner, err := wk.store.OwnerName(ctx)
+	if err != nil {
+		return api.Undone{}, err
+	}
+	zone, err := wk.store.Timezone(ctx, botID)
+	if err != nil {
+		return api.Undone{}, err
+	}
+	ts, err := wk.store.Timers(ctx, botID)
+	if err != nil {
+		return api.Undone{}, err
+	}
+	card, why, err := wk.store.UndoCard(ctx, botID, id, store.PutBack{
+		File: func(before, after string) (string, error) { return wk.putBack(card, ts, before, after) },
+		Next: func(schedule string) (time.Time, error) { return timers.NextRun(schedule, zone, time.Now()) },
+	}, cards.Undone(owner))
+	switch {
+	case errors.Is(err, store.ErrNoUndo):
+		return api.Undone{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	case err != nil:
+		return api.Undone{}, err
+	}
+	out := api.Undone{Card: apiCard(card), Why: why}
+	if why != "" {
+		out.Before, out.After, out.Now, err = wk.threeTexts(ctx, card, zone)
+		return out, err
+	}
+	switch card.Kind {
+	case api.CardPersona:
+		wk.listChanged()
+		b.nudge()
+	case api.CardRoutine, api.CardFollowup:
+		b.nudge()
+	default:
+		b.changed()
+	}
+	return out, nil
+}
+
+// putBack undoes a me.md or skill card's file, or says why it can't and writes nothing. ts are the
+// bot's timers: a new skill one of them names stays.
+func (wk *Worker) putBack(c store.Card, ts []store.Timer, before, after string) (why string, err error) {
+	if c.Kind == api.CardMemory {
+		err = wk.memory.UndoShared(cards.MemoryOf(c, "").File, before, after)
+	} else {
+		name := cards.SkillOf(c).Name
+		if used := usedBy(name, ts); before == "" && len(used) > 0 {
+			return "used by " + strings.Join(used, ", "), nil
+		}
+		err = wk.skills.Undo(c.Bot, name, before, after, memory.Unedit)
+	}
+	if errors.Is(err, memory.ErrNoMatch) || errors.Is(err, skills.ErrChanged) {
+		return "it was changed since", nil
+	}
+	return "", err
+}
+
+// threeTexts are what the owner is shown of a card that can't be undone: what it changed, as it was
+// and as the bot made it, and what there is now.
+func (wk *Worker) threeTexts(ctx context.Context, c store.Card,
+	zone string) (before, after, now string, err error) {
+	before, after, err = wk.store.Kept(ctx, c.ID)
+	if err != nil {
+		return "", "", "", err
+	}
+	switch c.Kind {
+	case api.CardMemory:
+		now, _, err = wk.memory.SharedText(cards.MemoryOf(c, "").File)
+		before, after = memory.Hunk(before, after)
+	case api.CardSkill:
+		now, err = wk.skills.Raw(c.Bot, cards.SkillOf(c).Name)
+		before, after = memory.Hunk(before, after)
+	case api.CardPersona:
+		now, err = wk.store.Persona(ctx, c.Bot)
+	default:
+		return wk.timerTexts(ctx, c.Bot, before, after, zone)
+	}
+	return before, after, now, err
+}
+
+// timerTexts is threeTexts for a routine or a follow-up, from the images an Undo kept. What there is
+// now is the timer the card left, or for a removed routine the one that has its name.
+func (wk *Worker) timerTexts(ctx context.Context, bot int64,
+	beforeImage, afterImage, zone string) (before, after, now string, err error) {
+	was, _, errWas := store.ImageTimer(beforeImage)
+	left, added, errLeft := store.ImageTimer(afterImage)
+	if err := errors.Join(errWas, errLeft); err != nil {
+		return "", "", "", err
+	}
+	var cur store.Timer
+	if added {
+		cur, err = wk.store.Timer(ctx, bot, left.ID)
+	} else {
+		cur, err = wk.store.Routine(ctx, bot, was.Name)
+	}
+	if errors.Is(err, store.ErrNoTimer) {
+		cur, err = store.Timer{}, nil
+	}
+	return timerText(was, zone), timerText(left, zone), timerText(cur, zone), err
+}
+
+// timerText is a routine's or follow-up's settings in plain lines, "" for none.
+func timerText(t store.Timer, zone string) string {
+	if t.Name == "" {
+		return ""
+	}
+	when := "schedule: " + t.Schedule
+	if t.Kind == api.TimerFollowup {
+		when = "time: none"
+		if loc, err := time.LoadLocation(zone); err == nil && !t.Next.IsZero() {
+			when = "time: " + prompt.Stamp(t.Next, loc)
+		}
+	}
+	paused, names := "no", "none"
+	if t.Paused {
+		paused = "yes"
+	}
+	if len(t.Skills) > 0 {
+		names = strings.Join(t.Skills, ", ")
+	}
+	return fmt.Sprintf("name: %s\n%s\npaused: %s\nskills: %s\ninstruction: %s", t.Name, when, paused, names,
+		t.Prompt)
+}
+
+// applyMemory writes the card's change to a shared file, unless the file no longer has what an edit
+// replaces exactly once.
+func (wk *Worker) applyMemory(ctx context.Context, botID int64, c store.Card, final string) cards.Outcome {
 	ch := cards.MemoryOf(c, final)
-	err := wk.memory.ApplyShared(botID, ch.File, ch.Date, ch.Old, ch.Text)
+	before, after, err := wk.memory.ApplyShared(botID, ch.File, ch.Date, ch.Old, ch.Text)
 	switch {
 	case errors.Is(err, memory.ErrNoMatch):
 		return cards.Outcome{State: api.CardStale, Result: "the file changed since"}
@@ -1462,7 +1711,18 @@ func (wk *Worker) applyMemory(botID int64, c store.Card, final string) cards.Out
 		wk.log.Warn(ch.File+" not written", "bot", botID, "err", err)
 		return cards.Outcome{State: api.CardFailed, Result: ch.File + " could not be written"}
 	}
-	return cards.Outcome{State: api.CardDone}
+	return wk.fileDone(ctx, c, before, after)
+}
+
+// fileDone ends the card of a file that is written, keeping what an Undo needs. When that can't be
+// stored the card is unsure, as after a crash at this point: it is never done with nothing to undo.
+func (wk *Worker) fileDone(ctx context.Context, c store.Card, before, after string) cards.Outcome {
+	out, err := cards.SetFile(context.WithoutCancel(ctx), wk.store, c, before, after)
+	if err != nil {
+		wk.log.Warn("card not ended", "bot", c.Bot, "card", c.ID, "err", err)
+		return cards.Outcome{State: api.CardUnsure, Result: "it was written, but that could not be recorded"}
+	}
+	return out
 }
 
 // applyTimer writes the routine or follow-up the owner approved, ending the card in the same
@@ -1509,10 +1769,10 @@ func (wk *Worker) applyTimer(ctx context.Context, b *bot, c store.Card, final st
 	return out
 }
 
-// applySkill saves the skill the owner approved, unless its file changed since the card was made.
-func (wk *Worker) applySkill(botID int64, c store.Card, final string) cards.Outcome {
+// applySkill saves the card's skill, unless its file changed since the card was made.
+func (wk *Worker) applySkill(ctx context.Context, botID int64, c store.Card, final string) cards.Outcome {
 	ch := cards.SkillOf(c)
-	err := wk.skills.Apply(botID, skills.Skill{Name: ch.Name, Description: ch.Description, Text: final},
+	after, err := wk.skills.Apply(botID, skills.Skill{Name: ch.Name, Description: ch.Description, Text: final},
 		ch.Old)
 	var rule skills.RefusalError
 	switch {
@@ -1524,7 +1784,7 @@ func (wk *Worker) applySkill(botID int64, c store.Card, final string) cards.Outc
 		wk.log.Warn("skill not saved", "bot", botID, "skill", ch.Name, "err", err)
 		return cards.Outcome{State: api.CardFailed, Result: "the skill could not be saved"}
 	}
-	return cards.Outcome{State: api.CardDone}
+	return wk.fileDone(ctx, c, ch.Old, after)
 }
 
 // applyJob starts the job the owner approved with Start. The same click twice makes one job.

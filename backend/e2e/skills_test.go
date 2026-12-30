@@ -381,7 +381,7 @@ func TestSkills(t *testing.T) {
 		}
 	})
 
-	t.Run("skills.28 set_skill writes SKILL.md and leaves a set_skill notice that survives a reload", func(t *testing.T) {
+	t.Run("skills.45 set_skill on the owner's ask writes SKILL.md and leaves a done card that survives a reload", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		path := skillPath(d.home, d.r.bot, "status-update")
@@ -391,17 +391,21 @@ func TestSkills(t *testing.T) {
 		equal(t, "SKILL.md", readFile(t, path), skillMD("status-update", _statusDesc, _statusText))
 		equal(t, "a description with a colon", readFile(t, skillPath(d.home, d.r.bot, "with-colon")),
 			"---\nname: with-colon\ndescription: \"Writes updates: short ones. Use when asked.\"\n---\nBe short.\n")
-		files := []string{snap.Notices[0].File, snap.Notices[1].File}
-		if len(snap.Notices) != 2 || !slices.Equal(files, []string{"skill status-update", "skill with-colon"}) ||
-			snap.Notices[0].After != "m1" || snap.Notices[0].Tool != "set_skill" {
-			t.Errorf("notices %+v, want skill status-update and skill with-colon after m1", snap.Notices)
+		if len(snap.Notices) != 0 || len(snap.Cards) != 2 {
+			t.Fatalf("notices %+v, cards %+v, want no notice and two cards", snap.Notices, snap.Cards)
+		}
+		for i, name := range []string{"status-update", "with-colon"} {
+			if c := snap.Cards[i]; c.Kind != api.CardSkill || c.State != api.CardDone || c.Undo != api.UndoOpen ||
+				c.After != "m1" || c.Skill == nil || c.Skill.Name != name {
+				t.Errorf("card %+v (skill %+v), want a done one for %s after m1", c, c.Skill, name)
+			}
 		}
 		if sk := skillOf(snap, "with-colon"); sk == nil || sk.Description != "Writes updates: short ones. Use when asked." {
 			t.Errorf("the snapshot's skills %+v, want the colon description read back", snap.Skills)
 		}
 		reloaded := d.r.watch(t).until(t, "the first snapshot", first)
-		if len(reloaded.Notices) != 2 || reloaded.Notices[0].File != "skill status-update" {
-			t.Errorf("after a reload the notices are %+v", reloaded.Notices)
+		if len(reloaded.Cards) != 2 || reloaded.Cards[0].Undo != api.UndoOpen {
+			t.Errorf("after a reload the cards are %+v", reloaded.Cards)
 		}
 		ageLastRun(t, d.home, 2*1e9*3600)
 		n := len(d.fake.Requests())
@@ -605,7 +609,7 @@ func TestSkills(t *testing.T) {
 		d.heard(t, "done?", `[Update: Sam edited and saved your skill "trip-requests"]`)
 	})
 
-	t.Run("skills.14 a retried run that saves the same skill writes once and makes one notice", func(t *testing.T) {
+	t.Run("skills.44 a retried run that saves the same skill writes once and makes one card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t, "CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=2s")
 		set := setSkillCall("status-update", _statusDesc, _statusText)
@@ -618,12 +622,12 @@ func TestSkills(t *testing.T) {
 		snap := d.feed.until(t, "the retry commits", committed(2))
 		equal(t, "the retry was told", d.results(t)[0], "Saved.")
 		equal(t, "SKILL.md", readFile(t, skillPath(d.home, d.r.bot, "status-update")), skillMD("status-update", _statusDesc, _statusText))
-		if len(snap.Notices) != 1 || snap.Notices[0].File != "skill status-update" || snap.Notices[0].After != "m1" {
-			t.Errorf("notices %+v, want one for status-update after m1", snap.Notices)
+		if len(snap.Cards) != 1 || snap.Cards[0].State != api.CardDone || snap.Cards[0].After != "m1" || len(snap.Notices) != 0 {
+			t.Errorf("cards %+v, notices %+v, want one done card after m1", snap.Cards, snap.Notices)
 		}
 	})
 
-	t.Run("skills.14 a retried run that proposes the same skill finds its card", func(t *testing.T) {
+	t.Run("skills.44 a retried run that proposes the same skill finds its card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t, "CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=2s")
 		set := setSkillCall("status-update", _statusDesc, _statusText)
@@ -668,22 +672,25 @@ func TestSkills(t *testing.T) {
 	t.Run("skills.16 set_routine and schedule_followup take skills, and an unknown name makes no card or timer", func(t *testing.T) {
 		t.Parallel()
 		d := timersDeck(t)
-		snap := d.ask(t, "brief me every Friday at 4", setRoutine("Friday brief", "weekdays 16:00", "Send my status.", `,"skills":["status-update"]`),
+		// The follow-up is set before the read, so it applies at once; the routine after it waits.
+		snap := d.ask(t, "brief me every Friday at 4", followup(`["status-update"]`),
+			slackCall("read_channel", `{"channel_id":"eng"}`),
+			setRoutine("Friday brief", "weekdays 16:00", "Send my status.", `,"skills":["status-update"]`),
 			setRoutine("Bad brief", "daily 09:00", "x", `,"skills":["status-update","nope"]`),
-			followup(`["nope"]`), followup(`["status-update"]`))
+			followup(`["nope"]`))
 		got := d.results(t)
-		equal(t, "the routine card", got[0], _routineHeld)
-		equal(t, "an unknown skill on a routine", got[1], "no skill nope; available: standup, status-update")
-		equal(t, "an unknown skill on a follow-up", got[2], "no skill nope; available: standup, status-update")
-		if !regexp.MustCompile(`^set f\d+ for `).MatchString(got[3]) {
-			t.Errorf("the follow-up was answered %q", got[3])
+		if !regexp.MustCompile(`^set f\d+ for `).MatchString(got[0]) {
+			t.Errorf("the follow-up was answered %q", got[0])
 		}
+		equal(t, "the routine card", got[2], _routineHeld)
+		equal(t, "an unknown skill on a routine", got[3], "no skill nope; available: standup, status-update")
+		equal(t, "an unknown skill on a follow-up", got[4], "no skill nope; available: standup, status-update")
 		card := newest(t, snap)
 		wantCard(t, card, "Send my status.", api.RoutineChange{Name: "Friday brief", Schedule: "weekdays 16:00",
 			Skills: []string{"status-update"}, Next: slot(true, 16, 0)})
-		if fs := followups(snap); len(snap.Cards) != 1 || len(fs) != 1 || !slices.Equal(fs[0].Skills, []string{"status-update"}) ||
+		if fs := followups(snap); len(snap.Cards) != 2 || len(fs) != 1 || !slices.Equal(fs[0].Skills, []string{"status-update"}) ||
 			len(snap.Timers) != 1 {
-			t.Errorf("cards %+v, timers %+v, want one card and the one follow-up", snap.Cards, snap.Timers)
+			t.Errorf("cards %+v, timers %+v, want the follow-up's and the routine's cards and the one follow-up", snap.Cards, snap.Timers)
 		}
 		if got := d.set(t, card, `{"accept":true}`); got.State != api.CardDone {
 			t.Fatalf("Set it: %+v", got)
@@ -827,6 +834,7 @@ func TestSkills(t *testing.T) {
 	t.Run("skills.30 set_routine without skills keeps the routine's skills, and an empty list clears them", func(t *testing.T) {
 		t.Parallel()
 		d, _ := fridayDeck(t)
+		d.readOutside(t)
 		old := api.Routine{Name: "Friday brief", Schedule: "weekdays 16:00", Prompt: "Send my status.", Skills: []string{"status-update"}}
 		card := newest(t, d.ask(t, "shorter", _listTimers, setRoutine("Friday brief", "weekdays 16:00", "Send my status, shorter.", "")))
 		wantCard(t, card, "Send my status, shorter.", api.RoutineChange{Name: "Friday brief", Schedule: "weekdays 16:00",

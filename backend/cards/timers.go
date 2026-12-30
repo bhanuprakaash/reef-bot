@@ -1,7 +1,6 @@
 package cards
 
-// timers.go is the cards for a routine (every call of set_routine) and for a follow-up set after
-// an outside read. A routine card's Input is its api.RoutineChange, a follow-up card's its
+// timers.go is the cards for a routine (every call of set_routine) and for a follow-up. A routine card's Input is its api.RoutineChange, a follow-up card's its
 // api.FollowupChange, and Text the instruction.
 
 import (
@@ -37,28 +36,29 @@ func FollowupOf(c store.Card) *api.FollowupChange {
 }
 
 // ProposeRoutine turns the bot's call of set_routine into a card and answers it: nothing is
-// written until the owner sets it. A newer card for the same routine replaces the older pending one.
+// written until the card is applied. A newer card for the same routine replaces the older pending one.
 func ProposeRoutine(ctx context.Context, st *store.Store, run int64, owner string,
-	ch api.RoutineChange, prompt string) (protocol.CanUseToolResult, error) {
+	ch api.RoutineChange, prompt string, undo bool) (protocol.CanUseToolResult, store.Card, error) {
 	input, _ := json.Marshal(ch)
 	return propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardRoutine, Channel: strings.ToLower(ch.Name), Text: prompt, Input: input,
 		Key: sameKey(api.CardRoutine, ch.Name, ch.Schedule, prompt, strconv.FormatBool(ch.Paused),
 			strconv.FormatBool(ch.Remove), ch.RenameTo, strings.Join(ch.Skills, ",")),
-		Replaces: true,
+		Replaces: true, Undo: undo,
 	}, refusals{
 		declined: owner + " already declined this routine change; don't propose it again.",
 		waiting:  "This routine change is already waiting for " + owner + "'s answer.",
 	})
 }
 
-// ProposeFollowup turns the bot's follow-up, set after an outside read, into a card and answers
-// the call: nothing is scheduled until the owner sets it.
+// ProposeFollowup turns the bot's follow-up into a card and answers the call: nothing is scheduled
+// until the card is applied.
 func ProposeFollowup(ctx context.Context, st *store.Store, run int64, owner string,
-	f api.FollowupChange, prompt string, read store.Reads) (protocol.CanUseToolResult, error) {
+	f api.FollowupChange, prompt string, read store.Reads,
+	undo bool) (protocol.CanUseToolResult, store.Card, error) {
 	input, _ := json.Marshal(f)
 	return propose(ctx, st, run, owner, store.NewCard{
-		Kind: api.CardFollowup, Text: prompt, Input: input,
+		Kind: api.CardFollowup, Text: prompt, Input: input, Undo: undo,
 		Key: sameKey(api.CardFollowup, f.Name),
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",

@@ -39,7 +39,7 @@ func TestServers(t *testing.T) {
 				t.Errorf("%s has no description", name)
 			}
 			if tool.Name == "remember" || tool.Name == "edit_memory" {
-				if !strings.Contains(tool.Description, "On me.md, the owner's own file") {
+				if !strings.Contains(tool.Description, "the owner's own file") || !strings.Contains(tool.Description, "pending_approval") {
 					t.Errorf("%s description lacks the me.md sentence: %q", name, tool.Description)
 				}
 			}

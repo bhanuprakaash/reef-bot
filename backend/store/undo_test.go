@@ -165,7 +165,7 @@ func (h *undoHome) remove(t *testing.T, id int64) {
 func (h *undoHome) followup(t *testing.T, at time.Time) (id int64) {
 	t.Helper()
 	h.tx(t, func(ctx context.Context, tx *sql.Tx) error {
-		f, err := insertFollowup(ctx, tx, h.bot, 0, NewFollowup{Name: "Check in", Prompt: "Ask Ravi.", At: at})
+		f, err := insertFollowup(ctx, tx, h.bot, NewFollowup{Name: "Check in", Prompt: "Ask Ravi.", At: at})
 		id = f.ID
 		return err
 	})

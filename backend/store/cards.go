@@ -24,7 +24,7 @@ const _afterID = `CASE WHEN e.source IN ('timer', 'job', 'start')
 // message the chat shows the card after (see _afterID).
 const _cardColumns = `c.id, c.bot_id, ` + _afterID + `, c.kind, c.key, c.channel, c.label, c.reply_to, c.text,
 	COALESCE(c.final, ''), c.input, c.draft_id, c.draft_hash, c.state, COALESCE(c.result, ''),
-	c.created_at, c.updated_at`
+	c.created_at, c.updated_at, u.card_id IS NOT NULL, u.undone_at IS NOT NULL`
 
 // ErrNoCard is returned for a card id that is not the bot's.
 var ErrNoCard = errors.New("no such card")
@@ -48,6 +48,8 @@ type Card struct {
 	Result    string
 	At        time.Time
 	Updated   time.Time // when it last changed state; At while pending
+	Applied   bool      // it applies without a click, and can be undone once done
+	Undone    bool
 }
 
 // NewCard is a card a run proposes.
@@ -65,6 +67,8 @@ type NewCard struct {
 	// Replaces ends the bot's older pending cards of this kind to the same channel and thread as
 	// replaced.
 	Replaces bool
+	// Undo makes a card the caller applies at once, and the owner can undo.
+	Undo bool
 }
 
 // Told words how a card ended, for the event the bot is told it by; c has its new state.
@@ -130,6 +134,11 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 		if err != nil {
 			return fmt.Errorf("add card: %w", err)
 		}
+		if n.Undo {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO undos (card_id) VALUES (?)", id); err != nil {
+				return fmt.Errorf("add undo: %w", err)
+			}
+		}
 		made, err := cards(ctx, tx, "WHERE c.id = ?", id)
 		if err != nil {
 			return err
@@ -158,8 +167,8 @@ func (s *Store) SameRunCards(ctx context.Context, runID int64, kind, key string)
 // MoveCard changes the bot's card from state from to state to, and returns it. moved is false,
 // with the card as it is, when it was not in from: a second click finds it already answered. final
 // and result are kept when "". A card that is no longer answered tells the bot by told, in the
-// same transaction, as an event that rides its next message and starts no run. ErrNoCard when the
-// bot has no such card.
+// same transaction, as an event that rides its next message and starts no run, unless it applied
+// without a click and ends done, failed or stale. ErrNoCard when the bot has no such card.
 func (s *Store) MoveCard(ctx context.Context, botID, id int64, from, to, final, result string,
 	told Told) (c Card, moved bool, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -182,7 +191,7 @@ func (s *Store) MoveCard(ctx context.Context, botID, id int64, from, to, final, 
 }
 
 // move updates the card's state; to anything but "answered" also stores the event that tells the
-// bot.
+// bot. The tool's result already told it how a card that applied at once ended.
 func move(ctx context.Context, tx *sql.Tx, c Card, to, final, result string,
 	told Told) (Card, error) {
 	_, err := tx.ExecContext(ctx, `UPDATE cards SET state = ?, final = COALESCE(NULLIF(?, ''), final),
@@ -192,16 +201,22 @@ func move(ctx context.Context, tx *sql.Tx, c Card, to, final, result string,
 		return Card{}, fmt.Errorf("move card: %w", err)
 	}
 	c.State, c.Final, c.Result = to, cmp.Or(final, c.Final), cmp.Or(result, c.Result)
-	if to == "answered" {
+	if to == "answered" || c.Applied && (to == "done" || to == "failed" || to == "stale") {
 		return c, nil
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO events (bot_id, source, source_id, payload, created_at)
+	return c, tell(ctx, tx, "c", c, told)
+}
+
+// tell stores the event that tells the bot of the card. prefix keeps an Undo's apart from the card's
+// own.
+func tell(ctx context.Context, tx *sql.Tx, prefix string, c Card, told Told) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO events (bot_id, source, source_id, payload, created_at)
 		SELECT bot_id, 'card', ?, json_object('text', ?), ? FROM cards WHERE id = ?`,
-		"c"+strconv.FormatInt(c.ID, 10), told(c), nowMs(), c.ID)
+		prefix+strconv.FormatInt(c.ID, 10), told(c), nowMs(), c.ID)
 	if err != nil {
-		return Card{}, fmt.Errorf("tell the bot of card: %w", err)
+		return fmt.Errorf("tell the bot of card: %w", err)
 	}
-	return c, nil
+	return nil
 }
 
 // endCard ends the bot's answered card as write says, in the same transaction as write's changes:
@@ -248,6 +263,9 @@ func (s *Store) SetPersonaCard(ctx context.Context, botID, id int64, was func(pe
 		if _, err := tx.ExecContext(ctx, "UPDATE bots SET persona = ? WHERE id = ?", text, botID); err != nil {
 			return "", "", fmt.Errorf("set persona: %w", err)
 		}
+		if err := keepUndo(ctx, tx, id, persona, text); err != nil {
+			return "", "", err
+		}
 		if strings.TrimSpace(persona) != "" { // a blank one is none, as for a run
 			return "done", "", nil
 		}
@@ -258,6 +276,22 @@ func (s *Store) SetPersonaCard(ctx context.Context, botID, id int64, was func(pe
 		}
 		return "done", "", nil
 	})
+}
+
+// SetFileCard ends the bot's answered card of a file that is written as done, keeping the file as it
+// was and as it is for an Undo. A card that is not answered is returned as it is. ErrNoCard when the
+// bot has no such card.
+func (s *Store) SetFileCard(ctx context.Context, botID, id int64, before, after string,
+	told Told) (Card, error) {
+	return s.endCard(ctx, botID, id, told, func(tx *sql.Tx) (string, string, error) {
+		return "done", "", keepUndo(ctx, tx, id, before, after)
+	})
+}
+
+// RunCards returns the cards of the kind the run's own events started, oldest first.
+func (s *Store) RunCards(ctx context.Context, runID int64, kind string) ([]Card, error) {
+	return s.cards(ctx, `WHERE c.kind = ? AND c.bot_id = (SELECT bot_id FROM runs WHERE id = ?)
+		AND c.after_event IN (SELECT id FROM events WHERE run_id = ?)`, kind, runID, runID)
 }
 
 // PendingCards returns the bot's pending cards, oldest first.
@@ -281,7 +315,8 @@ func (s *Store) cards(ctx context.Context, where string, args ...any) (out []Car
 // cards reads the cards where selects, oldest first.
 func cards(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Card, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT "+_cardColumns+
-		" FROM cards c JOIN events e ON e.id = c.after_event "+where+" ORDER BY c.id", args...)
+		" FROM cards c JOIN events e ON e.id = c.after_event LEFT JOIN undos u ON u.card_id = c.id "+
+		where+" ORDER BY c.id", args...)
 	if err != nil {
 		return nil, fmt.Errorf("list cards: %w", err)
 	}
@@ -292,7 +327,8 @@ func cards(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Card, 
 		var input string
 		var at, updated int64
 		err := rows.Scan(&c.ID, &c.Bot, &c.After, &c.Kind, &c.Key, &c.Channel, &c.Label, &c.ReplyTo, &c.Text,
-			&c.Final, &input, &c.DraftID, &c.DraftHash, &c.State, &c.Result, &at, &updated)
+			&c.Final, &input, &c.DraftID, &c.DraftHash, &c.State, &c.Result, &at, &updated, &c.Applied,
+			&c.Undone)
 		if err != nil {
 			return nil, fmt.Errorf("scan card: %w", err)
 		}

@@ -270,7 +270,8 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
   await page.screenshot({ path: "test-results/panel-followup-menu.png" });
   await next.getByRole("menuitem", { name: "Cancel follow-up" }).click();
   await expect(next.getByText("check-ravi", { exact: true })).toHaveCount(0);
-  await expect(page.locator("[data-card]")).toHaveCount(0);
+  // The follow-up's own card stays the only one.
+  await expect(page.locator("[data-card]")).toHaveCount(1);
 
   await next.getByRole("button", { name: /^Job D/ }).click();
   await job(page).getByRole("button", { name: "Stop job" }).click();

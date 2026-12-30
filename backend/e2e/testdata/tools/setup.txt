@@ -1,6 +1,6 @@
 == mcp__setup__set_persona ==
 -- description
-Propose your job and voice as your persona, replacing the whole text: Sam sees it as a card and saves it, so don't describe it. When Sam gives you a standing duty (something to watch or do from now on), call this with your whole persona with it merged in, and a habit for the start of a chat written as what you do once a day, in your first reply, never as opening a chat; loops.md is only for one-off promises and people waiting, and how Sam likes things goes to me.md.
+Set your job and voice as your persona, replacing the whole text. "Set." means it is saved. When the result says pending_approval, Sam sees it as a card and saves it, so don't describe it. When Sam gives you a standing duty (something to watch or do from now on), call this with your whole persona with it merged in, and a habit for the start of a chat written as what you do once a day, in your first reply, never as opening a chat; loops.md is only for one-off promises and people waiting, and how Sam likes things goes to me.md.
 -- input schema
 {
   "type": "object",
@@ -17,4 +17,4 @@ Propose your job and voice as your persona, replacing the whole text: Sam sees i
 -- call
 {"text":"You help Sam plan their week."}
 -- result
-{"status":"pending_approval","action":"persona","visible_to_owner":true}
+Set.

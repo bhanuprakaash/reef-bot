@@ -18,7 +18,7 @@ const TidySchedule = "daily 03:00"
 
 // TidyNext is the first slot of the tidy after now, in zone.
 func TidyNext(zone string, now time.Time) (time.Time, error) {
-	return nextRun(TidySchedule, zone, now)
+	return NextRun(TidySchedule, zone, now)
 }
 
 // Rule is the rule store.FireDue asks of each timer whose slot has come, in its bot's zone: a
