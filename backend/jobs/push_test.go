@@ -77,7 +77,7 @@ func TestPush(t *testing.T) {
 		sha := must(repo, "rev-parse", "main")
 
 		forge := t.TempDir()
-		script := "#!/bin/sh\n[ \"$1 $2\" = \"auth token\" ] && exit 1\necho https://github.com/acme/widgets/pull/7\n"
+		script := "#!/bin/sh\n[ \"$1 $2\" = \"auth token\" ] && exit 1\n[ \"$1\" = api ] && exit 0\necho https://github.com/acme/widgets/pull/7\n"
 		if err := os.WriteFile(filepath.Join(forge, "gh"), []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}

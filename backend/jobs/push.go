@@ -1,8 +1,9 @@
 package jobs
 
 // push.go is what happens to a job that is done: its verified commit goes to the URL taken at start,
-// and a draft pull request is opened for it on GitHub or Azure DevOps. Reef does this from the owner
-// repo; the job never pushes (its sandbox has no GitHub, and its git config is not read here).
+// and on GitHub or Azure DevOps it gets a draft pull request, unless its branch has an open one. Reef
+// does this from the owner repo; the job never pushes (its sandbox has no GitHub, and its git config
+// is not read here).
 
 import (
 	"context"
@@ -32,9 +33,10 @@ var (
 )
 
 // push pushes the commit the verifier passed to the job's branch at the URL taken at start, never
-// to main and never forced, with the repo's hooks off, then opens the draft PR unless the job has
-// one: a follow-up's push updates it. outcome is how it went, in words for the bot: the PR's URL, or
-// why there is none; pr is the PR's URL, "" while there is none.
+// to main and never forced, with the repo's hooks off. The job's PR is then the one findPR finds, also
+// one made just before a stop or a restart cut Reef off, else a new draft. outcome is how it went, in
+// words for the bot: the PR's URL, or why there is none; pr is the PR's URL, "" when there is none or
+// Reef can't tell.
 func (r *Runner) push(ctx context.Context, j store.Job, b Brief, end store.JobEnd, sha string) (outcome, pr string) {
 	if j.Remote == "" {
 		return "not pushed: the repo has no origin remote", ""
@@ -45,20 +47,30 @@ func (r *Runner) push(ctx context.Context, j store.Job, b Brief, end store.JobEn
 	if _, err := git(ctx, j.Repo, "-c", "core.hooksPath=/dev/null", "push", j.Remote, sha+":refs/heads/"+j.Branch); err != nil {
 		return "not pushed: " + short(err.Error(), 300), ""
 	}
-	if j.PR != "" {
-		return j.PR, j.PR
-	}
 	gh, az := _github.FindStringSubmatch(j.Remote), azure(j.Remote)
 	if gh == nil && az == nil {
 		return "pushed, no PR (the remote isn't GitHub or Azure DevOps)", ""
 	}
-	pr, err := draft(ctx, j, b, end, gh, az)
+	pr, err := findPR(ctx, j, gh, az, sha)
 	if err != nil {
-		return "pushed, PR not opened: " + short(err.Error(), 300), ""
+		return "pushed, PR not checked: " + short(err.Error(), 300), ""
 	}
-	if err := r.st.SetJobPR(context.WithoutCancel(ctx), j.ID, pr); err != nil { // not left for a job end a stop may skip
+	why := ""
+	if pr == "" {
+		if pr, err = draft(ctx, j, b, end, gh, az); err != nil {
+			why = "pushed, PR not opened: " + short(err.Error(), 300)
+			if pr, err = findPR(ctx, j, gh, az, sha); err != nil { // the PR may be made and only the answer lost
+				return why, ""
+			}
+		}
+	}
+	// Not left for the job's end, which a stop may skip and which keeps the last run's PR when this one has none.
+	if err := r.st.SetJobPR(context.WithoutCancel(ctx), j.ID, pr); err != nil {
 		r.broke(err)
 		return "", ""
+	}
+	if pr == "" {
+		return why, ""
 	}
 	return pr, pr
 }
@@ -104,6 +116,30 @@ func azure(remote string) []string {
 		}
 	}
 	return nil
+}
+
+// findPR is the URL of the PR that holds sha: the open one of the job's branch, or a merged or closed
+// one that ended at sha, when a run committed nothing new. "" when there is none. gh and az are as for
+// draft.
+func findPR(ctx context.Context, j store.Job, gh, az []string, sha string) (string, error) {
+	if gh != nil {
+		owner, _, _ := strings.Cut(gh[1], "/") // in head, it leaves out the PRs of forks
+		out, err := run(ctx, ghAs(ctx, gh[1]), "gh", "api", "--hostname", "github.com",
+			"repos/"+gh[1]+"/pulls?state=all&head="+owner+":"+j.Branch,
+			"--jq", `.[] | select(.state == "open" or .head.sha == "`+sha+`") | .html_url`)
+		first, _, _ := strings.Cut(out, "\n")
+		return first, err
+	}
+	out, err := run(ctx, nil, "az", "repos", "pr", "list",
+		"--organization", "https://dev.azure.com/"+az[0], "--project", az[1], "--repository", az[2],
+		"--source-branch", j.Branch, "--status", "all", "--query",
+		"[?status=='active' || lastMergeSourceCommit.commitId=='"+sha+"'].pullRequestId", "--output", "tsv")
+	ids := strings.Fields(out)
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	// az[2] is as the remote's URL spells it, so it is escaped already.
+	return "https://dev.azure.com/" + az[0] + "/" + url.PathEscape(az[1]) + "/_git/" + az[2] + "/pullrequest/" + ids[0], nil
 }
 
 // draft opens the draft PR of the job's branch with gh (gh is the GitHub remote's match, whose

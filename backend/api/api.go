@@ -550,7 +550,8 @@ type JobDetail struct {
 	// in the order given.
 	Checks []JobCheck `json:"checks"`
 	// Push is the outcome of the push as stored, "" until there is one: the PR's URL, "pushed, no
-	// PR (…)", "pushed, PR not opened: …" or "not pushed: …". PR is the open PR's URL, "" when none.
+	// PR (…)", "pushed, PR not opened: …", "pushed, PR not checked: …" or "not pushed: …". PR is the
+	// job's latest PR's URL, "" when none.
 	Push string  `json:"push"`
 	PR   string  `json:"pr"`
 	USD  float64 `json:"usd"`
