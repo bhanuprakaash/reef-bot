@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"reefbot/api"
+	"reefbot/internal/fakeapi"
 )
 
 const (
@@ -121,32 +122,94 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.13 the same change while one is pending, or after it was discarded, is refused", func(t *testing.T) {
+	t.Run("cards.58 the same change while one is pending is refused", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
-		me := filepath.Join(d.home, "memory", "me.md")
 		// Whitespace aside, the second is the first.
 		snap := d.ask(t, "tea", remember("me.md", "Prefers tea"), remember("me.md", "Prefers   tea "))
-		tea := newest(t, snap)
 		equal(t, "while pending", d.results(t)[1], "This change to me.md is already waiting for Sam's answer.")
 		if len(snap.Cards) != 1 {
 			t.Errorf("cards %+v, want one new", snap.Cards)
 		}
+	})
 
-		if _, got := d.click(t, tea.ID, `{"accept":false}`); got.State != api.CardDiscarded {
+	t.Run("cards.57 a discarded me.md change gets a card again from a message sent after the discard, not from one sent before it", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		tea := remember("me.md", "Prefers tea")
+		discarded := newest(t, d.ask(t, "I like tea", tea))
+
+		// The next message is sent, and its run held, before the owner discards.
+		release := make(chan struct{})
+		d.n++
+		d.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_early", Name: tea.name, Input: tea.input}, Pause: release},
+			fakeapi.Reply{Text: "Card's up."})
+		d.r.send(t, fmt.Sprintf("m%d", d.n), "note that")
+		if _, got := d.click(t, discarded.ID, `{"accept":false}`); got.State != api.CardDiscarded {
 			t.Fatalf("discard: %+v", got)
 		}
-		snap = d.ask(t, "tea again", remember("me.md", "Prefers tea"), remember("me.md", "Prefers coffee"))
-		d.heard(t, "tea again", `[Update: Sam discarded your change to me.md: "Prefers tea"]`)
-		got := d.results(t)
-		equal(t, "after a discard", got[0], "Sam already declined this change to me.md; don't propose it again.")
-		equal(t, "another change", got[1], _meHeld)
-		if len(snap.Cards) != 2 || newest(t, snap).Text != "Prefers coffee" {
-			t.Errorf("cards %+v, want only the other change added", snap.Cards)
+		close(release)
+		d.feed.until(t, "the run commits", committed(2*d.n))
+		equal(t, "a message sent before the discard", d.results(t)[0],
+			"Sam already declined this change to me.md; don't propose it again.")
+
+		snap := d.ask(t, "no, do keep that", tea)
+		equal(t, "a message sent after it", d.results(t)[0], _meHeld)
+		if again := newest(t, snap); len(snap.Cards) != 2 || again.ID == discarded.ID || again.State != api.CardPending {
+			t.Errorf("cards %+v, want a second, pending one", snap.Cards)
 		}
-		if body := readFile(t, me); strings.Contains(body, "tea") || strings.Contains(body, "coffee") {
-			t.Errorf("me.md %q", body)
+	})
+
+	t.Run("cards.57 a discarded routine change is refused to a routine's run and gets a card again from the owner's message", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		brief := d.r.newRoutine(t, api.NewRoutine{Name: "Brief", Schedule: "weekdays 08:30", Prompt: "Read #eng."})
+		remove := setRoutine("Brief", "weekdays 08:30", "Read #eng.", `,"remove":true`)
+		discarded := newest(t, d.ask(t, "is the brief any use?", remove))
+		if _, got := d.click(t, discarded.ID, `{"accept":false}`); got.State != api.CardDiscarded {
+			t.Fatalf("discard: %+v", got)
 		}
+		// The owner has written since, which opens nothing to a run that holds no message of theirs.
+		d.ask(t, "thanks")
+
+		d.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_timer", Name: remove.name, Input: remove.input}},
+			fakeapi.Reply{Text: "Done."})
+		d.r.runNow(t, brief.ID)
+		timerRunsEnded(t, d.home, d.fake, 1)
+		equal(t, "a routine's run", d.results(t)[0], "Sam already declined this routine change; don't propose it again.")
+
+		snap := d.ask(t, "yes, delete it", remove)
+		equal(t, "the owner's message", d.results(t)[0], _routineHeld)
+		if again := newest(t, snap); len(snap.Cards) != 2 || again.ID == discarded.ID || again.State != api.CardPending {
+			t.Errorf("cards %+v, want a second, pending one", snap.Cards)
+		}
+	})
+
+	t.Run("cards.57 the tidy makes no card of a discarded me.md change, though the owner has written since; their own message does", func(t *testing.T) {
+		t.Parallel()
+		b := newTidyBot(t)
+		b.sleep(t)
+		const line = "- Sam wants times in IST."
+		writeFile(t, b.shared("me.md"), _meHead+line+"\n"+line+"\n")
+		writeFile(t, b.shared("people.md"), _peopleHead)
+		writeFile(t, b.own("loops.md"), _loopsHead)
+		writeFile(t, b.own("done.md"), _doneHead)
+		b.tidied(t, "me.md", "people.md", "loops.md", "done.md")
+		b.wake(t)
+		card := newest(t, b.r.watch(t).until(t, "the snapshot", first))
+		res := request(t, b.r.client, http.MethodPost,
+			fmt.Sprintf("%s/api/bots/%d/cards/%d", b.r.url, b.r.bot, card.ID), `{"accept":false}`)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("discard: %d", res.StatusCode)
+		}
+		newTalk(t, b.r, b.fake).say(t)
+
+		b.night(t)
+		if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 1 {
+			t.Errorf("%d cards after a discard and a night, want the one", n)
+		}
+		got := newTalk(t, b.r, b.fake).say(t, editMe(line+"\n"+line, line))
+		equal(t, "the owner's message", got[0], _meHeld)
 	})
 
 	t.Run("cards.38 a me.md change shows in <cards> with its old and new text", func(t *testing.T) {
@@ -241,8 +304,7 @@ func TestOwnCards(t *testing.T) {
 		d.click(t, added.ID, `{"accept":false}`)
 		d.ask(t, "again", remember("people.md", lena), remember("me.md", lena))
 		got = d.results(t)
-		equal(t, "the discarded change again", got[0],
-			"Sam already declined this change to people.md; don't propose it again.")
+		equal(t, "the discarded change, asked again", got[0], held)
 		equal(t, "the same words for me.md", got[1], _meHeld)
 		d.heard(t, "again",
 			`[Update: Sam approved your change to people.md: "U_LENA"]`,
@@ -330,20 +392,27 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.30 a discarded persona is not proposed again, and a card is stale once the persona changed", func(t *testing.T) {
+	t.Run("cards.57 a discarded persona gets a card again from a later message", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
-		d.ask(t, "again", setPersona("Answer in haiku."))
-		discarded := newest(t, d.feed.until(t, "the chat", first))
+		haiku := setPersona("Answer in haiku.")
+		discarded := newest(t, d.ask(t, "be poetic", haiku))
 		if _, got := d.click(t, discarded.ID, `{"accept":false}`); got.State != api.CardDiscarded {
 			t.Fatalf("discard: %+v", got)
 		}
-		snap := d.ask(t, "once more", setPersona("Answer  in haiku."), setPersona("Answer in limericks."))
-		d.heard(t, "once more", "[Update: Sam discarded your persona change]")
-		equal(t, "after a discard", d.results(t)[0], "Sam already declined this persona; don't propose it again.")
-		stale := newest(t, snap)
+		snap := d.ask(t, "no, do it", haiku)
+		d.heard(t, "no, do it", "[Update: Sam discarded your persona change]")
+		if again := newest(t, snap); again.ID == discarded.ID || again.State != api.CardPending {
+			t.Errorf("cards %+v, want a second, pending one", snap.Cards)
+		}
+	})
+
+	t.Run("cards.59 a pending persona card is stale once the persona changed, and sets nothing", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		stale := newest(t, d.ask(t, "once more", setPersona("Answer in limericks.")))
 		if stale.Text != "Answer in limericks." || stale.State != api.CardPending {
-			t.Fatalf("cards %+v", snap.Cards)
+			t.Fatalf("card %+v", stale)
 		}
 
 		ageLastRun(t, d.home, 2*time.Hour)

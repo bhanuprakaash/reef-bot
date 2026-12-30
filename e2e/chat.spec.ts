@@ -270,6 +270,18 @@ test("chat.34 brief status lines sit above its text with an icon each", async ({
   await expect(failed.locator("svg path")).toHaveAttribute("d", /^M9\.5 4L7\.5 20/);
 });
 
+test("timers.66 a cancelled follow-up's notice names it and opens nothing", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const notice = page.locator("[data-notice]");
+  // ui_fixtures_test.go names the follow-up "skill review", which reads as a skill's save.
+  await expect(notice).toHaveText("Cancelled follow-up: skill review");
+  await expect(notice.locator("svg")).toHaveCount(1);
+  await expect(notice).not.toHaveRole("button");
+});
+
 // backend/e2e/ui_fixtures_test.go starts chat.35 and chat.48 with the owner's message and the bot's
 // reply already in the chat.
 test("chat.35 a bot's message draws its formatting, tables too; headings and HTML stay as typed", async ({

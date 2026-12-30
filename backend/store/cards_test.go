@@ -147,6 +147,53 @@ func TestCards_retryFindsItsCard(t *testing.T) {
 			t.Fatalf("another send's AddCard = %+v, %v, %v", other, existing, err)
 		}
 	})
+
+	reask := func(t *testing.T, tea NewCard, asked bool) {
+		s, bot := openBot(t)
+		run := claimed(t, s, bot, "m1", "I like tea")
+		c, _, err := s.AddCard(t.Context(), run.RunID, tea, told)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.MoveCard(t.Context(), bot, c.ID, "pending", "discarded", "", "", told); err != nil {
+			t.Fatal(err)
+		}
+		again := func(runID int64) (Claim, Card, bool) {
+			t.Helper()
+			if err := s.Defer(t.Context(), runID, Wait{Until: time.Now(), Reason: "server_error", ServerError: true}); err != nil {
+				t.Fatal(err)
+			}
+			retry, err := s.Claim(t.Context(), bot, KindChat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, existing, err := s.AddCard(t.Context(), retry.RunID, tea, told)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return retry, got, existing
+		}
+		retry, got, existing := again(run.RunID)
+		if !existing || got.ID != c.ID {
+			t.Errorf("the retry's card %+v, existing %v, want the discarded card %d", got, existing, c.ID)
+		}
+		if err := s.AddMessage(t.Context(), bot, "m2", "do keep that"); err != nil {
+			t.Fatal(err)
+		}
+		// A quick message can come in the millisecond of the discard.
+		if _, err := s.db.ExecContext(t.Context(), "UPDATE events SET created_at = (SELECT updated_at FROM cards)"); err != nil {
+			t.Fatal(err)
+		}
+		if _, got, existing = again(retry.RunID); existing == asked || (got.ID == c.ID) == asked {
+			t.Errorf("with a later message the card is %+v, existing %v, want a new one: %v", got, existing, asked)
+		}
+	}
+	t.Run("cards.57 a retried run finds a card discarded meanwhile, but not once it also holds a later message", func(t *testing.T) {
+		reask(t, NewCard{Kind: "memory", Key: "tea", Text: "Prefers tea"}, true)
+	})
+	t.Run("cards.8 a retried run finds a send discarded meanwhile, also when it holds a later message", func(t *testing.T) {
+		reask(t, NewCard{Kind: "send", Key: "tea", Channel: "eng", Text: "Tea?"}, false)
+	})
 }
 
 func TestChat_cardsOutlivingTheWindow(t *testing.T) {

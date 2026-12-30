@@ -48,13 +48,23 @@ func jobsFlows() map[string]jobsFlow {
 		}
 	}
 	return map[string]jobsFlow{
-		"jobs.57": {jobs: func(chan struct{}) []uiJob {
-			return []uiJob{
-				{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "Your retry fix is **done**."},
-				{repo: "payments-api", goal: "Explore the payments retry code", kind: "explore", wake: "Your exploring is **done**."},
-				{repo: "payments-api", goal: "Research retry backoff advice", kind: "research", wake: "Your research is **done**."},
-			}
-		}},
+		// REEF_HOOK has the badges read as stored before they had a goal, and the first with no kind.
+		"jobs.57": {
+			jobs: func(chan struct{}) []uiJob {
+				return []uiJob{
+					{repo: "payments-api", goal: "Fix the payments retry backoff", wake: "Your retry fix is **done**."},
+					{repo: "payments-api", goal: "Explore the payments retry code", kind: "explore", wake: "Your exploring is **done**."},
+					{repo: "payments-api", goal: "Research retry backoff advice", kind: "research", wake: "Your research is **done**."},
+				}
+			},
+			hook: func(t *testing.T, r *reefd, _ string) {
+				if _, err := openDB(t, r.home).Exec(`UPDATE outbox SET jobs = CASE jobs->>'$[0].kind'
+					WHEN 'code' THEN json_remove(jobs, '$[0].goal', '$[0].kind') ELSE json_remove(jobs, '$[0].goal') END
+					WHERE jobs IS NOT NULL`); err != nil {
+					t.Error(err)
+				}
+			},
+		},
 		"jobs.63": {jobs: one("Your retry fix is **done**.")},
 		// The job leaves a subfolder. REEF_HOOK then has it read as followed up, that second run having
 		// left a file too.

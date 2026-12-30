@@ -289,6 +289,7 @@ type JobBadge struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
 	Kind  string `json:"kind"`
+	Goal  string `json:"goal"` // "" on a reply stored before badges had it
 }
 
 // Brief is what a timer run's outbox row records besides its text: the timer, the slot it was due,
@@ -1161,7 +1162,8 @@ func (s *Store) Commit(ctx context.Context, runID int64, prompt, reply string, m
 			(bot_id, run_id, prompt, reply, meta, created_at, jobs)
 			SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?,
 			       (SELECT json_group_array(json_object('id', payload->>'job', 'state', payload->>'state',
-			         'kind', (SELECT kind FROM jobs WHERE jobs.id = events.payload->>'job')))
+			         'kind', (SELECT kind FROM jobs WHERE jobs.id = events.payload->>'job'),
+			         'goal', (SELECT brief->>'goal' FROM jobs WHERE jobs.id = events.payload->>'job')))
 			        FROM events WHERE run_id = runs.id AND source = 'job' HAVING count(*) > 0)
 			FROM runs WHERE id = ?`,
 			prompt, reply, m.CostUSD, m.Duration.Milliseconds(), m.Turns, nowMs(), runID)

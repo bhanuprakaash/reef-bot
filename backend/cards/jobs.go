@@ -26,6 +26,7 @@ type JobStart struct {
 	Job    string          `json:"job,omitempty"` // the job a follow-up card continues; no brief then
 	// Kind is that job's kind. A card stored without it is a research job's.
 	Kind string `json:"kind,omitempty"`
+	Goal string `json:"goal,omitempty"` // that job's goal; none on a card stored before cards had it
 }
 
 // JobOf is the job start a job card stands for.
@@ -50,14 +51,14 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 	})
 }
 
-// ProposeJobFollowUp turns the bot's follow_up of job id, of kind, made after an outside read, into a
+// ProposeJobFollowUp turns the bot's follow_up of job j, made after an outside read, into a
 // card: a research job's words leave the Mac as search queries, and a code job's work is pushed to its
 // PR.
-func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, id, kind, words string,
+func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner string, j store.Job, words string,
 	events []int64, read store.Reads) (protocol.CanUseToolResult, error) {
-	input, _ := json.Marshal(JobStart{Job: id, Kind: kind, Events: events})
+	input, _ := json.Marshal(JobStart{Job: j.ID, Kind: j.Kind, Goal: jobs.Goal(j), Events: events})
 	return propose(ctx, st, run, owner, store.NewCard{
-		Kind: api.CardJob, Text: words, Input: input, Key: sameKey(api.CardJob, id, words),
+		Kind: api.CardJob, Text: words, Input: input, Key: sameKey(api.CardJob, j.ID, words),
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",
@@ -65,16 +66,19 @@ func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner, 
 	})
 }
 
+// BriefOf is the brief of the job start a job card stands for; zero for a follow-up card.
+func BriefOf(c store.Card) jobs.Brief {
+	var b jobs.Brief
+	_ = json.Unmarshal(JobOf(c).Brief, &b)
+	return b
+}
+
 // JobKind is the kind of the job a job card starts or continues.
 func JobKind(c store.Card) string {
 	if in := JobOf(c); in.Job != "" {
 		return cmp.Or(in.Kind, jobs.KindResearch)
 	}
-	var b struct {
-		Kind string `json:"kind"`
-	}
-	_ = json.Unmarshal(JobOf(c).Brief, &b)
-	return b.Kind
+	return BriefOf(c).Kind
 }
 
 // describedJob is how a job card stands, for a card that is no longer pending.

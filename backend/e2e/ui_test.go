@@ -139,6 +139,8 @@ func TestUI(t *testing.T) {
 		"cards.45": func(*testing.T, *fakeslack.Server) {},
 		"cards.46": func(*testing.T, *fakeslack.Server) {},
 		"cards.50": func(*testing.T, *fakeslack.Server) {},
+		"cards.60": func(*testing.T, *fakeslack.Server) {},
+		"cards.61": func(*testing.T, *fakeslack.Server) {},
 		"cards.19": func(t *testing.T, slack *fakeslack.Server) {
 			var sent []string
 			for _, c := range slack.Calls() {
@@ -391,6 +393,17 @@ func TestUI(t *testing.T) {
 				Input: `{"channel_id":"eng","message":"Shipping 4.2 today"}`}
 			return proposal(fakeapi.Reply{Tool: &sent, Pause: release}, fakeapi.Reply{Text: "Sent."})(release)
 		}},
+		{"cards.56", nil},
+		{"cards.61", func(release chan struct{}) []fakeapi.Reply {
+			out := proposal()(release)
+			out[1].Text = "Sent it to the eng team."
+			return out
+		}},
+		{"cards.60", func(chan struct{}) []fakeapi.Reply {
+			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__routines__set_routine",
+				Input: `{"name":"Eng brief","schedule":"daily 09:00","prompt":"Read #eng and tell Sam what is new."}`}
+			return []fakeapi.Reply{{Tool: &set}, {Text: "Card's up."}}
+		}},
 		{"cards.50", func(chan struct{}) []fakeapi.Reply {
 			var out []fakeapi.Reply
 			for i, c := range []call{
@@ -400,10 +413,14 @@ func TestUI(t *testing.T) {
 				sendCall(`{"channel":"C_ENG","to":"#eng, in reply to Sam","text":"Shipping 4.2"}`),
 				sendCall(`{"channel":"U_NEW","to":"Sam","text":"Hi"}`),
 				sendCall(`{"channel":"D_PRIYA","to":"Priya Shah","text":"Thursday at 11?"}`),
+				sendCall(`{"channel":"U_SHAH","to":"Shah, Rahul","text":"Your raise"}`),
+				sendCall(`{"channel":"D_SHAH","to":"Shah, Rahul","text":"Your new title"}`),
+				sendCall(`{"channel":"U_PSHAH","to":"Shah, Priya","text":"Lunch?"}`),
+				sendCall(`{"channel":"D_PSHAH","to":"Shah, Priya","text":"Coffee?"}`),
 			} {
 				out = append(out, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: c.name, Input: c.input}})
 			}
-			return append(out, fakeapi.Reply{Text: "Cards are up."}, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_7",
+			return append(out, fakeapi.Reply{Text: "Cards are up."}, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_sent",
 				Name: "mcp__slack__slack_send_message", Input: `{"channel_id":"U_LENA","message":"Offer letter"}`}},
 				fakeapi.Reply{Text: "Sent."})
 		}},
@@ -508,6 +525,7 @@ func TestUI(t *testing.T) {
 		{"timers.64", func(chan struct{}) []fakeapi.Reply {
 			return []fakeapi.Reply{rateLimited(time.Hour)}
 		}},
+		{"timers.66", nil},
 		{"briefs.26", brief},
 		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
 			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -520,7 +521,7 @@ func TestJobsMore(t *testing.T) {
 			t.Fatalf("results %q", got)
 		}
 		_, report := jobState(t, c.home, id)
-		if !strings.HasPrefix(report, "No report from the job (the owner stopped it). Last activity: none. This run took ") ||
+		if !strings.HasPrefix(report, "No report from the job (the bot stopped it). Last activity: none. This run took ") ||
 			!strings.Contains(got[1], id+": stopped (run 1)") || !strings.Contains(got[1], "report:\n"+report) {
 			t.Errorf("the report %q, and jobs showed %q", report, got[1])
 		}
@@ -808,8 +809,8 @@ func TestJobsMore(t *testing.T) {
 		}
 		resumed(t, userTexts(t, reqs[4]), 2, strings.Join(lines, "\n"))
 		var badges []api.JobBadge
-		for _, id := range ids {
-			badges = append(badges, api.JobBadge{ID: id, State: "done", Kind: "code"})
+		for i, id := range ids {
+			badges = append(badges, api.JobBadge{ID: id, State: "done", Kind: "code", Goal: fmt.Sprintf("E%d work", i+1)})
 		}
 		if got := snap.Messages[2].Jobs; !slices.Equal(got, badges) || len(snap.Messages[1].Jobs) != 0 || len(snap.Messages[0].Jobs) != 0 {
 			t.Errorf("badges: %+v on the reply to the ends, %+v on the first reply; want %+v on the first alone",
@@ -1784,7 +1785,7 @@ func TestJobsMore(t *testing.T) {
 		}
 		card := snap.Cards[0]
 		if card.Kind != api.CardJob || card.State != api.CardPending || card.Text != "K37 fix" ||
-			card.Job == nil || *card.Job != (api.JobChange{Repo: filepath.Base(c.repo), Path: c.repo, Kind: "code"}) {
+			card.Job == nil || !reflect.DeepEqual(*card.Job, api.JobChange{Repo: filepath.Base(c.repo), Path: c.repo, Kind: "code"}) {
 			t.Errorf("the card %+v", card)
 		}
 		if ids := jobIDs(t, c.home); !slices.Equal(ids, []string{looking}) {
@@ -1831,6 +1832,21 @@ func TestJobsMore(t *testing.T) {
 		}
 		if ids := jobIDs(t, c.home); len(ids) != 2 {
 			t.Errorf("jobs %v after two clicks, want the explore job and one more", ids)
+		}
+	})
+
+	t.Run("cards.56 a job card has the ref, checks and limits its brief names", func(t *testing.T) {
+		t.Parallel()
+		c := newCoderWith(t, api.CodingCode, &fakeslack.Config{Slack: fakeslack.Default(t)})
+		gitIn(t, c.repo, "branch", "other")
+		c.say("read eng, then fix it", slackCall("read_channel", `{"channel_id":"eng"}`), startWith("K56 fix", c.repo,
+			map[string]any{"ref": "other", "check": []string{"go test ./...", "make lint"},
+				"limits": map[string]any{"minutes": 60, "usd": 5}}))
+		card := newest(t, c.ended(t, 2))
+		want := api.JobChange{Repo: filepath.Base(c.repo), Path: c.repo, Kind: "code", Ref: "other",
+			Check: []string{"go test ./...", "make lint"}, Minutes: 60, USD: 5}
+		if card.Job == nil || !reflect.DeepEqual(*card.Job, want) {
+			t.Errorf("card %+v (job %+v), want the job %+v", card, card.Job, want)
 		}
 	})
 

@@ -392,6 +392,7 @@ export interface JobBadge {
   id: string; // the job's id, "j" and six hex digits
   state: string;
   kind: string; // "code", "explore" or "research"
+  goal?: string; // what it was asked to do; "" on a reply stored before badges had it
 }
 /**
  * Brief is what the chat shows with a timer run's message: a badge with the timer's name and the
@@ -475,9 +476,10 @@ export interface UpdateRoutine {
   skills?: string[];
 }
 /**
- * Notice is one memory, progress, persona or artifact save, or a routine's skill that is gone or
- * broken: a quiet line after the owner message its run answered (a job's file: after the message that
- * tells the bot the job ended), in the order the saves were made. It is stored, so a reload shows it.
+ * Notice is one memory, progress, persona or artifact save, a follow-up the bot cancelled, or a
+ * routine's skill that is gone or broken: a quiet line after the owner message its run answered (a
+ * job's file: after the message that tells the bot the job ended), in the order the saves were made.
+ * It is stored, so a reload shows it.
  */
 export interface Notice {
   id: number /* int64 */;
@@ -488,6 +490,7 @@ export interface Notice {
    * "Write" when the bot added the file, "Edit" when it changed it and "job" when a job added or updated it;
    * "not_committed" when the file is saved but its change is not in History.
    * "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
+   * "cancel_followup" is a follow-up the bot cancelled, and File is its name.
    */
   tool: string;
   at: number /* int64 */; // unix ms
@@ -851,8 +854,8 @@ export interface Card {
   file?: string; // memory: "me.md" or "people.md"
   old?: string; // memory: the text an edit replaces, "" adds a line; persona: the persona it changes
   /**
-   * Needs are the sources a persona's job uses, on or off: a connection as Bot.Connections names it,
-   * "coding" or "web".
+   * Needs are the sources a persona's job uses, or a routine's instruction names (none when it removes
+   * or pauses the routine), on or off: a connection as Bot.Connections names it, "coding" or "web".
    */
   needs?: string[];
   text: string; // as the bot proposed it
@@ -886,7 +889,15 @@ export interface JobChange {
   path: string;
   kind: string; // code, explore or research
   job?: string; // the job a follow-up card continues
-  started?: string; // the job a done start card started
+  goal?: string; // that job's goal; none on a card stored before cards had it
+  /**
+   * Ref, Check, Minutes and USD are the ref a start card's job begins from, the commands its
+   * verifier runs and its limits, each only when the brief has it.
+   */
+  ref?: string;
+  check?: string[];
+  minutes?: number /* float64 */;
+  usd?: number /* float64 */;
 }
 /**
  * CodingSettings are the models the coding agent runs on, which must differ, and the default cost

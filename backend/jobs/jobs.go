@@ -358,10 +358,11 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	return text(fmt.Sprintf("Job %s is running again (run %d) with your message.", id, j.RunNo))
 }
 
-// Stop stops a running or queued job. It stores no event and wakes nothing, and nothing later
-// overwrites the state. j is the job as it was and was its state before, "" when it was neither
-// queued nor running, which Stop leaves alone. ErrNoJob when the bot has none by this id.
-func (r *Runner) Stop(ctx context.Context, bot int64, id string) (j store.Job, was string, err error) {
+// Stop stops a running or queued job; why says who stopped it, in the report our code gives the
+// job. It stores no event and wakes nothing, and nothing later overwrites the state. j is the job as
+// it was and was its state before, "" when it was neither queued nor running, which Stop leaves
+// alone. ErrNoJob when the bot has none by this id.
+func (r *Runner) Stop(ctx context.Context, bot int64, id, why string) (j store.Job, was string, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok, err := r.st.Job(ctx, bot, id)
@@ -371,7 +372,7 @@ func (r *Runner) Stop(ctx context.Context, bot int64, id string) (j store.Job, w
 	case !ok:
 		return j, "", ErrNoJob
 	}
-	was, err = r.stop(ctx, j, "the owner stopped it")
+	was, err = r.stop(ctx, j, why)
 	if err == nil && was != "" {
 		r.update(bot)
 	}

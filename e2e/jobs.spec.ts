@@ -94,7 +94,7 @@ async function coding(page: Page, reef: Reef) {
   return (await page.request.get(reef.api("/api/coding"))).json();
 }
 
-test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab, which opens the job in the side panel", async ({
+test("jobs.57 a job-end reply carries a badge with the job's goal, its state and the crab, which opens the job in the side panel", async ({
   page,
   reef,
 }) => {
@@ -105,27 +105,34 @@ test("jobs.57 a job-end reply carries the badge <Kind> N · state with the crab,
 
   const reply = bot(page, "Your retry fix is done.");
   await expect(reply.locator("strong")).toHaveText("done");
-  const badge = reply.getByRole("button", { name: /^Open job j[0-9a-f]{6}$/ });
-  await expect(badge).toHaveText(/^Code j[0-9a-f]{6} · done$/);
+  const badge = reply.getByRole("button", {
+    name: "Open job Fix the payments retry backoff, done",
+  });
+  await expect(badge).toHaveText("Fix the payments retry backoff· done");
   await expect(badge.getByRole("img", crab)).toBeVisible();
-  const id = (await badge.textContent())?.match(/j[0-9a-f]{6}/)?.[0] ?? "";
 
   await expect(panel(page)).toBeHidden();
   await badge.click();
-  const detail = panel(page).getByRole("region", { name: `Job ${id}` });
+  const detail = jobRegion(page);
   await expect(detail.getByText("Fix the payments retry backoff")).toBeVisible();
   await expect(detail.getByRole("img", crab)).toBeVisible();
   await page.screenshot({ path: "test-results/jobs-badge.png" });
 
   await allowWeb(page, reef);
-  for (const [kind, goal, wake, call] of [
-    ["Explore", "Explore the payments retry code", "Your exploring is done.", 10],
-    ["Research", "Research retry backoff advice", "Your research is done.", 14],
+  for (const [goal, wake, call] of [
+    ["Explore the payments retry code", "Your exploring is done.", 10],
+    ["Research retry backoff advice", "Your research is done.", 14],
   ] as const) {
     await startJob(page, reef, goal, [wake, call]);
-    const other = bot(page, wake).getByRole("button", { name: /^Open job j[0-9a-f]{6}$/ });
-    await expect(other).toHaveText(new RegExp(`^${kind} j[0-9a-f]{6} · done$`));
+    const other = bot(page, wake).getByRole("button", { name: `Open job ${goal}, done` });
+    await expect(other).toHaveText(`${goal}· done`);
     await expect(other.getByRole("img", crab)).toBeVisible();
+  }
+
+  await reef.hook();
+  await page.reload();
+  for (const name of ["coding", "explore", "research"]) {
+    await expect(page.getByRole("button", { name: `Open job ${name} job, done` })).toBeVisible();
   }
 });
 
@@ -138,7 +145,7 @@ test("jobs.107 a job open in the side panel lists each run's files not saved, wi
   await startJob(page, reef, "Fix the payments retry backoff", ["Your retry fix is done.", 7]);
 
   const badge = bot(page, "Your retry fix is done.").getByRole("button", {
-    name: /^Open job j[0-9a-f]{6}$/,
+    name: "Open job Fix the payments retry backoff, done",
   });
   await badge.click();
   const detail = jobRegion(page);
@@ -175,7 +182,7 @@ test("jobs.63 a job's badge sits centred above its reply, as a brief's does, in 
   await startJob(page, reef, "Fix the payments retry backoff", ["Your retry fix is done.", 6]);
 
   const badge = bot(page, "Your retry fix is done.").getByRole("button", {
-    name: /^Open job j[0-9a-f]{6}$/,
+    name: "Open job Fix the payments retry backoff, done",
   });
   expect(Math.abs((await centreX(badge)) - (await centreX(column(page))))).toBeLessThan(1);
   const [colour, own] = await badge.evaluate((el) => [
@@ -207,10 +214,11 @@ test("jobs.61 a job card names its kind with the crab and Start, and Start start
   await reef.answering(7);
   await expect(bot(page, "The retry fix is done.")).toBeVisible();
   const ended = page.locator('[data-card][data-state="done"]');
-  await expect(ended).toHaveText(/^Started Code j[0-9a-f]{6}$/);
-  const id = (await ended.textContent())?.match(/j[0-9a-f]{6}/)?.[0];
+  await expect(ended).toHaveText("Started: Fix the payments retry backoff");
   await expect(
-    bot(page, "The retry fix is done.").getByRole("button", { name: `Open job ${id}` }),
+    bot(page, "The retry fix is done.").getByRole("button", {
+      name: "Open job Fix the payments retry backoff, done",
+    }),
   ).toBeVisible();
 
   await allowWeb(page, reef);
@@ -230,13 +238,26 @@ test("jobs.62 a follow-up card says it continues its research job, with Send", a
   reef,
 }) => {
   await open(page, reef);
-  const pending = page.locator('article[data-card][data-state="pending"]');
-  await expect(pending.getByText("Follow-up to Research jabc125", { exact: true })).toBeVisible();
+  const cards = page.locator('article[data-card][data-state="pending"]');
+  await expect(cards).toHaveCount(2);
+  const [pending, code] = [cards.first(), cards.last()];
+  await expect(pending.getByText("More work for a research job", { exact: true })).toBeVisible();
+  await expect(code.getByText("More work for a coding job", { exact: true })).toBeVisible();
+  const goal = pending.getByText(/^Find the cheapest fares/);
+  const oneLine = (await code.getByText("Fix the retry").boundingBox())?.height ?? 0;
+  expect((await goal.boundingBox())?.height).toBeCloseTo(2 * oneLine, 0);
   await expect(pending.getByRole("img", crab)).toBeVisible();
+  await expect(pending).toContainText("Not sent yet");
   await expect(pending.getByRole("button")).toHaveText(["Send", "Discard"]);
-  await expect(page.locator('[data-card][data-state="done"]')).toHaveText(
-    "Sent to Research jabc125",
-  );
+
+  const sent = page.locator('[data-card][data-state="done"]');
+  await expect(sent).toHaveText(["Sent to the research job", /^Sent to: Find the cheapest fares/]);
+  expect((await sent.last().boundingBox())?.height).toBeLessThanOrEqual(36);
+  const failed = page.locator('[data-card][data-state="failed"]');
+  await expect(failed).toContainText("send more once it runs.");
+  const why = failed.getByText(/^Not done — /);
+  expect(await why.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
   await pending.getByRole("button", { name: "Discard" }).click();
   await expect(page.locator('[data-card][data-state="discarded"]')).toHaveText("Discarded");
 });
