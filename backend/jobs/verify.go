@@ -313,7 +313,8 @@ func verifierPrompt(b Brief, followUps []string, sha string) string {
 		run = "No test command was given. Before anything else, find how this repo runs its tests (its README, " +
 			"build files and CI) and run them, each command in its own Bash call, after any setup they need."
 		end = "## Checks, with each test command you ran on its own line, exactly as you ran it and nothing " +
-			"else on the line (or none, if the repo has no tests), and then " + end
+			"else on the line (or none, if the repo has no tests); leave out a run the sandbox stopped before any " +
+			"test ran, if you then ran the same tests another way. Then " + end
 	}
 	return paragraphs(
 		"You verify another agent's work on this goal: "+b.Goal,

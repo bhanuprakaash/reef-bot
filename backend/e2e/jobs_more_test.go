@@ -1045,9 +1045,10 @@ func TestJobsMore(t *testing.T) {
 			"files and CI) and run them, each command in its own Bash call, after any setup they need.\n\n" +
 			"Then check that each of these lines is true:\n- a.txt exists\n\n" +
 			"End your final message with ## Checks, with each test command you ran on its own line, exactly as you " +
-			"ran it and nothing else on the line (or none, if the repo has no tests), and then ## Verdict, then on " +
-			"its own line pass, fail or blocked (blocked when you couldn't run or see what you needed), then what " +
-			"you ran and saw."
+			"ran it and nothing else on the line (or none, if the repo has no tests); leave out a run the sandbox " +
+			"stopped before any test ran, if you then ran the same tests another way. Then ## Verdict, then on its " +
+			"own line pass, fail or blocked (blocked when you couldn't run or see what you needed), then what you " +
+			"ran and saw."
 		asked := strings.Join(userTexts(t, c.requests("You verify another agent's work")[0]), "\n")
 		if !strings.Contains(asked, want) {
 			t.Errorf("the verifier was asked %q, want it to hold %q", asked, want)
