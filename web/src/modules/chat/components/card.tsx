@@ -64,8 +64,8 @@ const tones: Record<Tone, { icon: IconName; text: string }> = {
 // A name as two are compared: without case, a leading # or @ and surrounding space.
 const plain = (name: string) => name.trim().replace(/^[#@]/, "").trim().toLowerCase();
 
-// The names in Slack's name for an id, as plain gives them: a DM's has everyone in it.
-const names = (name: string) => name.split(", ").map(plain);
+// The names in Slack's name for an id, as plain gives them: a DM's has everyone in it, "; " between.
+const names = (name: string) => name.split("; ").map(plain);
 
 // The bot may add to a name, as in "#eng, in reply to Priya", but "Sam Lee" is not Slack's "Sam".
 const isNamed = (label: string, name: string) =>

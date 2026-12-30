@@ -413,10 +413,14 @@ func TestUI(t *testing.T) {
 				sendCall(`{"channel":"C_ENG","to":"#eng, in reply to Sam","text":"Shipping 4.2"}`),
 				sendCall(`{"channel":"U_NEW","to":"Sam","text":"Hi"}`),
 				sendCall(`{"channel":"D_PRIYA","to":"Priya Shah","text":"Thursday at 11?"}`),
+				sendCall(`{"channel":"U_SHAH","to":"Shah, Rahul","text":"Your raise"}`),
+				sendCall(`{"channel":"D_SHAH","to":"Shah, Rahul","text":"Your new title"}`),
+				sendCall(`{"channel":"U_PSHAH","to":"Shah, Priya","text":"Lunch?"}`),
+				sendCall(`{"channel":"D_PSHAH","to":"Shah, Priya","text":"Coffee?"}`),
 			} {
 				out = append(out, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: c.name, Input: c.input}})
 			}
-			return append(out, fakeapi.Reply{Text: "Cards are up."}, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_7",
+			return append(out, fakeapi.Reply{Text: "Cards are up."}, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_sent",
 				Name: "mcp__slack__slack_send_message", Input: `{"channel_id":"U_LENA","message":"Offer letter"}`}},
 				fakeapi.Reply{Text: "Sent."})
 		}},
