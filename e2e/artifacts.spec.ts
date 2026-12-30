@@ -15,6 +15,8 @@ import { expect, type Reef, test } from "./fixtures";
 //   art.32: "quarterly-" 14 times over and ".md".
 //   art.28: note-00.md to note-59.md; the model's first call writes latest.md.
 //   art.37: note-00.md to note-59.md.
+//   art.38: guide.html, a tall page with a contents link to a part further down.
+//   art.39: dashboard.html.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
 const profileTab = /\/bots\/\d+\/profile\?tab=Artifacts$/;
@@ -159,7 +161,7 @@ test("art.29 closing an artifact takes one step back to where it was opened, wit
   await expect(page).toHaveURL(chat);
 });
 
-test("art.9 an HTML artifact runs in a sealed frame with no network and no access to Reef; the dialog fits the window and the page scrolls inside", async ({
+test("art.9 an HTML artifact runs in a sealed frame with no fetches and no access to Reef; the dialog fits the window and the page scrolls inside", async ({
   page,
   reef,
 }) => {
@@ -509,4 +511,45 @@ test("art.36 Escape while an artifact is being deleted goes back one page, and i
   await expect(page.getByRole("tabpanel").getByRole("link", { name: /fares\.csv/ })).toHaveCount(0);
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/\/profile$/);
+});
+
+test("art.38 a contents link in an opened page scrolls to its part, and Close still takes one step back", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await toArtifact(page, "guide.html");
+  const inside = page.frameLocator("iframe[title=Page]");
+  const part = inside.getByRole("heading", { name: "Café" });
+  await expect(part).not.toBeInViewport();
+  await inside.getByRole("link", { name: "To the café" }).click();
+  await expect(part).toBeInViewport();
+  await expect(inside.getByRole("heading", { name: "Guide" })).toHaveCount(1);
+
+  const dialog = page.getByRole("dialog", { name: "guide.html" });
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/bots\/\d+\/profile$/);
+  await expect(page.getByRole("tab", { name: "Artifacts" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
+test("art.39 the dialog of an opened page says no network only in a window with WebRTC off", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await toArtifact(page, "dashboard.html");
+  const dialog = page.getByRole("dialog", { name: "dashboard.html" });
+  await expect(dialog.getByText("Runs sealed: no Reef, no cookies.")).toBeVisible();
+  await expect(dialog.getByText("no network")).toHaveCount(0);
+
+  // As in the Mac app's window.
+  await page.addInitScript(() => {
+    delete (window as { RTCPeerConnection?: unknown }).RTCPeerConnection;
+  });
+  await page.reload();
+  await expect(dialog.getByText("Runs sealed: no network, no Reef, no cookies.")).toBeVisible();
 });

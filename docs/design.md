@@ -293,15 +293,15 @@ carry instructions.
 - **The artifacts folder is a git repo with none of the owner's git settings, file names never read
   as patterns, and no remote.** An SVG shows only through `<img>`, never inline or in a frame.
 - **A job adds artifacts or updates one in place, a new version in its history, never deletes one;**
-  files opened no-follow, regular, size-capped, up to the bot's artifact budget. An owner's edit not
-  yet committed is committed before a job replaces the file. Only the owner deletes one, as a commit,
-  so its history stays.
+  files opened no-follow, regular, size-capped, up to the bot's artifact budget. An owner's edit is
+  committed before a job replaces the file. Only the owner deletes one, as a commit: history stays.
 - **The live snapshot carries only a bot's newest 50 artifacts;** the list route pages the rest.
-- **An HTML artifact runs in a sealed frame, and only once opened:** in its dialog
-  `sandbox="allow-scripts"`, never `allow-same-origin`, with our CSP. On its card no
-  script runs: WebKit runs a frame's scripts on the window's own thread, so an endless one freezes
-  Reef. Reef's own page has `frame-src 'self'`, so no frame can leave for another site. The content
-  route sends `nosniff` and `CSP: sandbox`.
+- **An HTML artifact runs only once opened, sealed in its dialog's frame:** `sandbox="allow-scripts"`,
+  never `allow-same-origin`, with our CSP. On its card no script runs: WebKit runs a frame's scripts
+  on the window's own thread, so an endless one freezes Reef. Reef's own page has `frame-src 'self'`,
+  so no frame can leave for another site. The content route sends `nosniff` and `CSP: sandbox`.
+- **The app's window reaches only `127.0.0.1`, WebRTC and early connections off,** as no CSP stops
+  those: private WebKit settings, skipped if macOS lacks them. "No network" shows only with WebRTC off.
 
 ## Server and UI
 

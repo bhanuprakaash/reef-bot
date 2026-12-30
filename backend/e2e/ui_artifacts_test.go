@@ -59,6 +59,8 @@ var seededArtifacts = map[string][]artifactEdit{
 	"art.35":     {{"leaves.html", `<h1>Offers</h1><script>location.href = "http://elsewhere.example/?stolen"</script>`}},
 	"art.37":     manyArtifacts(60),
 	"art.36":     {{"fares.csv", "city,fare\nLima,410\n"}},
+	"art.38":     {{"guide.html", contentsPage}},
+	"art.39":     {{"dashboard.html", "<h1>Offers</h1>\n"}},
 	"profile.15": append(manyArtifacts(270), manyPages(30)...),
 	"art.32":     {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
 }
@@ -107,6 +109,16 @@ fetch("/api/bots").then(() => note("fetch", "reached"), () => note("fetch", "blo
 });
 </script>
 </body></html>
+`
+
+// contentsPage is a tall page with a link to a part further down, whose id the link percent-encodes.
+const contentsPage = `<!doctype html>
+<meta charset="utf-8">
+<h1>Guide</h1>
+<p><a href="#caf%C3%A9">To the café</a></p>
+<div style="height:3000px"></div>
+<h2 id="café">Café</h2>
+<div style="height:3000px"></div>
 `
 
 // seedArtifacts makes the flow's artifacts in the bot's folder, each change a commit, and gives the
