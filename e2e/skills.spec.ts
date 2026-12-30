@@ -113,7 +113,7 @@ test("skills.11 a skill card shows the whole text and marks the lines it removes
   );
   const card = await ask(page, "Fold Priya's note into my status skill");
 
-  await expect(card).toContainText("Not saved yet · needs your OK");
+  await expect(card).toContainText("Not saved yet");
   await expect(card).toContainText("Change skill · status-update");
   for (const line of [lines[0], lines[1], lines[3]]) await expect(card).toContainText(line);
   await expect(card.locator("s")).toHaveText(described);

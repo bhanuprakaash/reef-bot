@@ -362,7 +362,7 @@ function Card({
     : r?.remove
       ? "Not removed yet"
       : notYet[card.kind as keyof typeof notYet];
-  const stand = wait || (editing ? "Editing" : pending ? `${todo} · needs your OK` : "");
+  const stand = wait || (editing ? "Editing" : pending ? todo : "");
 
   const icon = job ? (
     <span className="text-brand-claude">

@@ -233,7 +233,7 @@ test("jobs.62 a follow-up card says it continues its research job, with Send", a
   await expect(pending.getByText("More work for a research job", { exact: true })).toBeVisible();
   await expect(pending).toContainText("GoalFind the cheapest fares");
   await expect(pending.getByRole("img", crab)).toBeVisible();
-  await expect(pending).toContainText("Not sent yet · needs your OK");
+  await expect(pending).toContainText("Not sent yet");
   await expect(pending.getByRole("button")).toHaveText(["Send", "Discard"]);
   await expect(page.locator('[data-card][data-state="done"]')).toHaveText(
     "Sent to the research job",

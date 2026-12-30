@@ -130,7 +130,7 @@ test("cards.56 a job card shows the ref, checks and limits its brief has", async
   const [all, usd, minutes, none] = [0, 1, 2, 3].map((n) => card(page).nth(n));
   const row = (on: typeof all, label: string) =>
     on.getByText(label, { exact: true }).locator("xpath=following-sibling::span");
-  await expect(all).toContainText("Not started yet · needs your OK");
+  await expect(all).toContainText("Not started yet");
   await expect(row(all, "From")).toHaveText("release/4.2");
   await expect(row(all, "Checks")).toHaveText("go test ./...\nmake lint", { useInnerText: true });
   await expect(row(all, "Limits")).toHaveText("60 min · $5");
@@ -150,7 +150,7 @@ test("cards.61 a pending card says it has not happened, under a reply that says 
   await ask(page);
   const reply = page.locator('[data-from="bot"]').filter({ hasText: "Sent it to the eng team." });
   await expect(reply).toBeVisible();
-  await expect(card(page)).toContainText("Not sent yet · needs your OK");
+  await expect(card(page)).toContainText("Not sent yet");
 });
 
 test("chat.31 a Slack send card shows the Slack logo before Slack message", async ({
@@ -167,7 +167,7 @@ test("chat.31 a Slack send card shows the Slack logo before Slack message", asyn
   const [at, over] = [await logo.boundingBox(), await title.boundingBox()];
   expect(at && over && at.x + at.width <= over.x).toBe(true);
   await expect(logo.locator("path").first()).toHaveAttribute("fill", "var(--color-slack-pink)");
-  await expect(card(page).getByText("Not sent yet · needs your OK", { exact: true })).toBeVisible();
+  await expect(card(page).getByText("Not sent yet", { exact: true })).toBeVisible();
   await page.screenshot({ path: "test-results/cards-send.png" });
 });
 

@@ -19,7 +19,7 @@ test("timers.19 set_routine makes a routine card, Set it ends it and the routine
 
   const cards = page.locator("[data-card]");
   const card = cards.last();
-  await expect(card).toContainText("Not set yet · needs your OK");
+  await expect(card).toContainText("Not set yet");
   await expect(card).toContainText("New routine");
   await expect(card).toContainText("Morning brief");
   await expect(card).toContainText(
@@ -70,7 +70,7 @@ test("timers.19 set_routine makes a routine card, Set it ends it and the routine
 
   const remove = await ask("Drop it", 5);
   await expect(remove).toContainText("Remove routine");
-  await expect(remove).toContainText("Not removed yet · needs your OK");
+  await expect(remove).toContainText("Not removed yet");
   await expect(remove).toContainText("Dawn brief");
   await expect(remove).not.toContainText("Daily 9:15");
   await expect(remove).not.toContainText("When");
