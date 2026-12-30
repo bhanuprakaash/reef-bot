@@ -5,7 +5,7 @@ export function Wave({ small }: { small?: boolean }) {
         <i
           key={i}
           style={{ animationDelay: `${i * 0.15}s` }}
-          className={`rounded-full bg-running motion-safe:animate-wave ${small ? "size-1" : "size-1.75"}`}
+          className={`rounded-full bg-(--bot) motion-safe:animate-wave ${small ? "size-1" : "size-1.75"}`}
         />
       ))}
     </span>
