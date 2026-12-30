@@ -17,14 +17,16 @@ import {
   CardSkill,
   CardStale,
   CardUnsure,
+  UndoOpen,
+  UndoUndone,
 } from "@/api.gen";
-import { Button, ghostButton, link, secondaryButton } from "@/components/button";
+import { Button, ghostButton, link, quiet, secondaryButton } from "@/components/button";
 import { Crab } from "@/components/crab";
 import { Icon, type IconName } from "@/components/icons";
 import { SlackLogo } from "@/components/logos";
 import { SkillChips } from "@/components/skill-chips";
 import { TextArea } from "@/components/text-field";
-import { answerCard, said, sendMessage } from "@/lib/api-client";
+import { answerCard, said, sendMessage, undoCard } from "@/lib/api-client";
 import { Live } from "@/modules/chat/components/live";
 import { Needs } from "@/modules/chat/components/needs";
 import { jobName, kindLabel } from "@/utils/job";
@@ -73,13 +75,18 @@ const isNamed = (label: string, name: string) =>
     (n) => plain(label).startsWith(n) && /^\s*($|[,(:])/.test(plain(label).slice(n.length)),
   );
 
+type Outcome = { tone: Tone; words: string };
+
 // How an ended card ends: one line of words and the tone it is drawn in.
-function outcome(card: CardData, zone: string): { tone: Tone; words: string } | undefined {
+function outcome(card: CardData, zone: string): Outcome | undefined {
   const edited = card.final && card.final !== card.text;
   const at = card.ended ? clock(card.ended, zone) : "";
   switch (card.state) {
     case CardDone: {
-      const ok = (words: string) => ({ tone: "ok" as const, words });
+      const ok = (words: string): Outcome =>
+        card.undo === UndoUndone
+          ? { tone: "closed", words: `Undone: ${words}` }
+          : { tone: "ok", words };
       if (card.routine) {
         const r = card.routine;
         return ok(
@@ -101,8 +108,12 @@ function outcome(card: CardData, zone: string): { tone: Tone; words: string } | 
               ? `Edited and sent · ${at}`
               : `Sent to ${card.name || card.label || card.channel} · ${at}`,
           );
-        case CardMemory:
-          return ok(lead ? "Edited and remembered" : "Remembered");
+        case CardMemory: {
+          // With an Undo there was no click, so the line has to say what was written.
+          if (!card.undo) return ok(lead ? "Edited and remembered" : "Remembered");
+          const text = card.final || card.text;
+          return ok(text.trim() ? `Remembered: ${text}` : `Forgot: ${card.old}`);
+        }
         case CardSkill:
           return ok(`${lead ? "Edited and saved skill" : "Saved skill"} ${card.skill?.name}`);
         default:
@@ -270,6 +281,185 @@ function SkillText({ card, shown }: { card: CardData; shown: string }) {
   );
 }
 
+// The box of what a card sets. editor, while the owner edits, takes the place of the text.
+function Fields({ card, zone, editor }: { card: CardData; zone: string; editor?: ReactNode }) {
+  const shown = card.final || card.text;
+  const sk = card.skill;
+  const job = card.job;
+  const limits = [job?.minutes && `${job.minutes} min`, job?.usd && `$${job.usd}`]
+    .filter(Boolean)
+    .join(" · ");
+  return (
+    <div className="overflow-hidden rounded-lg border border-line bg-s2 text-ui">
+      {card.routine || card.followup ? (
+        <>
+          <Proposal card={card} zone={zone} />
+          {editor}
+        </>
+      ) : sk ? (
+        <>
+          <Line label="When" first>
+            {oldDescription(sk.old) && oldDescription(sk.old) !== sk.description && (
+              <>
+                <s className="text-ink-3">{oldDescription(sk.old)}</s>{" "}
+              </>
+            )}
+            {sk.description}
+          </Line>
+          {editor ?? <SkillText card={card} shown={shown} />}
+        </>
+      ) : card.kind === CardSend ? (
+        <>
+          <Line label="To" first>
+            {card.name || card.label ? (
+              <>
+                {card.name || card.label} · <span className="font-mono">{card.channel}</span>
+              </>
+            ) : (
+              <span className="font-mono">{card.channel}</span>
+            )}
+            {card.replyTo && " in a thread"}
+            {card.name && card.label && !isNamed(card.label, card.name) && (
+              <span className="block text-warn">The bot wrote “{card.label}”</span>
+            )}
+            {!card.name && card.label && plain(card.label) !== plain(card.channel ?? "") && (
+              <span className="block text-warn">
+                Slack hasn’t shown Reef a name for this id, so the name isn’t checked
+              </span>
+            )}
+          </Line>
+          {editor ?? <p className={`${body} border-t border-line`}>{shown}</p>}
+        </>
+      ) : (
+        <>
+          {job?.goal && (
+            <Line label="Goal" first>
+              <span className="line-clamp-2">{job.goal}</span>
+            </Line>
+          )}
+          {job?.repo && (
+            <Line label="Repo" first>
+              {job.repo} · <span className="font-mono">{job.path}</span>
+            </Line>
+          )}
+          {editor ??
+            (card.kind === CardPersona ? (
+              <p className={body}>
+                <Added text={shown} old={card.old ?? ""} />
+              </p>
+            ) : (
+              <p className={`${body} ${job?.repo || job?.goal ? "border-t border-line" : ""}`}>
+                {shown}
+              </p>
+            ))}
+          {card.kind === CardMemory && card.old && (
+            <p className="border-t border-line px-3 py-2 text-meta text-ink-2">
+              Replaces: <s className="text-ink-3">{card.old}</s>
+            </p>
+          )}
+          {job?.ref && (
+            <Line label="From">
+              <span className="font-mono">{job.ref}</span>
+            </Line>
+          )}
+          {job?.check && (
+            <Line label="Checks">
+              <span className="whitespace-pre-wrap font-mono">{job.check.join("\n")}</span>
+            </Line>
+          )}
+          {limits && <Line label="Limits">{limits}</Line>}
+        </>
+      )}
+    </div>
+  );
+}
+
+const outcomeLine =
+  "flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-ui tabular-nums";
+
+// What opens under a card at the end of the chat would open out of sight.
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
+// A card that applied with no click: its line, its box on Show, and Undo. A refused Undo says why,
+// with the text before, the bot's and the one now.
+function Applied({
+  botId,
+  zone,
+  card,
+  ended,
+  fade,
+  needs,
+}: {
+  botId: number;
+  zone: string;
+  card: CardData;
+  ended: Outcome;
+  fade: boolean;
+  needs: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const undo = useMutation({ mutationFn: () => undoCard(botId, card.id) });
+  const refused = card.undo === UndoOpen && undo.data?.why ? undo.data : undefined;
+  return (
+    <div data-card data-state={card.state} className="flex flex-col items-center gap-1.5">
+      <div className={`${outcomeLine} ${fade ? "motion-fade" : ""} ${tones[ended.tone].text}`}>
+        <Icon name={tones[ended.tone].icon} size={14} />
+        <span className="min-w-0 max-w-110 truncate">{ended.words}</span>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className={`${quiet} flex-none`}
+        >
+          {open ? "Hide" : "Show"}
+        </button>
+        {card.undo === UndoOpen && (
+          <button
+            type="button"
+            disabled={undo.isPending}
+            onClick={() => undo.mutate()}
+            className={`${quiet} flex-none`}
+          >
+            Undo
+          </button>
+        )}
+      </div>
+      {undo.error && (
+        <small role="alert" className="text-ui text-del">
+          Couldn't undo: {undo.error.message}
+        </small>
+      )}
+      {refused && (
+        <div ref={reveal} className="flex w-110 max-w-full flex-col gap-1.5">
+          <small role="alert" className="text-ui text-del">
+            Couldn't undo: {refused.why}.
+          </small>
+          <div className="overflow-hidden rounded-lg border border-line bg-s2 text-ui">
+            {[
+              ["Before", refused.before],
+              ["What the bot saved", refused.after],
+              ["Now", refused.now],
+            ].map(([label, text]) => (
+              <section key={label} aria-label={label} className="border-line not-first:border-t">
+                <h4 className="px-3 pt-2 text-ink-2">{label}</h4>
+                <p className={`${body} max-h-40 overflow-y-auto pt-1!`}>
+                  {text || <span className="text-ink-2">None</span>}
+                </p>
+              </section>
+            ))}
+          </div>
+        </div>
+      )}
+      {open && (
+        <div ref={reveal} className="w-110 max-w-full">
+          <Fields card={card} zone={zone} />
+        </div>
+      )}
+      {needs && <div className="w-110 max-w-full empty:hidden">{needs}</div>}
+    </div>
+  );
+}
+
 // The head of a card: what it is, and where it stands.
 function Head({
   icon,
@@ -345,9 +535,6 @@ function Card({
   const r = card.routine;
   const sk = card.skill;
   const job = card.job;
-  const limits = [job?.minutes && `${job.minutes} min`, job?.usd && `$${job.usd}`]
-    .filter(Boolean)
-    .join(" · ");
   const wait = asked
     ? card.kind === CardSend || job?.job
       ? "Sending…"
@@ -407,13 +594,15 @@ function Card({
     "Job and voice"
   );
 
-  // Once set, a persona card tells of what its job lacks only while that job is still the bot's, and
-  // a routine card no longer does.
+  // Once set, a persona card tells of what its job lacks only while that job is still the bot's. A
+  // routine card does only if it was set with no click and can still be undone.
   const needs = card.needs &&
-    (!ended || (card.state === CardDone && shown.trim() === bot.persona.trim())) && (
+    (!ended ||
+      (r && card.undo === UndoOpen) ||
+      (card.state === CardDone && shown.trim() === bot.persona.trim())) && (
       <Needs bot={bot} needs={card.needs} onSettings={onSettings} />
     );
-  const editor = (
+  const editor = editing ? (
     <div className="border-t border-line p-2">
       <TextArea
         variant={sk ? "mono" : "body"}
@@ -423,7 +612,20 @@ function Card({
         onChange={(e) => setEdit(e.target.value)}
       />
     </div>
-  );
+  ) : undefined;
+
+  if (ended && card.undo) {
+    return (
+      <Applied
+        botId={botId}
+        zone={zone}
+        card={card}
+        ended={ended}
+        fade={!endedAtMount}
+        needs={needs}
+      />
+    );
+  }
 
   if (ended) {
     return (
@@ -431,7 +633,7 @@ function Card({
         <div
           data-card
           data-state={card.state}
-          className={`flex min-h-9 max-w-full items-center gap-2 self-center px-0.5 text-ui tabular-nums ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
+          className={`${outcomeLine} ${endedAtMount ? "" : "motion-fade"} ${tones[ended.tone].text}`}
         >
           <Icon name={tones[ended.tone].icon} size={14} />
           <span
@@ -475,88 +677,7 @@ function Card({
         editing={editing && !wait}
         asks={pending && !editing && !wait}
       />
-      <div className="overflow-hidden rounded-lg border border-line bg-s2 text-ui">
-        {timer ? (
-          <>
-            <Proposal card={card} zone={zone} />
-            {editing && editor}
-          </>
-        ) : sk ? (
-          <>
-            <Line label="When" first>
-              {oldDescription(sk.old) && oldDescription(sk.old) !== sk.description && (
-                <>
-                  <s className="text-ink-3">{oldDescription(sk.old)}</s>{" "}
-                </>
-              )}
-              {sk.description}
-            </Line>
-            {editing ? editor : <SkillText card={card} shown={shown} />}
-          </>
-        ) : card.kind === CardSend ? (
-          <>
-            <Line label="To" first>
-              {card.name || card.label ? (
-                <>
-                  {card.name || card.label} · <span className="font-mono">{card.channel}</span>
-                </>
-              ) : (
-                <span className="font-mono">{card.channel}</span>
-              )}
-              {card.replyTo && " in a thread"}
-              {card.name && card.label && !isNamed(card.label, card.name) && (
-                <span className="block text-warn">The bot wrote “{card.label}”</span>
-              )}
-              {!card.name && card.label && plain(card.label) !== plain(card.channel ?? "") && (
-                <span className="block text-warn">
-                  Slack hasn’t shown Reef a name for this id, so the name isn’t checked
-                </span>
-              )}
-            </Line>
-            {editing ? editor : <p className={`${body} border-t border-line`}>{shown}</p>}
-          </>
-        ) : (
-          <>
-            {job?.goal && (
-              <Line label="Goal" first>
-                <span className="line-clamp-2">{job.goal}</span>
-              </Line>
-            )}
-            {job?.repo && (
-              <Line label="Repo" first>
-                {job.repo} · <span className="font-mono">{job.path}</span>
-              </Line>
-            )}
-            {editing ? (
-              editor
-            ) : card.kind === CardPersona ? (
-              <p className={body}>
-                <Added text={shown} old={card.old ?? ""} />
-              </p>
-            ) : (
-              <p className={`${body} ${job?.repo || job?.goal ? "border-t border-line" : ""}`}>
-                {shown}
-              </p>
-            )}
-            {card.kind === CardMemory && card.old && (
-              <p className="border-t border-line px-3 py-2 text-meta text-ink-2">
-                Replaces: <s className="text-ink-3">{card.old}</s>
-              </p>
-            )}
-            {job?.ref && (
-              <Line label="From">
-                <span className="font-mono">{job.ref}</span>
-              </Line>
-            )}
-            {job?.check && (
-              <Line label="Checks">
-                <span className="whitespace-pre-wrap font-mono">{job.check.join("\n")}</span>
-              </Line>
-            )}
-            {limits && <Line label="Limits">{limits}</Line>}
-          </>
-        )}
-      </div>
+      <Fields card={card} zone={zone} editor={editor} />
       {needs}
       {answer.isError && (
         <small role="alert" className="text-ui text-del">
