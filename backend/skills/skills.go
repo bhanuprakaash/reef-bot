@@ -32,7 +32,7 @@ const (
 var (
 	// ErrNoSkill is returned for a skill the bot doesn't have.
 	ErrNoSkill = errors.New("no such skill")
-	// ErrChanged is returned by Apply when the skill's file is no longer what a card read.
+	// ErrChanged is returned by Apply and Undo when the skill's file has changed under them.
 	ErrChanged = errors.New("the skill changed since")
 
 	_name        = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -309,21 +309,60 @@ func (s *Skills) Replace(botID int64, was string, sk Skill) error {
 	return nil
 }
 
-// put writes the skill's SKILL.md. What it replaces is kept first, byte for byte, in .old/ in the
-// skill's folder, so it moves with a rename and goes with a delete. The lock is held.
-func (s *Skills) put(botID int64, sk Skill) error {
-	body := render(sk)
-	old, err := os.ReadFile(s.path(botID, sk.Name)) // not raw, which reads a skill it can't use as none
+// Undo takes the change from before to after out of the bot's skill; before is "" when the change
+// made the skill. unedit does it to the text (memory.Unedit, which this package may not import).
+// ErrChanged, with nothing written, when it can't.
+func (s *Skills) Undo(botID int64, name, before, after string,
+	unedit func(before, after, now string) (string, bool)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.raw(botID, name)
+	if err != nil {
+		return err
+	}
+	if before != "" {
+		text, ok := unedit(before, after, cur)
+		if !ok {
+			return ErrChanged
+		}
+		return s.overwrite(botID, name, text)
+	}
+	if cur != after {
+		return ErrChanged
+	}
+	if err := os.Remove(s.path(botID, name)); err != nil {
+		return fmt.Errorf("remove skill: %w", err)
+	}
+	left, err := os.ReadDir(s.dir(botID, name))
+	if err != nil {
+		return fmt.Errorf("list the skill's folder: %w", err)
+	}
+	if slices.ContainsFunc(left, func(e fs.DirEntry) bool { return e.Name() != ".old" }) {
+		return nil
+	}
+	if err := os.RemoveAll(s.dir(botID, name)); err != nil {
+		return fmt.Errorf("remove skill: %w", err)
+	}
+	return nil
+}
+
+// put writes the skill's SKILL.md. The lock is held.
+func (s *Skills) put(botID int64, sk Skill) error { return s.overwrite(botID, sk.Name, render(sk)) }
+
+// overwrite makes body the SKILL.md of the skill. What it replaces is kept first, byte for byte, in
+// .old/ in the skill's folder, so it moves with a rename and goes with a delete. The lock is held.
+func (s *Skills) overwrite(botID int64, name, body string) error {
+	old, err := os.ReadFile(s.path(botID, name)) // not raw, which reads a skill it can't use as none
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("read the old skill: %w", err)
 	}
 	if err == nil && string(old) != body {
 		at := time.Now().UTC().Format("20060102T150405.000000000Z")
-		if err := write(filepath.Join(s.dir(botID, sk.Name), ".old", at+".md"), string(old)); err != nil {
+		if err := write(filepath.Join(s.dir(botID, name), ".old", at+".md"), string(old)); err != nil {
 			return fmt.Errorf("keep the old skill: %w", err)
 		}
 	}
-	return write(s.path(botID, sk.Name), body)
+	return write(s.path(botID, name), body)
 }
 
 // Remove deletes the bot's skill and its folder, or a folder that is no skill. ErrNoSkill when the
