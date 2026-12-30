@@ -27,7 +27,7 @@ export const panelBody = "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5
 
 // A report's own line breaks stay, so the br a hard one adds would double it.
 const report =
-  "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 text-ink/85 [overflow-wrap:anywhere] [&_br]:hidden [&_h1]:text-base [&_p]:whitespace-pre-wrap [&_table]:[overflow-wrap:normal]";
+  "rounded-xl border border-line-2 bg-s1 px-3 py-2.5 text-ink/85 [overflow-wrap:anywhere] [&_br]:hidden [&_h1]:text-base [&_p]:whitespace-pre-wrap";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (

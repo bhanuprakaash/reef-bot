@@ -1,4 +1,4 @@
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 const allowed = [
@@ -30,6 +30,17 @@ const allowed = [
 ];
 
 const cell = "border-b border-line px-3 py-2 text-left align-top";
+
+// A table too wide for its place scrolls, so none of its words is cut in two to make it fit.
+export const tableParts: Components = {
+  table: ({ node: _, ...props }) => (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-13 [overflow-wrap:normal]" {...props} />
+    </div>
+  ),
+  th: ({ node: _, ...props }) => <th className={`${cell} font-medium text-ink-2`} {...props} />,
+  td: ({ node: _, ...props }) => <td className={cell} {...props} />,
+};
 
 type Tree = { children?: Tree[] };
 
@@ -76,15 +87,7 @@ export function MarkdownView({ text, preview }: { text: string; preview?: boolea
           code: ({ node: _, ...props }) => (
             <code className="rounded bg-s3 px-1 py-px font-mono text-13" {...props} />
           ),
-          table: ({ node: _, ...props }) => (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-13" {...props} />
-            </div>
-          ),
-          th: ({ node: _, ...props }) => (
-            <th className={`${cell} font-medium text-ink-2`} {...props} />
-          ),
-          td: ({ node: _, ...props }) => <td className={cell} {...props} />,
+          ...tableParts,
           a: ({ node: _, ...props }) =>
             props.href === undefined || preview ? (
               props.children

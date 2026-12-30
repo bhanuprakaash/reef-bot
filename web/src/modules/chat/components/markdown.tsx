@@ -1,11 +1,20 @@
+import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
+import { gfmTable } from "micromark-extension-gfm-table";
 import Markdown from "react-markdown";
 import { SlackLogo } from "@/components/logos";
+import { tableParts } from "@/components/markdown-view";
 
-// Headings, indented code and raw HTML are never parsed, so they show as the bot typed them.
+// Headings, indented code and raw HTML are never parsed, so they show as the bot typed them. Of
+// GitHub's additions only tables are: the rest would turn a bare URL or a ~ in the text into markup.
 function plain(this: { data(): object }) {
-  const data = this.data() as { micromarkExtensions?: object[] };
+  const data = this.data() as {
+    micromarkExtensions?: object[];
+    fromMarkdownExtensions?: object[];
+  };
+  data.fromMarkdownExtensions = [...(data.fromMarkdownExtensions ?? []), gfmTableFromMarkdown()];
   data.micromarkExtensions = [
     ...(data.micromarkExtensions ?? []),
+    gfmTable(),
     {
       disable: {
         null: ["headingAtx", "setextUnderline", "codeIndented", "htmlFlow", "htmlText"],
@@ -16,7 +25,9 @@ function plain(this: { data(): object }) {
 
 const toSlack = (url: string) => /^https?:\/\/([\w-]+\.)*slack\.com(\/|$)/i.test(url);
 
-const allowed = ["p", "strong", "em", "code", "pre", "a", "ul", "ol", "li", "blockquote", "hr"];
+const allowed = "p strong em code pre a ul ol li blockquote hr table thead tbody tr th td".split(
+  " ",
+);
 
 export function BotText({ text }: { text: string }) {
   return (
@@ -27,6 +38,7 @@ export function BotText({ text }: { text: string }) {
         unwrapDisallowed
         urlTransform={(url) => (/^(https?|mailto):/i.test(url) ? url : null)}
         components={{
+          ...tableParts,
           p: ({ node: _, ...props }) => <p className="whitespace-pre-wrap" {...props} />,
           ul: ({ node: _, ...props }) => <ul className="list-disc pl-5" {...props} />,
           ol: ({ node: _, ...props }) => <ol className="list-decimal pl-5" {...props} />,
