@@ -37,7 +37,7 @@ branch() {
 tally() {
 	local base ref=
 	logged=1
-	if [ -f "$ledger" ] && cut -f1 "$ledger" | grep -qxF -- "$1"; then
+	if [ -f "$ledger" ] && awk -F'\t' -v b="$1" '$1 == b { f = 1 } END { exit !f }' "$ledger"; then
 		spent=$(awk -F'\t' -v b="$1" '$1 == b { s += $3 } END { printf "%.6f", s }' "$ledger")
 		return
 	fi

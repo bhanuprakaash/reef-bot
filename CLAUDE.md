@@ -10,8 +10,8 @@
 ## Rules
 
 - The web follows `docs/react-style.md`.
-- Each PR has a Proof section: per acceptance line, the command and what it showed. No AI
-  attribution in PR text.
+- Each PR has a Proof section: per acceptance line, the command and what it showed.
+- Commits carry no AI attribution.
 - Each feature's `behaviours.md` lists what its tests must show; a test claims an id by its name.
   Never skip, retry or weaken a test to get green.
 - A comment says why, not what; when you change code, fix or delete every comment it makes untrue.

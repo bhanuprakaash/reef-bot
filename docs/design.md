@@ -64,8 +64,10 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **The tidy's model is boxed in:** its own system prompt, without the core prompt or persona; only
   `read_memory` and `edit_memory`, and each file it reads arrives inside `<memory_content>` as data.
   In code, an edit of `loops.md`, `done.md` or `people.md` that drops a link or a `[stale…]` mark is
-  refused. Each pass has a cost limit and a file over 32 KB is a pass of its own, so one big file
-  can't starve the rest.
+  refused, as is one that takes out a dated line of `loops.md` or `done.md` or a person of
+  `people.md` with no trace. Before an edit, the file as it was before the night's first one is kept
+  in `before-tidy/` beside it. Each pass has a cost limit and a file over 32 KB is a pass of its own,
+  so one big file can't starve the rest.
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a
   test home never touches the owner's.
 - **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and
@@ -96,14 +98,16 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   never re-bills the prompt. Skills never change the system prompt or tools either.
 - **`<skills>` is capped at 12 KB:** past it the bot gets names only and reads a skill with
   `read_skill`, so many skills never push the first message toward the 80,000-token ceiling.
+- **A save never loses a skill's old text:** the `SKILL.md` it replaces is kept byte for byte in
+  `.old/` in the skill's folder, and a save that can't keep it fails.
 - **A resumed session gets `<known>` again when anything in it after memory's changed since the
   session saw it** (skills, routines, cards, Slack links and what the bot can't use), in the same
   session. Jobs and artifacts are left out: their changes reach the bot through the
   tool result or the wake line.
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
-  `ask` replies with its `answer`; a timer run reaches the owner only through `notify_owner`). A run
-  that ends on `remember` or `edit_memory` can reply with the text it wrote beside that call
+  `ask` replies with its `answer`; a timer run's own words reach the owner only through
+  `notify_owner`). A run that ends on `remember` or `edit_memory` can reply with the text it wrote beside that call
   (`chat.84`). A run that started a code job gets a line on where the work goes when its reply has
   none (`jobs.92`).
 - **A failing tool tells the model the file name only;** the full error goes to the log.
@@ -116,6 +120,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   and writes nothing, and a failure, rate limit, server error or restart that ends its run gives the
   routine no outcome and does not put its fire back. Follow-ups are not checked: their row stays
   after they fire.
+- **A run never closes an open item unseen:** each is a brief status line, `Closed: <summary>`, even
+  in a quiet run. The bot's next message isn't told of a brief that is only status lines.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
   Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
   bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
