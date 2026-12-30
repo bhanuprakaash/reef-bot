@@ -136,6 +136,37 @@ func jobsFlows() map[string]jobsFlow {
 				}
 			},
 		},
+		"jobs.111": {
+			jobs: one("Your retry fix is **done**."),
+			hook: func(t *testing.T, r *reefd, _ string) {
+				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET push = 'not pushed: Coding is off for this bot',
+					pr = 'https://github.com/acme/payments-api/pull/41'`)
+				if err != nil {
+					t.Error(err)
+				}
+			},
+		},
+		"jobs.117": {
+			jobs: one("Your retry fix is **done**."),
+			hook: func(t *testing.T, r *reefd, _ string) {
+				_, err := openDB(t, r.home).Exec(`UPDATE jobs SET report = ?1`,
+					"## Status\n\nRetries in `retry.go` now **double**.\nThe cap is 30 s.  \nNo jitter.\n\n"+
+						"- `go test` passes\n  in 3 s\n\n1. First\n\n- [x] tests\n- [ ] docs\n\n"+
+						"| Attempt | Cumulative | Location | Certainty |\n| --- | --- | --- | --- |\n| 1 | 2 s | `backoff.go:14` | confirmed |\n\n"+
+						"![pixel](https://example.com/p.png) [the notes](https://example.com/notes) <b>raw</b>")
+				if err != nil {
+					t.Error(err)
+				}
+			},
+		},
+		// Two research jobs work until the session ends and a third is queued behind them.
+		"jobs.116": {jobs: func(chan struct{}) []uiJob {
+			return []uiJob{
+				{goal: "Research A", repo: "payments-api", kind: "research", hold: make(chan struct{})},
+				{goal: "Research B", repo: "payments-api", kind: "research", hold: make(chan struct{})},
+				{goal: "Research C", repo: "payments-api", kind: "research", queued: true},
+			}
+		}},
 		// Three jobs work until the session ends and a fourth is queued behind them; the bot sets a
 		// follow-up first (the flow's own replies).
 		"panel.5": {

@@ -20,15 +20,12 @@ import (
 	"sync"
 	"time"
 
+	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/engine"
 	"reefbot/protocol"
 	"reefbot/store"
 )
-
-// _codeSlots is how many code jobs run at once, and _otherSlots how many explore and research jobs;
-// the rest are queued. Code jobs are heavy, so the others start beside them.
-const _codeSlots, _otherSlots = 3, 2
 
 // _tidyAfter is how long a job's folder, and what it left in not-saved, stay once it has ended.
 const _tidyAfter = 3 * 24 * time.Hour
@@ -58,8 +55,8 @@ type Runner struct {
 	stuck time.Duration // how long a job may send no message, after its first, before it is stopped
 	// blocked is why no job may start claude now, "" when one may.
 	blocked func(context.Context) string
-	// allowed is why a job of this kind may not start for this bot, from the bot's switches now, "" when
-	// it may; err is a failed read.
+	// allowed is why a job of this kind may not start or push for this bot, from the bot's switches now,
+	// "" when it may; err is a failed read.
 	allowed func(ctx context.Context, bot int64, kind string) (why string, err error)
 	log     *slog.Logger
 	leaving sync.Mutex // held over each move of a job's files to not-saved
@@ -83,8 +80,9 @@ type session struct {
 
 // New makes a runner for the jobs in home, whose engines start as cfg says, and whose files and
 // reports become artifacts in art. A job that would start or resume while blocked says why ends
-// failed with that line instead. No job starts or resumes that allowed refuses: a card's click is
-// refused, and a queued or interrupted one ends failed with why.
+// failed with that line instead, but one with only its push left, which runs no claude. No job starts
+// or resumes a session that allowed refuses: a card's click is refused, and a queued one, or one
+// interrupted in its session, ends failed with why. One past its session finishes and is not pushed.
 func New(st *store.Store, cfg engine.Config, home string, art *artifacts.Artifacts, stuck time.Duration,
 	blocked func(context.Context) string,
 	allowed func(ctx context.Context, bot int64, kind string) (why string, err error),
@@ -129,7 +127,7 @@ func (r *Runner) Run(ctx context.Context, wake, update func(bot int64)) error {
 // no job row names; and each verifier checkout in the temp folder of a job this home
 // has, one cut off in its verifier too. The temp folder is shared with other reefds, so a checkout
 // of a job this home doesn't have is not ours to remove. A stopped job's files folder still there,
-// reefd having been killed before it was swept, is swept first.
+// reefd having been killed before it was swept, is swept first. Each job log no row names goes too.
 func (r *Runner) RemoveStrays(ctx context.Context) error {
 	dirs, err := os.ReadDir(r.home + "-worktrees")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -146,6 +144,19 @@ func (r *Runner) RemoveStrays(ctx context.Context) error {
 			continue
 		}
 		if err := os.RemoveAll(r.worktree(d.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	logs, err := os.ReadDir(filepath.Join(r.home, "jobs"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		errs = append(errs, fmt.Errorf("list job logs: %w", err))
+	}
+	for _, f := range logs {
+		id, isLog := strings.CutSuffix(f.Name(), ".log")
+		if !isLog || f.IsDir() || !_jobDir.MatchString(id) || slices.Contains(ids, id) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(r.home, "jobs", f.Name())); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -209,9 +220,9 @@ func (r *Runner) recover() error {
 // busy is what a queued job of this kind waits on.
 func busy(kind string) string {
 	if kind == KindCode {
-		return fmt.Sprintf("%d code jobs are already running", _codeSlots)
+		return fmt.Sprintf("%d code jobs are already running", api.CodeJobSlots)
 	}
-	return fmt.Sprintf("%d explore and research jobs are already running", _otherSlots)
+	return fmt.Sprintf("%d explore and research jobs are already running", api.OtherJobSlots)
 }
 
 // pump starts the queued jobs while their pool has a free slot.
@@ -227,12 +238,15 @@ func (r *Runner) start() {
 	if r.ctx == nil || r.ctx.Err() != nil {
 		return
 	}
-	js, err := r.st.StartQueued(r.ctx, _codeSlots, _otherSlots)
+	js, err := r.st.StartQueued(r.ctx, api.CodeJobSlots, api.OtherJobSlots)
 	if err != nil {
 		r.broke(err)
 		return
 	}
 	for _, j := range js {
+		// reefd may have died between storing the last run's end and removing its folder: this run's end
+		// would name the artifacts listed there again.
+		_ = os.Remove(filepath.Join(r.jobFiles(j), _kept))
 		words, resume := r.prompt(j), ""
 		if j.Session != "" {
 			words, resume = j.FollowUps[len(j.FollowUps)-1]+"\n\n"+r.reportRule(j), j.Session
@@ -375,7 +389,7 @@ func (r *Runner) stop(ctx context.Context, j store.Job, why string) (was string,
 	if s != nil {
 		took = time.Since(s.started)
 	}
-	if was, err = r.st.StopJob(ctx, j.Bot, j.ID, noReport(j, why, took)); err == nil && s != nil && was != "" {
+	if was, err = r.st.StopJob(ctx, j.Bot, j.ID, noReport(j, why, took), why); err == nil && s != nil && was != "" {
 		s.cancel(errStopped)
 	}
 	return was, err

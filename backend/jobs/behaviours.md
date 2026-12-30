@@ -28,20 +28,24 @@ lives with the evals, not here.
 - `jobs.11` A bot with Coding Off and Web off has no job tools; Explore only can start only explore jobs; Code and explore can start both. A new bot is Off.
 - `jobs.59` `start` for a bot with Explore only says in its description that it can start explore jobs only and can't start code jobs or push fixes, and that the owner can set Coding to "Code and explore" in Profile, and its schema offers only kind explore, with no brief fields for code; a Code and explore bot's `start` is the one that describes and offers code jobs.
 - `jobs.12` A change of a bot's Coding applies from its next run.
+- `jobs.111` Coding turned off while a job's session or verifier works, or at a restart past them: the job ends with its report, with no push and no PR, and says why and which branch holds the work, in its detail and in the side panel, beside an older PR too. A push cut off by the restart is said to be cut off, not "not pushed". A follow-up starts without the last run's reason.
 
 ## Stop, stuck and limits
 
 - `jobs.13` `stop` on a running or queued job gives `stopped`, stores no event and wakes nothing; nothing later overwrites `stopped`.
 - `jobs.14` A job silent for the stuck time (15 minutes) after its first message is stopped and ends `stuck`; so is one with no first message in 2 minutes.
 - `jobs.15` A job past its minutes or dollar limit, or that hit a rate limit, ends `limited`.
-- `jobs.16` A job cut off (stuck, limited or stopped) ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
+- `jobs.16` A job cut off (stuck, limited or stopped) in its session ends with our code's report: "No report from the job (…). Last activity: …. This run took …", shown by `jobs`.
+- `jobs.109` A job cut while its work is checked keeps its own report and says the check was cut off (stuck, limited) or that it was stopped then, with no verdict or checks.
+- `jobs.114` A file kept as the owner pressed Stop has its notice, and the job still wakes nothing.
 
 - `jobs.48` A follow-up on a job whose old session is still ending (the owner stopped it a moment ago) is refused, and the job stays stopped.
 
 ## Recovery
 
 - `jobs.17` ~~A reefd restart while a job runs resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session, and the job goes on to its end.~~ Retired: a restart resumes a job at the phase it was in; replaced by `jobs.70`.
-- `jobs.70` A reefd restart while a job's session works resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session; while a code job is verifying it runs only the verifier again, and while it is pushing only the push, with no model call of the job's own; the job goes on to its end.
+- `jobs.70` A reefd restart while a job's session works resumes its same session (its log says it was interrupted), or starts again from its brief when the model had not replied yet; while a code job is verifying it runs only the verifier again, and while it is pushing only the push, with no model call of the job's own; the job goes on to its end.
+- `jobs.110` Past its session, an old `claude` at a restart doesn't stop a push; whatever ends the job, its report and verdict stay, and a failure names the branch that holds the work.
 - `jobs.71` The owner committing on `main` and running `git fetch` in the repo while a code job runs doesn't fail the job: it finishes and its branch is pushed.
 - `jobs.72` ~~A code job's `git update-ref refs/heads/main HEAD` is refused, also in the session a reefd restart resumes: `main` stays at its sha and the job goes on to `done`.~~ Retired: the job's `main` is its clone's own, and it may move it; replaced by `jobs.93`.
 - `jobs.73` ~~A code `start` in a repo whose refs are in reftable format is refused with the reason: no job and no worktree is made, and an explore `start` there runs.~~ Retired: a job's commit no longer rewrites the owner's reftable list; replaced by `jobs.94`.
@@ -111,9 +115,11 @@ lives with the evals, not here.
 
 - `jobs.39` The nightly tidy removes a job's folder 3 days after the job last ended and keeps its branch; a done job's branch the owner deleted stays deleted.
 - `jobs.83` Each start removes the job and `<id>-artifacts` folders of jobs that are gone, such as a deleted bot's, and keeps their branches; it removes the `reef-verify-<id>-*` checkouts in the temp folder of jobs this home has, one cut off in its verifier too, and leaves those of any other id.
+- `jobs.112` A follow-up that writes no file names none, though reefd died before the last run's folder was removed.
+- `jobs.113` Each start removes the job logs (`jobs/<id>.log`) that no job row names, and no other file.
 - `jobs.84` Deleting a bot removes its jobs' logs (`jobs/<id>.log`) and no other bot's.
 - `jobs.86` The nightly tidy removes a job's folder without holding up `Stop`: while a removal is slow, stopping a job returns at once.
-- `jobs.87` A job its bot's switches no longer allow, such as with Coding turned off, ends failed with why and runs no session: when it leaves the queue, and when it was interrupted by a reefd restart.
+- `jobs.87` A job its bot's switches no longer allow, such as with Coding turned off, ends failed with why and runs no session: when it leaves the queue, and when it was interrupted by a reefd restart while its session worked.
 - `jobs.40` Deleting a bot stops its running jobs, removes their folders and its job rows; branches stay, and an explore job's repo folder is left alone.
 
 ## Files not saved
@@ -155,5 +161,8 @@ lives with the evals, not here.
 - `jobs.90` The report of a job stopped in the queue doesn't say how long its run took.
 - `jobs.62` A follow-up card to a research job is titled "Follow-up to Research N", with the crab, and its buttons are Send and Discard; an ended one reads "Sent to Research N", and Discard ends it as "Discarded".
 - `jobs.85` A job that failed after its session, such as on a check that exited non-zero, shows why in its detail and in the side panel ("Why"), beside the report it wrote.
+- `jobs.115` An open page gets each phase of a code job, verifying and pushing, as its step.
+- `jobs.116` A queued job's panel names its own kind's limit: 3 code jobs, or 2 explore and research jobs.
+- `jobs.117` A job's report shows in the side panel as formatted text: headings, lists, to-do lists with their ticks, tables, code and links, with its own line breaks kept and no Markdown marks. A table wider than the panel scrolls sideways, with no word cut in two. An image in it is never loaded and raw HTML never becomes a page.
 - `jobs.63` A job's badge sits centred in the chat column above its reply, as a brief's badge does, in the bot's own colour.
 - `jobs.64` ~~Each start removes the worktrees of jobs that are gone, such as a deleted bot's, and keeps their branches.~~ Retired: a gone job's artifacts folder is removed too, so it no longer survives a start; replaced by `jobs.83`.

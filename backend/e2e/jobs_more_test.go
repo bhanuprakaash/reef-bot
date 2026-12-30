@@ -608,25 +608,21 @@ func TestJobsMore(t *testing.T) {
 		}
 	})
 
-	t.Run("jobs.70 a reefd restart before the job has a session starts it again from its brief", func(t *testing.T) {
+	t.Run("jobs.70 a reefd restart before the model has replied starts the job again from its brief", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
-		c.job("R17b", commits(), held())
+		c.job("R17b", held())
 		c.say("go", startCall("R17b x", c.repo))
 		c.wakes("It is done.")
 		c.ended(t, 2)
 		id := c.soleJob(t)
-		c.jobCalled(t, "R17b", 2)
+		c.jobCalled(t, "R17b", 1)
 		var session string
-		if err := openDB(t, c.home).QueryRow("SELECT session_id FROM jobs WHERE id = ?", id).Scan(&session); err != nil || session == "" {
-			t.Fatalf("the job's session %q: %v", session, err)
+		if err := openDB(t, c.home).QueryRow("SELECT COALESCE(session_id, '') FROM jobs WHERE id = ?", id).Scan(&session); err != nil || session != "" {
+			t.Fatalf("the job's session before the model replied %q, want none: %v", session, err)
 		}
 
 		c.r.kill(t)
-		// claude's init message comes before its first model call, so the job's session is cleared here.
-		if _, err := openDB(t, c.home).Exec("UPDATE jobs SET session_id = '' WHERE id = ?", id); err != nil {
-			t.Fatal(err)
-		}
 		c.job("R17b", commits(), finishes(_success))
 		c.verifier("R17b", passes())
 		c.r = start(t, c.home, c.fake)
@@ -638,17 +634,44 @@ func TestJobsMore(t *testing.T) {
 			t.Errorf("the job's log lacks %q:\n%s", want, log)
 		}
 		var after string
-		if err := openDB(t, c.home).QueryRow("SELECT session_id FROM jobs WHERE id = ?", id).Scan(&after); err != nil || after == "" || after == session {
-			t.Errorf("the session is %q after the restart, want a new one, not %q (%v)", after, session, err)
+		if err := openDB(t, c.home).QueryRow("SELECT session_id FROM jobs WHERE id = ?", id).Scan(&after); err != nil || after == "" {
+			t.Errorf("the session is %q after the restart, want one (%v)", after, err)
 		}
 		reqs := c.requests("Goal: R17b")
-		if len(reqs) != 4 {
-			t.Fatalf("the job made %d model calls, want 4", len(reqs))
+		if len(reqs) != 3 {
+			t.Fatalf("the job made %d model calls, want 3", len(reqs))
 		}
-		texts := userTexts(t, reqs[2])
+		texts := userTexts(t, reqs[1])
 		if len(texts) != 1 || !strings.Contains(texts[0], "Goal: R17b x") || !strings.HasSuffix(texts[0], _reportRule+filesRule(c.home, id)) {
 			t.Errorf("the new session's messages %q, want the job's brief alone", texts)
 		}
+	})
+
+	t.Run("jobs.111 Coding turned off while a job's session works ends it done with its report, with no push, and says why and which branch", func(t *testing.T) {
+		t.Parallel()
+		c := newCoder(t)
+		bare := c.bareRemote()
+		gitIn(t, c.repo, "remote", "add", "origin", bare)
+		release := make(chan struct{})
+		c.job("R111", commits(), holds(release))
+		c.verifier("R111", passes())
+		c.say("go", startCall("R111 x", c.repo))
+		c.wakes("It is done.")
+		c.ended(t, 2)
+		id := c.soleJob(t)
+		c.jobCalled(t, "R111", 2)
+
+		c.coding(api.CodingOff)
+		close(release)
+		c.ended(t, 3)
+
+		jobIn(t, c.home, id, "done")
+		var d api.JobDetail
+		decode(t, c.r.get(t, fmt.Sprintf("/api/bots/%d/jobs/%s", c.r.bot, id)), &d)
+		equal(t, "the report", d.Report, _success)
+		equal(t, "the push", d.Push, "not pushed: Coding is off for this bot; the work is on reef/"+id)
+		equal(t, "the PR", d.PR, "")
+		equal(t, "the remote's branches", heads(t, bare), "refs/heads/main "+gitIn(t, bare, "rev-parse", "main"))
 	})
 
 	t.Run("jobs.70 a reefd restart while the verifier works runs the verifier again, not the job's session", func(t *testing.T) {

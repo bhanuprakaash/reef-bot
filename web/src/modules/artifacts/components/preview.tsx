@@ -3,9 +3,9 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Artifact } from "@/api.gen";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Icon } from "@/components/icons";
+import { MarkdownView } from "@/components/markdown-view";
 import { artifactContentUrl, getArtifactText } from "@/lib/api-client";
 import { HtmlFrame } from "@/modules/artifacts/components/html-frame";
-import { MarkdownView } from "@/modules/artifacts/components/markdown-view";
 import { parseCsv } from "@/modules/artifacts/utils/csv";
 import { kindIcon } from "@/utils/artifact";
 
