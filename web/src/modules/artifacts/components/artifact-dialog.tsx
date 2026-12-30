@@ -8,22 +8,27 @@ import { OpenFailed } from "@/components/open-failed";
 import { Block, Placeholder } from "@/components/placeholder";
 import { getArtifact, missing } from "@/lib/api-client";
 import { DeleteArtifact } from "@/modules/artifacts/components/delete-artifact";
+import { ExportView } from "@/modules/artifacts/components/export-view";
 import { noWebRTC } from "@/modules/artifacts/components/html-frame";
 import { ShowInFinder } from "@/modules/artifacts/components/show-in-finder";
-import { Viewer } from "@/modules/artifacts/components/viewer";
+import { useView, Viewer } from "@/modules/artifacts/components/viewer";
 import { kindIcon, kindLabel } from "@/utils/artifact";
 import { past } from "@/utils/time";
 
 function Header({
   bot,
   artifact,
+  older,
   onDeleted,
 }: {
   bot: Bot;
   artifact: ArtifactDetail;
+  older: boolean;
   onDeleted: () => void;
 }) {
   const { kind, job, history } = artifact;
+  // Only a view that can be drawn, as it is now, can be exported.
+  const view = useView(bot.id, artifact.name, undefined, kind === "view" && !older);
   return (
     <header className="flex flex-none items-center gap-3.5 pr-15 pb-4 pl-6">
       <span className="flex size-11 flex-none items-center justify-center rounded-xl bg-s3 text-ink-2">
@@ -48,6 +53,11 @@ function Header({
       {kind !== "file" && (
         <div className="flex flex-col items-end gap-1">
           <ShowInFinder botId={bot.id} name={artifact.name} />
+        </div>
+      )}
+      {!older && view.data && !view.data.why && (
+        <div className="flex flex-col items-end gap-1">
+          <ExportView botId={bot.id} name={artifact.name} view={view.data} />
         </div>
       )}
       <DeleteArtifact botId={bot.id} name={artifact.name} onDeleted={onDeleted} />
@@ -136,7 +146,7 @@ export function ArtifactDialog({ bot, name }: { bot: Bot; name: string }) {
         )}
         {artifact && (
           <>
-            <Header bot={bot} artifact={artifact} onDeleted={close} />
+            <Header bot={bot} artifact={artifact} older={Boolean(version)} onDeleted={close} />
             <div className="flex min-h-0 flex-1 gap-4 px-6">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-s0">
                 {version && (

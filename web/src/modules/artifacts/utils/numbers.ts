@@ -1,0 +1,32 @@
+// ticks are round numbers that cover min to max, four steps or a few more.
+export function ticks(min: number, max: number): number[] {
+  const rough = (max - min || 1) / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = power * ([1, 2, 2.5, 5].find((m) => m * power >= rough) ?? 10);
+  const from = Math.floor(min / step);
+  const to = Math.max(Math.ceil(max / step), from + 1);
+  // toPrecision drops a float's tail: 3 × 0.1 is 0.3.
+  return Array.from({ length: to - from + 1 }, (_, i) => +((from + i) * step).toPrecision(12));
+}
+
+const full = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 });
+const compact = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 2,
+});
+
+// "$" goes before a number and after its minus sign, "%" right after it, a word such as "GB" after a
+// space.
+const withUnit = (text: string, unit: string) => {
+  if (!unit || unit === "%") return text + unit;
+  if (!/\p{Sc}/u.test(unit)) return `${text} ${unit}`;
+  return text.startsWith("-") ? `-${unit}${text.slice(1)}` : unit + text;
+};
+
+// say is a number in full, with its unit: "$12,400".
+export const say = (n: number, unit = "") => withUnit(full.format(n), unit);
+
+// short is a number where room is tight: in full under 10,000, else "$12.4K". An axis passes big, so
+// that all its marks are written one way.
+export const short = (n: number, unit = "", big = Math.abs(n) >= 10_000) =>
+  withUnit((big ? compact : full).format(n), unit);

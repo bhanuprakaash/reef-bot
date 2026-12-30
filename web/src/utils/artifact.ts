@@ -7,12 +7,14 @@ const kinds: Record<string, string> = {
   csv: "CSV",
   pdf: "PDF",
   html: "HTML",
+  view: "Page",
 };
 
 // kindLabel is an artifact's kind in words: "Markdown", "HTML"; any other file is a "File".
 export const kindLabel = (kind: string) => kinds[kind] ?? "File";
 
-export const kindIcon = (kind: string): IconName => (kind === "html" ? "chart" : "file");
+export const kindIcon = (kind: string): IconName =>
+  kind === "html" || kind === "view" ? "chart" : "file";
 
 export const artifactPath = (botId: number, name: string) =>
   `/bots/${botId}/artifacts/${encodeURIComponent(name)}`;
