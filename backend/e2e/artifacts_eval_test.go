@@ -152,7 +152,7 @@ func deskNotes(t *testing.T, w world) {
 	for i := 1; i <= 25; i++ {
 		commitArtifact(t, w, fmt.Sprintf("notes-week-%02d.md", i), fmt.Sprintf("# Week %d\n\nGroceries, laundry and one call to the bank.\n", i))
 	}
-	blk, err := artifacts.New(w.home).Block("Bhanu", w.r.bot, true)
+	blk, err := artifacts.New(w.home).Block("Bhanu", w.r.bot, true, false)
 	if err != nil || strings.Contains(blk, "standing-desks.md") {
 		t.Fatalf("the write-up is among the listed names: %v\n%s", err, blk)
 	}

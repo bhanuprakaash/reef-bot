@@ -43,8 +43,8 @@ func (r *reefd) artifactsDir() string {
 // artifacts yet, with its leading newline.
 func (r *reefd) artifactsBlock(owner string) string {
 	return "\n<artifacts>\nThe files you made for " + owner + ", in " + r.artifactsDir() + ". Read, Edit, Write and " +
-		"Glob work in that folder only, up to 8 KB a Write or Edit; never use them to look for anything elsewhere. Make small " +
-		"text artifacts yourself; you can't start a job, so say so for anything bigger. You can't delete an artifact: " +
+		"Glob work in that folder only, up to 8 KB a Write or Edit; never use them to look for anything elsewhere. " +
+		viewRule(owner) + " Make small text artifacts yourself; you can't start a job, so say so for anything bigger. You can't delete an artifact: " +
 		owner + " deletes it from its page in Reef.\n</artifacts>"
 }
 
@@ -1494,7 +1494,22 @@ func filesDir(home, id string) string { return filepath.Join(home+"-worktrees", 
 // filesRule is what a code or explore job is told about filesDir, after its report rule.
 func filesRule(home, id string) string {
 	return " Files for the owner (charts, pages, reports, spreadsheets) go in " + filesDir(home, id) +
-		"; each becomes an artifact the owner can open."
+		"; each becomes an artifact the owner can open. " + viewRule("the owner") + " Prefer it to .html. An " +
+		".html page runs sealed with no network: put everything in the one file. For charts it may load Chart.js " +
+		`with <script src="/artifact-libs/chart.umd.js">, which Reef ships.`
+}
+
+// viewRule is what a bot and a job are told about a page Reef draws, for who it is for.
+func viewRule(owner string) string {
+	return "When " + owner + " would rather look than read (a dashboard, a chart, a comparison, a plan with " +
+		"dates, how something works), write <name>.view.json yourself from what you know or can look up: Reef " +
+		`draws it as a page. It is {"title","sub"?,"blocks":[…]}, each block {"type", "title"?} and: text ` +
+		"{text: Markdown}; stats {items:[{label,value,note?,tone?}]}; chart {kind: line, bar, stacked or donut, " +
+		"labels, series:[{name,values}], unit?}; table {columns, rows of text, numbers or {tag,tone?}}; timeline " +
+		"{items:[{when,title,text?,state?: done, now or next}]}; callout {title,text?,tone?}; steps " +
+		"{items:[{title,text}]}; flow {nodes:[{id,label,note?,tone?}],edges:[[from,to,label?]]}; row {blocks}, " +
+		"side by side; page {file: an .html artifact, height?}. tone is good, warn, bad or info. Put the answer " +
+		"first, and only numbers you have."
 }
 
 // held is a reply that never finishes: the job is waiting on the model until it is stopped.

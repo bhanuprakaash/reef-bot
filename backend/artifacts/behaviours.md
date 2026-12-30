@@ -13,10 +13,10 @@ lives with the evals, not here.
 - `art.8` An artifact opens in a dialog over the page it was opened from, with its kind, times and History; an older version opens read-only.
 - `art.9` An HTML artifact runs in a sealed frame with no fetches and no access to Reef; the dialog fits the window and the page scrolls inside.
 - `art.10` Deleting a bot moves its artifacts to `~/.reef/deleted/`.
-- `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "Pages and drawings come from a job: start a job to make it."
+- `art.11` A bot's `Write` or `Edit` of an `.html`, `.htm` or `.svg` file is denied: "You can't write .html or .svg. Write <name>.view.json for Reef to draw; a page that needs its own code comes from a coding job."
 - `art.12` A bot's `Write` or `Edit` of a file whose name has anything but letters, digits, `-`, `_`, `.` and spaces, starts with `.`, `:` or `-`, or is over 100 bytes is denied with the rule.
 - `art.13` A run goes on when the bot's artifacts folder can't be made: its `<known>` leaves out the `<artifacts>` block.
-- `art.14` A bot that can start a research job (Web on, Coding off) is told in `<artifacts>` to hand big or visual files to a job, not that it can't start one.
+- `art.14` A bot with Web on and Coding off is told in `<artifacts>` that a research job writes only a report, and to make a page itself.
 - `art.15` A job's file whose name holds a newline or a control character becomes an artifact under a safe name: each such character becomes `-`.
 - `art.16` The artifact routes answer the list, one artifact's detail with History, its content (an older one with `?version=`, sent `nosniff`), and Show in Finder (`open -R` on its file); an unknown name or version is a 404.
 - `art.17` At start-up reefd removes a stale `.git/index.lock` from each bot's artifacts repo, so the bot's next `Write` commits and shows its notice.
@@ -43,3 +43,5 @@ lives with the evals, not here.
 - `art.38` A click on a contents link in an opened page scrolls to its part, and Close still takes one step back to where the page was opened.
 - `art.39` The dialog of an opened page says "no network" only in a window with WebRTC off, as the Mac app's is.
 - `art.40` A job that replaces an artifact differing from its last commit commits that first: History shows the owner's edit as "You updated <name>" ("You added <name>" for a file they made), readable as it was, then the job's version. When that commit fails the owner's file stays and the job's is not saved.
+- `art.43` A bot's `Write` or `Edit` that would leave a `.view.json` Reef can't draw is refused with each fault named, and the file stays as it was.
+- `art.47` A code or explore job is told the format of a page Reef draws, and that a page of its own may load Reef's chart library.

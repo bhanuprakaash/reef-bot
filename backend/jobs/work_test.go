@@ -1180,3 +1180,19 @@ func TestFinish_stoppedAsItsFilesWereKept(t *testing.T) {
 		}
 	})
 }
+
+func TestReportRule_pages(t *testing.T) {
+	t.Parallel()
+	t.Run("art.47 a code or explore job is told the page format and the chart library", func(t *testing.T) {
+		r := &Runner{home: t.TempDir()}
+		for kind, told := range map[string]bool{KindCode: true, KindExplore: true, KindResearch: false} {
+			rule := r.reportRule(store.Job{ID: "j1", Kind: kind})
+			for _, part := range []string{"write <name>.view.json yourself", `each block {"type", "title"?}`,
+				`<script src="/artifact-libs/chart.umd.js">`} {
+				if strings.Contains(rule, part) != told {
+					t.Errorf("a %s job's rule has %q: %v, want %v:\n%s", kind, part, !told, told, rule)
+				}
+			}
+		}
+	})
+}

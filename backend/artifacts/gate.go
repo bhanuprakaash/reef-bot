@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode"
 
+	"reefbot/api"
 	"reefbot/protocol"
 )
 
@@ -33,16 +34,19 @@ func (a *Artifacts) Gate(botID int64, p protocol.CanUseToolParams) (res protocol
 }
 
 // Check is "" when a call of one of Tools is allowed, else what the model is told. Allowed is a file
-// directly in the bot's folder, or Glob given the folder itself as its path. Claude Code allows some
-// calls on its own, so the gate never sees them (a Read or Glob in its working folder, any call in its
-// project folder): a hook asks Check for those too.
+// directly in the bot's folder, or Glob given the folder itself as its path; a .view.json there is
+// written only as a page Reef can draw in full. Claude Code allows some calls on its own, so the gate
+// never sees them (a Read or Glob in its working folder, any call in its project folder): a hook asks
+// Check for those too.
 func (a *Artifacts) Check(botID int64, tool string, input json.RawMessage) string {
 	var in struct {
-		FilePath  string `json:"file_path"`
-		Path      string `json:"path"`
-		Pattern   string `json:"pattern"`
-		Content   string `json:"content"`
-		NewString string `json:"new_string"`
+		FilePath   string `json:"file_path"`
+		Path       string `json:"path"`
+		Pattern    string `json:"pattern"`
+		Content    string `json:"content"`
+		NewString  string `json:"new_string"`
+		OldString  string `json:"old_string"`
+		ReplaceAll bool   `json:"replace_all"`
 	}
 	_ = json.Unmarshal(input, &in) // an input that doesn't decode names no path, which is denied
 	deny := "Only your artifacts folder: " + a.Dir(botID)
@@ -65,12 +69,46 @@ func (a *Artifacts) Check(botID int64, tool string, input json.RawMessage) strin
 	case len(in.Content) > _maxWrite || len(in.NewString) > _maxWrite:
 		return "Too big for chat: start a job to make it."
 	case Kind(name) == "html" || Kind(name) == "svg":
-		return "Pages and drawings come from a job: start a job to make it."
+		return "You can't write .html or .svg. Write <name>.view.json for Reef to draw; a page that needs its " +
+			"own code comes from a coding job."
 	case SafeName(name) != name:
 		return "A file name may hold only letters, digits, - _ . and spaces, and not start with . : or -, up to " +
 			strconv.Itoa(_maxName) + " bytes."
+	case Kind(name) != "view":
+		return ""
 	}
-	return ""
+	page := in.Content
+	if tool == "Edit" {
+		old, _ := a.Content(botID, name, "") // no file yet is an empty one
+		n := strings.Count(string(old), in.OldString)
+		// Claude Code's Edit refuses these, but for curly quotes and CRLF, which it matches loosely: a
+		// page left broken that way names its bad block.
+		if n == 0 || n > 1 && !in.ReplaceAll {
+			return ""
+		}
+		page = strings.ReplaceAll(string(old), in.OldString, in.NewString)
+	}
+	view := ParseView([]byte(page))
+	faults := badBlocks(view.Blocks)
+	if view.Why != "" {
+		faults = []string{view.Why}
+	}
+	if len(faults) == 0 {
+		return ""
+	}
+	return "Reef can't draw this page, so it was not saved:\n" + strings.Join(faults, "\n")
+}
+
+// badBlocks is why of each block that can't be drawn, those in rows too.
+func badBlocks(blocks []api.ViewBlock) []string {
+	var out []string
+	for _, b := range blocks {
+		if b.Why != "" {
+			out = append(out, b.Why)
+		}
+		out = append(out, badBlocks(b.Blocks)...)
+	}
+	return out
 }
 
 // target is where path points once symlinks are followed: the bot's folder itself (name "") or a file

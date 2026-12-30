@@ -1,0 +1,29 @@
+{
+  "title": "Job hunt",
+  "sub": "Week of 21 December. 24 applications since October.",
+  "blocks": [
+    { "type": "stats", "items": [
+      { "label": "Applied", "value": 24, "note": "4 more than last month", "tone": "good" },
+      { "label": "Replies", "value": "38%", "note": "up from 29%", "tone": "good" },
+      { "label": "Interviews", "value": 6, "note": "2 this week" },
+      { "label": "Offers", "value": 1, "note": "answer by 5 January", "tone": "warn" } ] },
+    { "type": "row", "blocks": [
+      { "type": "chart", "kind": "line", "title": "Applications and replies a week",
+        "labels": ["Oct 6", "Oct 20", "Nov 3", "Nov 17", "Dec 1", "Dec 15"],
+        "series": [{ "name": "Applications", "values": [2, 5, 4, 6, 4, 3] }, { "name": "Replies", "values": [0, 1, 2, 2, 3, 1] }] },
+      { "type": "chart", "kind": "donut", "title": "Where they stand",
+        "labels": ["No reply", "Rejected", "Interviewing", "Offer"],
+        "series": [{ "name": "Applications", "values": [15, 5, 3, 1] }] } ] },
+    { "type": "row", "blocks": [
+      { "type": "table", "title": "Open now", "columns": ["Company", "Role", "Stage", "Pay, $k"], "rows": [
+        ["Northwind", "Staff engineer", { "tag": "Offer", "tone": "good" }, 212],
+        ["Harbor Labs", "Platform lead", { "tag": "Final round", "tone": "info" }, 205],
+        ["Tidewater", "Senior engineer", { "tag": "Phone screen", "tone": "info" }, 188],
+        ["Kestrel", "Backend lead", { "tag": "No reply, 12 days", "tone": "warn" }, 195] ] },
+      { "type": "timeline", "title": "Next", "items": [
+        { "when": "19 December", "title": "Northwind sent the offer", "state": "done" },
+        { "when": "Today", "title": "Ask Harbor Labs to move up the final round", "state": "now" },
+        { "when": "2 January", "title": "Harbor Labs final round", "text": "System design, then the team" },
+        { "when": "5 January", "title": "Answer Northwind" } ] } ] }
+  ]
+}

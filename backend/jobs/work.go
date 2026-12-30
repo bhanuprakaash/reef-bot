@@ -45,10 +45,13 @@ const (
 )
 
 // reportRule is what a job is told about its report and, for a code or explore job, where to leave
-// files for the owner. A research job has no Write, so no folder.
+// files for the owner and how to make a page. A research job has no Write, so no folder.
 func (r *Runner) reportRule(j store.Job) string {
 	files := " Files for the owner (charts, pages, reports, spreadsheets) go in " + r.files(j.ID) +
-		"; each becomes an artifact the owner can open."
+		"; each becomes an artifact the owner can open. " +
+		strings.ReplaceAll(artifacts.ViewText, "{owner}", "the owner") + " Prefer it to .html. An .html page " +
+		"runs sealed with no network: put everything in the one file. For charts it may load Chart.js with " +
+		`<script src="/artifact-libs/chart.umd.js">, which Reef ships.`
 	switch j.Kind {
 	case KindExplore:
 		return _exploreRule + files

@@ -1258,7 +1258,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slack bool, statuses
 			links = "\nSlack links: " + host + "/archives/<channel id>/p<ts without the dot>"
 		}
 	}
-	made, err := wk.art.Block(c.Owner, c.Bot, c.Coding != api.CodingOff || c.Web)
+	made, err := wk.art.Block(c.Owner, c.Bot, c.Coding != api.CodingOff, c.Web)
 	if err != nil { // a folder that can't be made must not fail the run
 		wk.log.Warn("artifacts block left out", "bot", c.Bot, "run", c.RunID, "err", err)
 	}

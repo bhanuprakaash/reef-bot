@@ -213,7 +213,7 @@ func TestArtifacts(t *testing.T) {
 		}
 	})
 
-	t.Run("art.14 a bot that can start a research job is told to hand big files to one", func(t *testing.T) {
+	t.Run("art.14 a bot with Web on and Coding off is told a research job writes only a report", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		r := start(t, t.TempDir(), fake)
@@ -222,12 +222,18 @@ func TestArtifacts(t *testing.T) {
 
 		talk.say(t)
 		prompt := fake.Prompts()[0]
-		if !strings.Contains(prompt, "to a job (start)") || strings.Contains(prompt, "you can't start a job") {
-			t.Errorf("the first message %q, want the job wording of <artifacts>", prompt)
+		for _, want := range []string{
+			"write <name>.view.json yourself",
+			"A research job writes a long report and nothing else: no page, PDF or spreadsheet. Make small text " +
+				"artifacts yourself, and say so for what neither of you can make.",
+		} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("the first message %q, want it to say %q", prompt, want)
+			}
 		}
 	})
 
-	t.Run("art.11 a Write of a page or a drawing is denied: they come from a job", func(t *testing.T) {
+	t.Run("art.11 a Write of a page or a drawing is denied", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
 		r := start(t, t.TempDir(), fake)
@@ -242,12 +248,132 @@ func TestArtifacts(t *testing.T) {
 
 		got := talk.say(t, calls...)
 		for i, name := range names {
-			wantDenied(t, "a Write of "+name, got[i], "Pages and drawings come from a job: start a job to make it.")
+			wantDenied(t, "a Write of "+name, got[i], "You can't write .html or .svg. Write <name>.view.json for "+
+				"Reef to draw; a page that needs its own code comes from a coding job.")
 			if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 				t.Errorf("%s was written", name)
 			}
 		}
 		equal(t, "page.md", readFile(t, filepath.Join(dir, "page.md")), "# Page\n")
+	})
+
+	t.Run("art.43 a Write or Edit that would leave a page Reef can't draw is refused and the file stays", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		dir := r.artifactsDir()
+		talk := newTalk(t, r, fake)
+		path := filepath.Join(dir, "plan.view.json")
+		page := `{"title":"Plan","blocks":[{"type":"text","text":"Buy a disk."}]}`
+		refused := "Reef can't draw this page, so it was not saved:\n"
+
+		got := talk.say(t,
+			writeFileCall(filepath.Join(dir, "bad.view.json"), `{"title":"Plan","blocks":[{"type":"gauge"},{"type":"text"}]}`),
+			writeFileCall(path, page),
+			editFileCall(path, `"text":"Buy a disk."`, `"text":7`),
+		)
+		wantDenied(t, "a Write of a broken page", got[0], refused+
+			`Block 1: Reef has no block "gauge".`+"\nBlock 2 (text): text must be a string.")
+		wantDenied(t, "an Edit that breaks the page", got[2], refused+"Block 1 (text): text must be a string.")
+		if _, err := os.Stat(filepath.Join(dir, "bad.view.json")); err == nil {
+			t.Error("bad.view.json was written")
+		}
+		equal(t, "plan.view.json", readFile(t, path), page)
+		equal(t, "the folder's log", gitIn(t, dir, "log", "--format=%s"), "bot: Added plan.view.json")
+	})
+
+	t.Run("the view route reads a .view.json and Export keeps the drawn page", func(t *testing.T) {
+		t.Parallel()
+		fake := fakeapi.New(t)
+		r := start(t, t.TempDir(), fake)
+		dir := r.artifactsDir()
+		talk := newTalk(t, r, fake)
+		path := filepath.Join(dir, "Trip plan.view.json")
+		talk.say(t,
+			writeFileCall(path, `{"title":"Trip","blocks":[{"type":"text","text":"one"}]}`),
+			editFileCall(path, `"one"`, `"two"`),
+			writeFileCall(filepath.Join(dir, "notes.md"), "# Notes\n"),
+		)
+		talk.feed.until(t, "three notices", func(s api.Snapshot) bool { return len(s.Notices) == 3 })
+		route := func(bot int64, rest string) string {
+			return fmt.Sprintf("/api/bots/%d/artifacts/%s", bot, rest)
+		}
+		trip := "Trip%20plan.view.json"
+
+		var d api.ArtifactDetail
+		decode(t, r.get(t, route(r.bot, trip)), &d)
+		if d.Kind != "view" || len(d.History) != 2 {
+			t.Fatalf("the detail %+v, want a view with two versions", d)
+		}
+		for query, want := range map[string]string{"": "two", "?version=" + d.History[1].Version: "one"} {
+			var v api.View
+			decode(t, r.get(t, route(r.bot, trip+"/view"+query)), &v)
+			if v.Title != "Trip" || v.Why != "" || len(v.Blocks) != 1 || v.Blocks[0].Text != want {
+				t.Errorf("view%s: %+v, want the text %q", query, v, want)
+			}
+		}
+		content := r.get(t, route(r.bot, trip+"/content"))
+		equal(t, "the Content-Type", content.Header.Get("Content-Type"), "application/json")
+		var page api.ArtifactPage
+		decode(t, r.get(t, fmt.Sprintf("/api/bots/%d/artifacts", r.bot)), &page)
+		for _, a := range page.Artifacts {
+			if a.Kind == "view" && a.Peek != "" {
+				t.Errorf("a view's card has the peek %q", a.Peek)
+			}
+		}
+		for _, rest := range []string{"notes.md/view", "nope.view.json/view", trip + "/view?version=0000000"} {
+			if res := r.get(t, route(r.bot, rest)); res.StatusCode != http.StatusNotFound {
+				t.Errorf("GET %s: %d, want 404", rest, res.StatusCode)
+			}
+		}
+
+		export := func(bot int64, name, body string) int {
+			return request(t, r.client, http.MethodPost, r.url+route(bot, name+"/export"), body).StatusCode
+		}
+		for _, c := range []struct {
+			what, name, body string
+			bot              int64
+			want             int
+		}{
+			{"another kind", "notes.md", "<p>x</p>", r.bot, http.StatusNotFound},
+			{"no artifact", "nope.view.json", "<p>x</p>", r.bot, http.StatusNotFound},
+			{"no bot", trip, "<p>x</p>", r.bot + 1000, http.StatusNotFound},
+			{"no page", trip, "", r.bot, http.StatusBadRequest},
+			{"over 5 MB", trip, strings.Repeat("a", 5<<20+1), r.bot, http.StatusRequestEntityTooLarge},
+		} {
+			if got := export(c.bot, c.name, c.body); got != c.want {
+				t.Errorf("export of %s: %d, want %d", c.what, got, c.want)
+			}
+		}
+		exports := filepath.Join(r.home, "exports")
+		if _, err := os.Stat(exports); err == nil {
+			t.Error("a refused export made the exports folder")
+		}
+
+		folder := filepath.Join(exports, strconv.FormatInt(r.bot, 10))
+		file := filepath.Join(folder, "Trip plan.html")
+		for _, body := range []string{"<p>first</p>", "<p>" + strings.Repeat("a", 5<<20-7) + "</p>"} {
+			if got := export(r.bot, trip, body); got != http.StatusNoContent {
+				t.Fatalf("export of %d bytes: %d, want 204", len(body), got)
+			}
+			if readFile(t, file) != body {
+				t.Errorf("the export of %d bytes is not the page sent", len(body))
+			}
+		}
+		for path, want := range map[string]os.FileMode{exports: 0o700, folder: 0o700, file: 0o600} {
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != want {
+				t.Errorf("%s has mode %o, want %o", path, got, want)
+			}
+		}
+		if left, _ := os.ReadDir(folder); len(left) != 1 {
+			t.Errorf("the exports folder holds %v, want the one page", left)
+		}
+		equal(t, "what Show in Finder opened", readFile(t, filepath.Join(r.bin, "opened")),
+			"-R "+file+"\n-R "+file+"\n")
 	})
 
 	t.Run("art.12 a Write of a file with an unsafe name is denied", func(t *testing.T) {
