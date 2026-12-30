@@ -1,0 +1,12 @@
+{
+  "title": "How a home loan is paid off",
+  "sub": "Why the first years go mostly to interest, and what one extra payment does.",
+  "blocks": [
+    { "type": "steps", "items": [
+      { "title": "The payment is fixed", "text": "The bank picks one monthly amount that ends the loan on the last month. It never changes on a fixed rate." },
+      { "title": "Interest comes first", "text": "Each month the bank takes interest on what you still owe. At the start you owe the most, so interest takes the most." },
+      { "title": "The rest pays the loan", "text": "What is left of the payment lowers the loan. Next month's interest is a little smaller, so a little more goes to the loan." },
+      { "title": "Extra payments jump ahead", "text": "An extra payment goes to the loan alone. It removes all the interest that part would have cost until the end." } ] },
+    { "type": "page", "title": "Try your own numbers", "file": "loan-numbers.html", "height": 300 }
+  ]
+}

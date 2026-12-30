@@ -762,3 +762,21 @@ func TestAdd_ownersGitIgnore(t *testing.T) {
 		}
 	})
 }
+
+func TestBlock_webOnly(t *testing.T) {
+	t.Parallel()
+	got, err := New(t.TempDir()).Block("Sam", 1, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"never use them to look for anything elsewhere. When Sam would rather look than read",
+		"only numbers you have. A research job writes a long report and nothing else: no page, PDF or " +
+			"spreadsheet. Make small text artifacts yourself, and say so for what neither of you can make. " +
+			"You can't delete an artifact",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("<artifacts> lacks %q:\n%s", want, got)
+		}
+	}
+}

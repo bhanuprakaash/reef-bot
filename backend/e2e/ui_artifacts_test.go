@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,15 +55,36 @@ var seededArtifacts = map[string][]artifactEdit{
 		{"blank.html", `<!doctype html><title>App</title><style>p{color:red}</style><div id="root"></div><script>root.textContent = "drawn"</script>`},
 		{"job-hunt.md", "# Job hunt\n\n| Company | Stage |\n|---|---|\n| [Acme](https://acme.example) | applied |\n"},
 	},
-	"art.33":     append([]artifactEdit{{"last.html", "<h1>Last</h1>"}}, manyArtifacts(40)...),
-	"art.34":     {{"endless.html", `<h1>Offers</h1><script>document.body.append("ran"); for (;;);</script>`}},
-	"art.35":     {{"leaves.html", `<h1>Offers</h1><script>location.href = "http://elsewhere.example/?stolen"</script>`}},
-	"art.37":     manyArtifacts(60),
-	"art.36":     {{"fares.csv", "city,fare\nLima,410\n"}},
-	"art.38":     {{"guide.html", contentsPage}},
-	"art.39":     {{"dashboard.html", "<h1>Offers</h1>\n"}},
+	"art.33": append([]artifactEdit{{"last.html", "<h1>Last</h1>"}}, manyArtifacts(40)...),
+	"art.34": {{"endless.html", `<h1>Offers</h1><script>document.body.append("ran"); for (;;);</script>`}},
+	"art.35": {{"leaves.html", `<h1>Offers</h1><script>location.href = "http://elsewhere.example/?stolen"</script>`}},
+	"art.37": manyArtifacts(60),
+	"art.36": {{"fares.csv", "city,fare\nLima,410\n"}},
+	"art.38": {{"guide.html", contentsPage}},
+	"art.39": {{"dashboard.html", "<h1>Offers</h1>\n"}},
+	"art.41": samplePages(),
+	"art.42": {
+		{"half.view.json", `{"title":"Half","blocks":[{"type":"text","text":"Before"},{"type":"gauge"},{"type":"chart","kind":"bar","labels":["a","b"],"series":[{"name":"s","values":[1]}]},{"type":"chart","kind":"bar","title":"Applied","labels":["Oct","Nov"],"series":[{"name":"Applied","values":[6,9]}]},{"type":"text","text":"After"}]}`},
+		{"broken.view.json", `{"title":"Broken"`},
+	},
+	"art.44":     {{"loads.view.json", `{"title":"Loads","blocks":[{"type":"text","text":"Seen ![pic](http://elsewhere.example/a.png) <img src=\"http://elsewhere.example/b.png\"> <script>fetch(\"http://elsewhere.example/c\")</script>"},{"type":"callout","title":"<img src=http://elsewhere.example/d.png>","text":"[a link](http://elsewhere.example/e)"},{"type":"table","columns":["<b>c</b>"],"rows":[["<img src=http://elsewhere.example/f.png>"]]}]}`}},
+	"art.45":     samplePages(),
+	"art.46":     append(samplePages(), artifactEdit{"broken.view.json", `{"title":"Broken"`}),
 	"profile.15": append(manyArtifacts(270), manyPages(30)...),
 	"art.32":     {{strings.Repeat("quarterly-", 14) + ".md", "# Quarterly\n"}},
+}
+
+// samplePages are three pages Reef draws, and the .html page one of them holds.
+func samplePages() []artifactEdit {
+	pages := []artifactEdit{{"loan-numbers.html", `<!doctype html><h1>Loan</h1><p id="out"></p><script>out.textContent = "ran as " + origin</script>`}}
+	for _, name := range []string{"dashboard.view.json", "explainer.view.json", "report.view.json"} {
+		text, err := os.ReadFile(filepath.Join("..", "artifacts", "testdata", name))
+		if err != nil {
+			panic(err)
+		}
+		pages = append(pages, artifactEdit{name, string(text)})
+	}
+	return pages
 }
 
 // manyPages are n small web pages, which a card draws in a frame.
@@ -122,8 +144,8 @@ const contentsPage = `<!doctype html>
 `
 
 // seedArtifacts makes the flow's artifacts in the bot's folder, each change a commit, and gives the
-// flow's model script: art.7's and art.23's bot writes report.md, art.28's latest.md, when the owner
-// asks. art.23's folder has a git lock, so the bot's file can't be committed.
+// flow's model script: art.7's and art.23's bot writes report.md, art.28's latest.md,
+// art.49's plan.view.json, when the owner asks. art.23's folder has a git lock, so the bot's file can't be committed.
 func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 	t.Helper()
 	store := artifacts.New(r.home)
@@ -141,10 +163,15 @@ func seedArtifacts(t *testing.T, r *reefd, id string) []fakeapi.Reply {
 		"art.7":  {"report.md", "# Report\n\nFares are up.\n"},
 		"art.23": {"report.md", "# Report\n\nFares are up.\n"},
 		"art.28": {"latest.md", "# Latest\n"},
+		"art.49": {"plan.view.json", `{"title":"The plan","blocks":[{"type":"text","text":"Rest."}]}`},
 	}[id]
 	if !ok {
 		return nil
 	}
+	said := "Written."
+	if id == "art.49" {
+		said = "I made your page (" + file.name + ")."
+	}
 	c := writeFileCall(filepath.Join(r.artifactsDir(), file.name), file.text)
-	return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: "Written."}}
+	return []fakeapi.Reply{{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: c.name, Input: c.input}}, {Text: said}}
 }

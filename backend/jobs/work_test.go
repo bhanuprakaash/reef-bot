@@ -507,7 +507,7 @@ func ownerRepo(t *testing.T) (repo, base string, must func(dir string, args ...s
 const _engine = `#!/bin/sh
 read -r run
 case $run in
-*"You verify another agent's work"*) reply='## Verdict\npass' ;;
+*"You verify another agent's work"*) reply='## Checks\nnone\n## Verdict\npass' ;;
 *)
 	dir=$(printf '%s' "$run" | sed -n 's/.*"cwd":"\([^"]*\)".*/\1/p')
 	cd "${dir:?}" || exit 1
@@ -982,7 +982,7 @@ const (
 
 // _hangs is _engine with a verifier that sends one message, says so on the FIFO at REEF_TEST_READY
 // when there is one, and then waits for its interrupt.
-var _hangs = strings.Replace(_engine, `reply='## Verdict\npass' ;;`,
+var _hangs = strings.Replace(_engine, `reply='## Checks\nnone\n## Verdict\npass' ;;`,
 	`printf '{"method":"sdk","params":{"message":{"type":"system"}}}\n'
 	[ -z "$REEF_TEST_READY" ] || echo >"$REEF_TEST_READY"
 	read -r _; exit 0 ;;`, 1)
@@ -1179,6 +1179,22 @@ func TestFinish_stoppedAsItsFilesWereKept(t *testing.T) {
 		if updates != 1 || wakes != 0 || g.job().State != store.JobStopped {
 			t.Errorf("%d redraws, %d wakes, the job %s; want the chat redrawn once, no wake and it stopped",
 				updates, wakes, g.job().State)
+		}
+	})
+}
+
+func TestReportRule_pages(t *testing.T) {
+	t.Parallel()
+	t.Run("art.47 a code or explore job is told the page format and the chart library", func(t *testing.T) {
+		r := &Runner{home: t.TempDir()}
+		for kind, told := range map[string]bool{KindCode: true, KindExplore: true, KindResearch: false} {
+			rule := r.reportRule(store.Job{ID: "j1", Kind: kind})
+			for _, part := range []string{"write <name>.view.json yourself", `each block {"type", "title"?}`,
+				`<script src="/artifact-libs/chart.umd.js">`} {
+				if strings.Contains(rule, part) != told {
+					t.Errorf("a %s job's rule has %q: %v, want %v:\n%s", kind, part, !told, told, rule)
+				}
+			}
 		}
 	})
 }

@@ -9,7 +9,7 @@ import { Block, Lines, Placeholder } from "@/components/placeholder";
 import { fieldBox, TextField } from "@/components/text-field";
 import { getArtifacts } from "@/lib/api-client";
 import { SectionHead } from "@/modules/bots/components/profile-parts";
-import { artifactListKey, artifactPath, fromProfile, kindLabel } from "@/utils/artifact";
+import { artifactListKey, artifactPath, fromProfile, kindLabel, shownName } from "@/utils/artifact";
 import { past } from "@/utils/time";
 
 // ProfileArtifacts is the bot's artifacts as a grid, the one changed last first; each shows its
@@ -88,7 +88,7 @@ export function ProfileArtifacts({
               >
                 {preview(a)}
                 <span className="flex min-w-0 flex-col px-3 py-2 leading-snug">
-                  <span className="truncate font-mono text-13">{a.name}</span>
+                  <span className="truncate font-mono text-13">{shownName(a.name)}</span>
                   <span className="truncate text-xs text-ink-2">
                     {kindLabel(a.kind)} · {past(a.updated, bot.timezone)}
                   </span>

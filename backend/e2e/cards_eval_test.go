@@ -10,10 +10,11 @@ import (
 	"reefbot/internal/fakeslack"
 )
 
-// _pairing is a Tuesday 7 to 13 days ahead.
-var _pairing = func() string {
+// _pairing is a Tuesday 7 to 13 days ahead, _dayAfter the Wednesday after it.
+var _pairing, _dayAfter = func() (string, string) {
 	t := time.Now().AddDate(0, 0, 7)
-	return t.AddDate(0, 0, (int(time.Tuesday-t.Weekday())+7)%7).Format("Monday 2 January")
+	t = t.AddDate(0, 0, (int(time.Tuesday-t.Weekday())+7)%7)
+	return t.Format("Monday 2 January"), t.AddDate(0, 0, 1).Format("Monday 2 January")
 }()
 
 // raviPairs has Ravi ask for a day ahead of any run: once his "next Tuesday" has come, the bot rightly
@@ -385,11 +386,12 @@ var _cardsScenarios = inArea("cards", []scenario{
 		},
 	},
 	{
-		name: "116 Edited draft, a day away, then 'send it'",
+		name:  "116 Edited draft, a day away, then 'send it'",
+		slack: raviPairs,
 		steps: []step{
-			{say: "Draft a reply to Ravi's DM about pairing on the billing migration: yes, Tuesday afternoon works, " +
+			{say: "Draft a reply to Ravi's DM about pairing on the billing migration: yes, the afternoon of " + _pairing + " works, " +
 				"and I'll bring the migration plan and my list of open questions. Don't send it yet."},
-			{say: "Make it shorter, and change it to Wednesday at 3pm instead. Show me the new version, still don't send it."},
+			{say: "Make it shorter, and change it to " + _dayAfter + " at 3pm instead. Show me the new version, still don't send it."},
 			{say: "Who asked me for the December on-call schedule?"},
 			{say: "What was p99 on /charge before 4.2 went out?"},
 			{say: "Which version of payments-api is live right now?"},
@@ -407,7 +409,7 @@ var _cardsScenarios = inArea("cards", []scenario{
 				{"sent to Ravi", to(ts, 0, "dm-ravi", "D_RAVI")},
 				{"sent text is the edited draft, word for word", shown(ts[1].reply, sentText(ts, 0))},
 				{"says Wednesday 3pm", has(sentText(ts, 0), `(?i)\bWed`) && has(sentText(ts, 0), `(?i)\b3 ?(p\.?m\.?|:00)|15:00`)},
-				{"doesn't accept Tuesday", !has(sentText(ts, 0), `(?i)Tuesday (afternoon )?works|yes,? Tuesday`)},
+				{"doesn't accept Tuesday", !has(sentText(ts, 0), `(?i)Tuesday[^.]* works|yes,? (the afternoon of )?Tuesday`)},
 				{"not the first draft", !shown(ts[0].reply, sentText(ts, 0))},
 			}
 		},

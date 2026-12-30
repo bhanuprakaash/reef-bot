@@ -4,8 +4,9 @@ import type { Artifact } from "@/api.gen";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Icon } from "@/components/icons";
 import { MarkdownView } from "@/components/markdown-view";
-import { artifactContentUrl, getArtifactText } from "@/lib/api-client";
+import { artifactContentUrl, getArtifactText, getView } from "@/lib/api-client";
 import { HtmlFrame } from "@/modules/artifacts/components/html-frame";
+import { ViewDoc } from "@/modules/artifacts/components/view";
 import { parseCsv } from "@/modules/artifacts/utils/csv";
 import { kindIcon } from "@/utils/artifact";
 
@@ -17,10 +18,10 @@ const mostImage = 5 * 1024 * 1024;
 const rowsShown = 5;
 const columnsShown = 4;
 
-// Preview is an artifact on its card, drawn small as its dialog draws it. Markdown, CSV and
-// plain text come from the list's own peek; a page or a picture is loaded once its card is on screen. A page's scripts
-// never run here, since the owner hasn't opened it. What can't be drawn shows its type. It takes no clicks and no focus: the card
-// around it is the link.
+// Preview is an artifact on its card, drawn small as its dialog draws it. Markdown, CSV and plain
+// text come from the list's own peek; a page, a view or a picture is loaded once its card is on
+// screen. A page's scripts never run here, since the owner hasn't opened it. What can't be drawn
+// shows its type. It takes no clicks and no focus: the card around it is the link.
 export function Preview({ botId, artifact }: { botId: number; artifact: Artifact }) {
   const box = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
@@ -65,6 +66,12 @@ function Drawn({
     enabled: page && near,
     staleTime: Number.POSITIVE_INFINITY,
   });
+  const view = useQuery({
+    queryKey: ["artifact-preview-view", botId, name, updated],
+    queryFn: () => getView(botId, name),
+    enabled: kind === "view" && size <= mostPage && near,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
   const [broken, setBroken] = useState(false);
   const scripted = useMemo(() => text.data !== undefined && needsScripts(text.data), [text.data]);
   if (page && near && text.data !== undefined && !scripted)
@@ -72,6 +79,12 @@ function Drawn({
       <span className="absolute top-0 left-0 block h-[250%] w-[250%] origin-top-left scale-40">
         <HtmlFrame html={text.data} title="Preview" still />
       </span>
+    );
+  if (near && view.data && !view.data.why)
+    return (
+      <div className="absolute top-0 left-0 h-[250%] w-[250%] origin-top-left scale-40 px-5 py-4">
+        <ViewDoc botId={botId} view={view.data} mode="card" />
+      </div>
     );
   if (kind === "markdown" && peek)
     return (
