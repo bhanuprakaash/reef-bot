@@ -112,7 +112,9 @@ function outcome(card: CardData, zone: string): Outcome | undefined {
           // With an Undo there was no click, so the line has to say what was written.
           if (!card.undo) return ok(lead ? "Edited and remembered" : "Remembered");
           const text = card.final || card.text;
-          return ok(text.trim() ? `Remembered: ${text}` : `Forgot: ${card.old}`);
+          return ok(
+            text.trim() ? `Remembered: ${text}` : `Forgot: ${card.old?.replace(/^- /, "")}`,
+          );
         }
         case CardSkill:
           return ok(`${lead ? "Edited and saved skill" : "Saved skill"} ${card.skill?.name}`);
@@ -348,12 +350,14 @@ function Fields({ card, zone, editor }: { card: CardData; zone: string; editor?:
                 <Added text={shown} old={card.old ?? ""} />
               </p>
             ) : (
-              <p className={`${body} ${job?.repo || job?.goal ? "border-t border-line" : ""}`}>
-                {shown}
-              </p>
+              shown && (
+                <p className={`${body} ${job?.repo || job?.goal ? "border-t border-line" : ""}`}>
+                  {shown}
+                </p>
+              )
             ))}
           {card.kind === CardMemory && card.old && (
-            <p className="border-t border-line px-3 py-2 text-meta text-ink-2">
+            <p className="px-3 py-2 text-meta text-ink-2 not-first:border-t not-first:border-line">
               Replaces: <s className="text-ink-3">{card.old}</s>
             </p>
           )}

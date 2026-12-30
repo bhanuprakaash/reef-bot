@@ -528,7 +528,7 @@ func (wk *Worker) saveOwn(ctx context.Context, b *bot, c store.Claim, p protocol
 	case !ok:
 		return res, false
 	}
-	b.changed()
+	defer b.changed() // not before the card is applied, or it shows with buttons
 	if !card.Applied {
 		// A card still pending here was made to wait: a read landed since the gate.
 		return toolText(said.Message, card.State != api.CardPending), true

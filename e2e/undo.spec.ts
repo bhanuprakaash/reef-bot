@@ -65,7 +65,7 @@ test("cards.74 each change applied at once shows its line, Show and Undo, and Un
   );
   const lines: [Locator, string | RegExp][] = [
     [added, "Remembered: Likes oat milk"],
-    [forgot, "Forgot: - Reviews PRs at 9"],
+    [forgot, "Forgot: Reviews PRs at 9"],
     [job, "Job and voice set"],
     [routine, "Routine set: Morning brief · weekdays 8:30"],
     [followup, /^Follow-up set: .+ 9:00$/],
