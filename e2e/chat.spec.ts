@@ -139,7 +139,7 @@ test("memory.9 each save shows as a notice, also after a reload", async ({ page,
   await expect(notice).toHaveCount(1);
 });
 
-test("chat.32 while a chat run works the chat shows three dots in the running blue with the status line", async ({
+test("chat.32 while a chat run works the chat and the sidebar show three dots in the bot's colour", async ({
   page,
   reef,
 }) => {
@@ -161,8 +161,17 @@ test("chat.32 while a chat run works the chat shows three dots in the running bl
   const dots = status.locator("i");
   await expect(dots).toHaveCount(3);
   for (let i = 0; i < 3; i++) {
-    await expect(dots.nth(i)).toHaveCSS("background-color", "rgb(79, 179, 232)");
+    await expect(dots.nth(i)).toHaveCSS("background-color", "rgb(143, 92, 245)");
     await expect(dots.nth(i)).toHaveCSS("width", "7px");
+  }
+  const rowDots = page
+    .getByRole("navigation", { name: "Bots" })
+    .getByRole("link")
+    .filter({ hasText: /^Tide/ })
+    .locator("i");
+  await expect(rowDots).toHaveCount(3);
+  for (let i = 0; i < 3; i++) {
+    await expect(rowDots.nth(i)).toHaveCSS("background-color", "rgb(143, 92, 245)");
   }
   await page.getByRole("button", { name: "Show side panel" }).click();
   await expect(page.getByRole("complementary", { name: "Tide's work" })).not.toContainText(
