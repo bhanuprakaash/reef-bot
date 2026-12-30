@@ -12,11 +12,13 @@ import (
 
 	"reefbot/api"
 	"reefbot/artifacts"
+	"reefbot/cards"
 	"reefbot/connections"
 	"reefbot/jobs"
 	"reefbot/prompt"
 	"reefbot/protocol"
 	"reefbot/store"
+	"reefbot/timers"
 )
 
 // read runs the hook of a run of bot id for event (PostToolUse or PostToolUseFailure) of tool called
@@ -214,6 +216,80 @@ func TestQuiet(t *testing.T) {
 		wk.setSaid([]string{"slack"})
 		if !wk.quiet(bot, out, "slack") {
 			t.Error("a lost Slack gets the line twice")
+		}
+	})
+}
+
+// The gate and the call run one after the other on one goroutine, and a tool's hook can run between
+// them, which no scripted model can time.
+func TestSpec_readBetweenGateAndCall(t *testing.T) {
+	t.Parallel()
+
+	t.Run("cards.71 a read that lands between the gate and the call leaves the change waiting, and the call is no error", func(t *testing.T) {
+		t.Parallel()
+		wk, id := worker(t)
+		if err := wk.store.AddMessage(t.Context(), id, "m1", "brief me at 9"); err != nil {
+			t.Fatal(err)
+		}
+		c, err := wk.store.Claim(t.Context(), id, store.KindChat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var outside store.Reads
+		spec := wk.spec(t.Context(), &bot{id: id, wk: wk}, c, prompt.Plan{},
+			toolset{servers: []protocol.Server{{Name: "routines"}}}, &outside, map[string]string{})
+		in := json.RawMessage(`{"name":"Brief","schedule":"daily 09:00","prompt":"Read #eng."}`)
+
+		gate := spec.Gate(protocol.CanUseToolParams{ToolName: timers.SetRoutine, Input: in})
+		if gate.Behavior != "allow" {
+			t.Fatalf("the gate answered %+v, want it to let the call through", gate)
+		}
+		outside = outside.With(connections.Slack)
+		got := spec.CallTool(protocol.CallToolParams{Server: "routines", Tool: "set_routine", Input: in})
+
+		const held = `{"status":"pending_approval","action":"routine","visible_to_owner":true}`
+		if got.IsError || len(got.Content) != 1 || got.Content[0].Text != held {
+			t.Errorf("the call answered %+v, want %s and no error", got, held)
+		}
+		made, err := wk.store.RunCards(t.Context(), c.RunID, api.CardRoutine)
+		if err != nil || len(made) != 1 || made[0].State != api.CardPending {
+			t.Errorf("cards %+v, %v, want one pending", made, err)
+		}
+		if ts, err := wk.store.Timers(t.Context(), id); err != nil || slices.ContainsFunc(ts, func(t store.Timer) bool {
+			return t.Name == "Brief"
+		}) {
+			t.Errorf("timers %+v, %v, want no Brief", ts, err)
+		}
+	})
+}
+
+func TestSpec_leftoverCard(t *testing.T) {
+	t.Parallel()
+	t.Run("cards.71 a card a cut-off run left to apply is an ordinary one once the run has read outside", func(t *testing.T) {
+		t.Parallel()
+		wk, id := worker(t)
+		if err := wk.store.AddMessage(t.Context(), id, "m1", "brief me at 9"); err != nil {
+			t.Fatal(err)
+		}
+		c, err := wk.store.Claim(t.Context(), id, store.KindChat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, left, err := cards.ProposeRoutine(t.Context(), wk.store, c.RunID, "Sam",
+			api.RoutineChange{Name: "Brief", Schedule: "daily 09:00"}, "Read #eng.", true)
+		if err != nil || !left.Applied {
+			t.Fatalf("card %+v, %v, want one to apply at once", left, err)
+		}
+		outside := store.Reads{}.With(connections.Slack)
+		spec := wk.spec(t.Context(), &bot{id: id, wk: wk}, c, prompt.Plan{},
+			toolset{servers: []protocol.Server{{Name: "routines"}}}, &outside, map[string]string{})
+		in := json.RawMessage(`{"name":"Brief","schedule":"daily 09:00","prompt":"Read #eng."}`)
+		if gate := spec.Gate(protocol.CanUseToolParams{ToolName: timers.SetRoutine, Input: in}); gate.Behavior != "deny" {
+			t.Errorf("the gate answered %+v, want deny", gate)
+		}
+		got, err := wk.store.Card(t.Context(), id, left.ID)
+		if err != nil || got.State != api.CardPending || got.Applied {
+			t.Errorf("card %+v, %v, want it pending with no Undo", got, err)
 		}
 	})
 }

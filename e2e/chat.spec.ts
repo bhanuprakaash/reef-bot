@@ -229,7 +229,7 @@ test("claude.9 while runs are blocked a thin banner above the chat says why, wit
   await expect(box).toHaveAttribute("placeholder", "Message Reef");
 });
 
-test("chat.33 a notice says what was saved with an icon, and opens the file or skill", async ({
+test("chat.85 a notice says what was saved with an icon, and opens the file", async ({
   page,
   reef,
 }) => {
@@ -241,25 +241,18 @@ test("chat.33 a notice says what was saved with an icon, and opens the file or s
   await expect(notices).toHaveText([
     "Updated people.md",
     "Saved progress: Draft DM to Sam: on-call swap",
-    "Saved skill status-update",
     "Saved progress: p2.md",
     "Removed progress: p2.md",
   ]);
-  for (const i of [0, 1, 2, 3, 4]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
+  for (const i of [0, 1, 2, 3]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
   await expect(notices.nth(1)).not.toHaveRole("button");
-  await expect(notices.nth(4)).not.toHaveRole("button");
+  await expect(notices.nth(3)).not.toHaveRole("button");
 
   await notices.nth(0).click();
   const file = page.getByRole("dialog", { name: "people.md" });
   await expect(file.getByRole("textbox")).toHaveValue(/Tomas Ruiz leads infra/);
   await page.keyboard.press("Escape");
   await expect(file).toHaveCount(0);
-
-  await notices.nth(2).click();
-  await expect(page.getByRole("dialog", { name: "Edit skill" }).getByLabel("Name")).toHaveValue(
-    "status-update",
-  );
-  await page.keyboard.press("Escape");
 });
 
 test("chat.34 brief status lines sit above its text with an icon each", async ({ page, reef }) => {

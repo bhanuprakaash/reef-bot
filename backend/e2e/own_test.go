@@ -11,6 +11,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
 const (
@@ -29,16 +30,17 @@ func meDay() string { return time.Now().In(zone()).Format(time.DateOnly) }
 func TestOwnCards(t *testing.T) {
 	t.Parallel()
 
-	t.Run("cards.12 remember on me.md makes a card and writes nothing; Approve writes the dated line", func(t *testing.T) {
+	t.Run("cards.63 remember on me.md after an outside read makes a card and writes nothing; Approve writes the dated line", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		me := filepath.Join(d.home, "memory", "me.md")
 		before := meDay()
 		snap := d.ask(t, "I like oat milk", remember("Me.md", "- Likes oat milk"),
 			remember("me", "Likes  oat milk"))
 		line := newest(t, snap)
 		if len(snap.Cards) != 1 || line.Kind != api.CardMemory || line.State != api.CardPending ||
-			line.File != "me.md" || line.Old != "" || line.Text != "Likes oat milk" || line.After != "m1" {
+			line.File != "me.md" || line.Old != "" || line.Text != "Likes oat milk" || line.After != "m2" {
 			t.Errorf("cards %+v", snap.Cards)
 		}
 		got := d.results(t)
@@ -61,9 +63,10 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.12 edit_memory on me.md makes a card; Edit first writes the owner's text", func(t *testing.T) {
+	t.Run("cards.63 edit_memory on me.md after an outside read makes a card; Edit first writes the owner's text", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		me := filepath.Join(d.home, "memory", "me.md")
 		writeFile(t, me, _meStarter+"- "+meDay()+": Likes oat milk\n")
 		snap := d.ask(t, "no sugar", editMe("Likes oat milk", "Likes oat milk, no sugar"))
@@ -125,6 +128,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.58 the same change while one is pending is refused", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		// Whitespace aside, the second is the first.
 		snap := d.ask(t, "tea", remember("me.md", "Prefers tea"), remember("me.md", "Prefers   tea "))
 		equal(t, "while pending", d.results(t)[1], "This change to me.md is already waiting for Sam's answer.")
@@ -136,6 +140,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.57 a discarded me.md change gets a card again from a message sent after the discard, not from one sent before it", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		tea := remember("me.md", "Prefers tea")
 		discarded := newest(t, d.ask(t, "I like tea", tea))
 
@@ -163,6 +168,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.57 a discarded routine change is refused to a routine's run and gets a card again from the owner's message", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		brief := d.r.newRoutine(t, api.NewRoutine{Name: "Brief", Schedule: "weekdays 08:30", Prompt: "Read #eng."})
 		remove := setRoutine("Brief", "weekdays 08:30", "Read #eng.", `,"remove":true`)
 		discarded := newest(t, d.ask(t, "is the brief any use?", remove))
@@ -208,13 +214,17 @@ func TestOwnCards(t *testing.T) {
 		if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 1 {
 			t.Errorf("%d cards after a discard and a night, want the one", n)
 		}
-		got := newTalk(t, b.r, b.fake).say(t, editMe(line+"\n"+line, line))
-		equal(t, "the owner's message", got[0], _meHeld)
+		// The owner's run reads #eng first, so their change waits on a card.
+		fakeslack.New(t, b.fake, fakeslack.Config{})
+		b.r.connect(t, `["slack"]`)
+		got := newTalk(t, b.r, b.fake).say(t, slackCall("read_channel", `{"channel_id":"eng"}`), editMe(line+"\n"+line, line))
+		equal(t, "the owner's message", got[1], _meHeld)
 	})
 
 	t.Run("cards.38 a me.md change shows in <cards> with its old and new text", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		me := filepath.Join(d.home, "memory", "me.md")
 		writeFile(t, me, _meStarter+"- "+meDay()+": Likes oat milk and honey\n")
 		d.ask(t, "coffee", remember("me.md", "Prefers coffee"))
@@ -236,6 +246,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.14 a card whose old text no longer matches at the click is stale and writes nothing", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		me := filepath.Join(d.home, "memory", "me.md")
 		writeFile(t, me, _meStarter+"- "+meDay()+": Likes oat milk and honey\n")
 		coffee := newest(t, d.ask(t, "coffee", remember("me.md", "Prefers coffee")))
@@ -314,6 +325,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.29 set_persona after setup makes a card; a newer one replaces the older; an equal one is refused", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		was := persona(t, d.r)
 		snap := d.ask(t, "new job", setPersona("  Plan Sam's week. Be brief.  "), setPersona("Plan Sam's week.  Be brief."))
 		proposed := newest(t, snap)
@@ -335,6 +347,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.47 a persona or me.md change with a he or she word that is neither the owner's nor in the text it replaces makes no card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		writeFile(t, filepath.Join(d.home, "memory", "me.md"), _meStarter+"- Dana sends his report on Fridays\n")
 		refused := func(word string) string {
 			return `Not proposed: it says "` + word + `", a word Sam hasn't written recently. Use their name or "they" instead, then propose it again.`
@@ -368,9 +381,10 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
-	t.Run("cards.15 Set with the owner's edit replaces the persona, and the next run starts a new session", func(t *testing.T) {
+	t.Run("cards.64 Set on a card made after an outside read, with the owner's edit, replaces the persona, and the next run starts a new session", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		d.ask(t, "new job", setPersona("Plan Sam's week. Be brief."))
 		second := newest(t, d.ask(t, "or this", setPersona("Run Sam's inbox.")))
 		_, done := d.click(t, second.ID, `{"accept":true,"text":"Run Sam's inbox, briefly."}`)
@@ -395,6 +409,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.57 a discarded persona gets a card again from a later message", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		haiku := setPersona("Answer in haiku.")
 		discarded := newest(t, d.ask(t, "be poetic", haiku))
 		if _, got := d.click(t, discarded.ID, `{"accept":false}`); got.State != api.CardDiscarded {
@@ -410,6 +425,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.59 a pending persona card is stale once the persona changed, and sets nothing", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
+		d.readOutside(t)
 		stale := newest(t, d.ask(t, "once more", setPersona("Answer in limericks.")))
 		if stale.Text != "Answer in limericks." || stale.State != api.CardPending {
 			t.Fatalf("card %+v", stale)

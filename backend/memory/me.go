@@ -41,26 +41,27 @@ func (m *Memory) SharedMatches(botID int64, file, old, with string) (n int, secr
 	return n, secret, nil
 }
 
-// ApplyShared writes a change of a shared file the owner approved. Without old, text is added as a
-// line dated day; with it, text replaces old, which must still match exactly once (ErrNoMatch).
-func (m *Memory) ApplyShared(botID int64, file, day, old, text string) error {
+// ApplyShared writes a change of a shared file the owner asked for or approved, and returns the file
+// before and after it. Without old, text is added as a line dated day; with it, text replaces old,
+// which must still match exactly once (ErrNoMatch).
+func (m *Memory) ApplyShared(botID int64, file, day, old, text string) (before, after string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
-		return err
+		return "", "", err
 	}
 	path := filepath.Join(m.shared(), file)
-	body, err := readFile(path)
+	before, err = readFile(path)
 	if err != nil {
-		return fmt.Errorf("read %s: %w", file, err)
+		return "", "", fmt.Errorf("read %s: %w", file, err)
 	}
 	switch {
 	case old == "":
-		body, _ = withLine(body, day, text)
-	case strings.Count(body, old) != 1:
-		return ErrNoMatch
+		after, _ = withLine(before, day, text)
+	case strings.Count(before, old) != 1:
+		return "", "", ErrNoMatch
 	default:
-		body = replaced(body, old, text)
+		after = replaced(before, old, text)
 	}
-	return write(path, body)
+	return before, after, write(path, after)
 }

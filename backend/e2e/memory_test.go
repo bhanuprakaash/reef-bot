@@ -420,8 +420,8 @@ func TestBotWritesNoSecret(t *testing.T) {
 		}
 		kept := "Staging machine password: Tr0ub4dor-stg-77\nStatus: TBD\nDoor passcode: TBD\n"
 		equal(t, "the artifact", readFile(t, note), kept)
-		if len(snap.Cards) != 2 {
-			t.Errorf("cards %+v, want the routine's and the persona's; results %q", snap.Cards, d.results(t))
+		if len(snap.Cards) != 3 {
+			t.Errorf("cards %+v, want the skill's, the routine's and the persona's; results %q", snap.Cards, d.results(t))
 		}
 
 		// Only the second place replace_all writes is labelled as a passcode.

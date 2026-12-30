@@ -41,7 +41,7 @@ func JobOf(c store.Card) JobStart {
 func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal string,
 	start JobStart, read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(start)
-	return propose(ctx, st, run, owner, store.NewCard{
+	res, _, err := propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardJob, Channel: start.Repo, Text: goal, Input: input,
 		Key: sameKey(api.CardJob, start.Path, goal),
 	}, refusals{
@@ -49,6 +49,7 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 		waiting:  "This job is already waiting for " + owner + "'s answer.",
 		read:     read,
 	})
+	return res, err
 }
 
 // ProposeJobFollowUp turns the bot's follow_up of job j, made after an outside read, into a
@@ -57,13 +58,14 @@ func ProposeJob(ctx context.Context, st *store.Store, run int64, owner, goal str
 func ProposeJobFollowUp(ctx context.Context, st *store.Store, run int64, owner string, j store.Job, words string,
 	events []int64, read store.Reads) (protocol.CanUseToolResult, error) {
 	input, _ := json.Marshal(JobStart{Job: j.ID, Kind: j.Kind, Goal: jobs.Goal(j), Events: events})
-	return propose(ctx, st, run, owner, store.NewCard{
+	res, _, err := propose(ctx, st, run, owner, store.NewCard{
 		Kind: api.CardJob, Text: words, Input: input, Key: sameKey(api.CardJob, j.ID, words),
 	}, refusals{
 		declined: owner + " already declined this follow-up; don't propose it again.",
 		waiting:  "This follow-up is already waiting for " + owner + "'s answer.",
 		read:     read,
 	})
+	return res, err
 }
 
 // BriefOf is the brief of the job start a job card stands for; zero for a follow-up card.

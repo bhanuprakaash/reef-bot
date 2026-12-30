@@ -2,14 +2,15 @@ import { expect, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts the flow (owner named Sam, the seeded Reef bot
 // open). The model script, started by the message the flow sends:
-//   call 1: a tool call mcp__routines__set_routine, input
+//   call 1: a tool call that reads #eng, so what follows waits on a card
+//   call 2: a tool call mcp__routines__set_routine, input
 //           {"name":"Morning brief","schedule":"weekdays 08:30","prompt":"Read #eng since the last brief."}
-//   call 2: the text "Card's up."
+//   call 3: the text "Card's up."
 // Four more messages each get a set_routine call for Morning brief and "Card's up.": daily 09:15 with
-// the same instruction (calls 3, 4); the same, with "paused":true (5, 6); with "rename_to":"Dawn brief"
-// (7, 8); "Dawn brief" with "remove":true (9, 10).
+// the same instruction (calls 4, 5); the same, with "paused":true (6, 7); with "rename_to":"Dawn brief"
+// (8, 9); "Dawn brief" with "remove":true (10, 11).
 
-test("timers.19 set_routine makes a routine card, Set it ends it and the routine shows in the side panel", async ({
+test("timers.67 set_routine makes a routine card, Set it ends it and the routine shows in the side panel", async ({
   page,
   reef,
 }) => {

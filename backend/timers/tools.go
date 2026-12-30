@@ -4,8 +4,6 @@ package timers
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,8 +18,8 @@ import (
 	"reefbot/store"
 )
 
-// The in-process servers of the timer tools and the tools the gate treats apart: set_routine always
-// makes a card, schedule_followup does after an outside read.
+// The in-process servers of the timer tools and the tools the gate treats apart: set_routine and
+// schedule_followup make a card, so package run answers them.
 const (
 	Server           = "timers"
 	RoutineServer    = "routines"
@@ -74,9 +72,10 @@ func Servers() []protocol.Server {
 			"routines exist. Change an existing routine (<timers> lists them) only when the owner names " +
 			"it or says to change, move, pause or remove it; then give its name or its id from <timers>. Pass `paused` to keep " +
 			"it without running it, `remove` to delete it, or `rename_to` to rename it. Name the " +
-			"skills from <skills> the routine's task uses. It shows the owner a card: the routine " +
-			"changes only if they approve it, after your turn. " +
-			"They see the card, so don't describe it. Don't retry, and don't say it is set.",
+			"skills from <skills> the routine's task uses. \"Set.\" means the change is made and the " +
+			"owner can undo it. When the result says pending_approval, they see a card and nothing " +
+			"changes unless they approve it, after your turn: don't describe the card, don't retry, " +
+			"and don't say it is set.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"name":{"type":"string",` +
 			`"description":"the routine's name: a new one for a new ask; an existing one changes that routine"},` +
 			`"schedule":{"type":"string","description":"\"daily HH:MM\", \"weekdays HH:MM\", ` +
@@ -132,13 +131,11 @@ func ParseFollowup(input json.RawMessage, zone string, now time.Time,
 
 // Call answers the model's call of one of the timers server's tools. cancelled is the name of the
 // follow-up the call cancelled, "" when it cancelled none. A non-nil error is a failure to log, and
-// the result then tells the model only that the call failed. unknown says which of the skills a
-// follow-up names are not the bot's, "" when all are.
-func Call(ctx context.Context, st *store.Store, botID int64, c store.Claim, p protocol.CallToolParams,
-	now time.Time, unknown func(names []string) string) (res protocol.CallToolResult, cancelled string, err error) {
+// the result then tells the model only that the call failed. schedule_followup is not answered here:
+// it makes a card.
+func Call(ctx context.Context, st *store.Store, botID int64, c store.Claim,
+	p protocol.CallToolParams) (res protocol.CallToolResult, cancelled string, err error) {
 	switch p.Tool {
-	case "schedule_followup":
-		res, err = schedule(ctx, st, c, p.Input, now, unknown)
 	case "list_timers":
 		res, err = list(ctx, st, botID, c.Timezone)
 	case "cancel_followup":
@@ -149,21 +146,9 @@ func Call(ctx context.Context, st *store.Store, botID int64, c store.Claim, p pr
 	return res, "", err
 }
 
-func schedule(ctx context.Context, st *store.Store, c store.Claim, input json.RawMessage,
-	now time.Time, unknown func(names []string) string) (protocol.CallToolResult, error) {
-	f, why := ParseFollowup(input, c.Timezone, now, unknown)
-	if why != "" {
-		return fail(why), nil
-	}
-	name := strings.Join(strings.Fields(f.Name), " ")
-	key := sha256.Sum256([]byte(name))
-	t, _, err := st.AddFollowup(ctx, c.RunID, store.NewFollowup{
-		Name: f.Name, Prompt: f.Prompt, At: f.At, Key: hex.EncodeToString(key[:]), Skills: f.Skills,
-	})
-	if err != nil {
-		return fail("could not set the follow-up"), err
-	}
-	return text(fmt.Sprintf("set f%d for %s", t.ID, prompt.Stamp(t.Next, location(c.Timezone)))), nil
+// Scheduled is what the model reads of the follow-up it set.
+func Scheduled(id int64, at time.Time, zone string) string {
+	return fmt.Sprintf("set f%d for %s", id, prompt.Stamp(at, location(zone)))
 }
 
 func list(ctx context.Context, st *store.Store, botID int64, zone string) (protocol.CallToolResult, error) {
@@ -184,7 +169,7 @@ func list(ctx context.Context, st *store.Store, botID int64, zone string) (proto
 				kind, next = kind+", paused", ""
 			}
 		}
-		lines[i] = fmt.Sprintf("- %s (%s) %s%s: %s", timerID(t), kind, t.Name, next, t.Prompt)
+		lines[i] = fmt.Sprintf("- %s (%s) %s%s: %s", ID(t), kind, t.Name, next, t.Prompt)
 	}
 	return text(strings.Join(lines, "\n")), nil
 }
@@ -201,7 +186,7 @@ func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMes
 	row, _ := strconv.ParseInt(m[2], 10, 64)
 	t, err := st.Timer(ctx, botID, row)
 	switch {
-	case errors.Is(err, store.ErrNoTimer) || (err == nil && timerID(t) != in.ID):
+	case errors.Is(err, store.ErrNoTimer) || (err == nil && ID(t) != in.ID):
 		return fail("no timer " + in.ID), "", nil
 	case err != nil:
 		return fail("could not look up " + in.ID), "", err
@@ -224,14 +209,14 @@ func Block(ts []store.Timer, zone string) string {
 	var routines, followups []string
 	for _, t := range ts {
 		if t.Kind == api.TimerRoutine {
-			line := fmt.Sprintf("- %s %s, %s", timerID(t), t.Name, t.Schedule)
+			line := fmt.Sprintf("- %s %s, %s", ID(t), t.Name, t.Schedule)
 			if t.Paused {
 				line += ", paused"
 			}
 			routines = append(routines, line)
 		} else {
 			followups = append(followups,
-				fmt.Sprintf("- %s %s, %s", timerID(t), t.Name, prompt.Stamp(t.Next, loc)))
+				fmt.Sprintf("- %s %s, %s", ID(t), t.Name, prompt.Stamp(t.Next, loc)))
 		}
 	}
 	var sections []string
@@ -248,8 +233,8 @@ func Block(ts []store.Timer, zone string) string {
 	return "\n<timers>\n" + strings.Join(sections, "\n") + "\n</timers>"
 }
 
-// timerID is how the model names a timer: f<id> for a follow-up, r<id> for a routine.
-func timerID(t store.Timer) string {
+// ID is how the model names a timer: f<id> for a follow-up, r<id> for a routine.
+func ID(t store.Timer) string {
 	if t.Kind == api.TimerRoutine {
 		return "r" + strconv.FormatInt(t.ID, 10)
 	}

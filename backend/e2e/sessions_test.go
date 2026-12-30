@@ -417,14 +417,20 @@ func TestSessions(t *testing.T) {
 	t.Run("sessions.13 a resumed run gets <known> again, with a card the last run proposed", func(t *testing.T) {
 		t.Parallel()
 		r, fake, c := samChat(t)
+		// After an outside read a me.md change waits on a card.
+		fakeslack.New(t, fake, fakeslack.Config{})
+		r.connect(t, `["slack"]`)
 
 		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
 		coffee := remember("me.md", "Prefers coffee")
-		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_me", Name: coffee.name, Input: coffee.input}})
+		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__slack__slack_read_channel",
+			Input: `{"channel_id":"eng"}`}},
+			fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_me", Name: coffee.name, Input: coffee.input}})
 		resumed(t, c.ask(t, "second", fakeapi.Reply{Text: "Got it."}), 2, "second")
 		day := time.Now().UTC().Format(time.DateOnly)
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3,
-			changedKnown+_starterKnown+r.artifactsBlock("Sam")+unusable("Sam", _allOff)+"\n<cards>\nWaiting for an answer: don't propose "+
+			changedKnown+_starterKnown+r.artifactsBlock("Sam")+unusable("Sam", _gitHubOut+_codingOff+_webOff)+
+				"\nSlack links: none known yet; give the channel and the time instead of a link.\n<cards>\nWaiting for an answer: don't propose "+
 				"these again.\n- card waiting for Sam's answer since "+day+`: change me.md to "Prefers coffee"`+
 				"\n</cards>\n</known>\n\nthird")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")

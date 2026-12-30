@@ -187,8 +187,7 @@ func TestSave_keepsWhatItReplaces(t *testing.T) {
 	}
 
 	for name, save := range map[string]func(*skills.Skills) error{
-		"Save":  func(s *skills.Skills) error { _, err := s.Save(1, sk); return err },
-		"Apply": func(s *skills.Skills) error { return s.Apply(1, sk, old) },
+		"Apply": func(s *skills.Skills) error { _, err := s.Apply(1, sk, old); return err },
 		"Replace": func(s *skills.Skills) error {
 			return s.Replace(1, "standup", sk)
 		},
@@ -208,14 +207,11 @@ func TestSave_keepsWhatItReplaces(t *testing.T) {
 	t.Run("skills.40 two changes keep two versions, a save of the same text none, and a rename takes them along", func(t *testing.T) {
 		t.Parallel()
 		s, home, dir := seed(t)
-		if _, err := s.Save(1, sk); err != nil {
-			t.Fatal(err)
-		}
-		first, err := s.Raw(1, "standup")
+		first, err := s.Apply(1, sk, old)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Save(1, sk); err != nil {
+		if _, err := s.Apply(1, sk, first); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.Replace(1, "standup", sk); err != nil {
@@ -240,7 +236,7 @@ func TestSave_keepsWhatItReplaces(t *testing.T) {
 	t.Run("skills.40 the kept file copied back is the old skill after a restart", func(t *testing.T) {
 		t.Parallel()
 		s, home, dir := seed(t)
-		if _, err := s.Save(1, sk); err != nil {
+		if _, err := s.Apply(1, sk, old); err != nil {
 			t.Fatal(err)
 		}
 		files, err := filepath.Glob(filepath.Join(dir, ".old", "*.md"))
@@ -266,7 +262,7 @@ func TestSave_keepsWhatItReplaces(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, ".old"), []byte("a file where the folder goes"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Save(1, sk); err == nil {
+		if _, err := s.Apply(1, sk, old); err == nil {
 			t.Error("the save passed")
 		}
 		if got, err := s.Raw(1, "standup"); err != nil || got != old {
@@ -284,7 +280,8 @@ func TestSave_keepsWhatItReplaces(t *testing.T) {
 		if err := os.Symlink(t.TempDir(), file); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.Save(1, sk); err == nil {
+		// A SKILL.md that is no file reads as no skill, so the save is one of a new skill.
+		if _, err := s.Apply(1, sk, ""); err == nil {
 			t.Error("the save passed")
 		}
 		if info, err := os.Lstat(file); err != nil || info.Mode()&os.ModeSymlink == 0 {
