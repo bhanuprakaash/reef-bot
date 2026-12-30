@@ -413,6 +413,37 @@ func TestUndo(t *testing.T) {
 		}
 	})
 
+	t.Run("cards.73 a change made again in the turn that reversed it is refused, not answered as made", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		me := filepath.Join(d.home, "memory", "me.md")
+		writeFile(t, me, _meStarter+"- Likes oat\n")
+		snap := d.ask(t, "oat or soy", editMe("Likes oat", "Likes soy"), editMe("Likes soy", "Likes oat"),
+			editMe("Likes oat", "Likes soy"))
+		got := d.results(t)
+		equal(t, "the first", got[0], "Saved.")
+		equal(t, "the reversal", got[1], "Saved.")
+		equal(t, "the repeat", got[2], "Not made again: you already made this same change earlier in this turn. "+
+			"Tell Sam how it stands now.")
+		equal(t, "me.md", readFile(t, me), _meStarter+"- Likes oat\n")
+		if len(snap.Cards) != 2 {
+			t.Errorf("cards %+v, want two", snap.Cards)
+		}
+	})
+
+	t.Run("cards.73 a skill saved again as it already is still answers Saved.", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		c := setSkillCall("status-update", _statusDesc, _statusText)
+		snap := d.ask(t, "save it", c, c)
+		if got := d.results(t); !slices.Equal(got, []string{"Saved.", "Saved."}) {
+			t.Errorf("results %q", got)
+		}
+		if len(snap.Cards) != 1 {
+			t.Errorf("cards %+v, want one", snap.Cards)
+		}
+	})
+
 	t.Run("cards.67 a retried run is told the owner undid its change, and applies nothing", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t, "CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s")

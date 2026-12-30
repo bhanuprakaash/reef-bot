@@ -71,3 +71,4 @@ lives with the evals, not here.
 - `cards.70` The bot is told of an undo once, with the owner's next message.
 - `cards.71` A change whose run read from outside between the gate and the call waits on a card, and the call's result says so, not as an error.
 - `cards.72` A held result of a follow-up, skill or job card, a `people.md` card or the setup persona's card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, explore, artifact, web, chat; a source read in an earlier run of the session counts.
+- `cards.73` A change that applied at once and that the bot makes again in the same turn, after changing it back, applies nothing; the call says it was already made in this turn.

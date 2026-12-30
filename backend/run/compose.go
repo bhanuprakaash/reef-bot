@@ -507,9 +507,12 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 
 // saveOwn runs a call of a tool whose change the gate lets through to be saved at once: the same
 // checks and card makers run again, and the card is applied. A read that landed since the gate leaves
-// the card waiting. ok is false for a call its own server answers.
+// the card waiting. ok is false for a call its own server answers. answered are the cards this try of
+// the run has been answered with: a call that finds a done one again, as after the change was changed
+// back, writes nothing, so it must not read as saved.
 func (wk *Worker) saveOwn(ctx context.Context, b *bot, c store.Claim, p protocol.CallToolParams,
-	outside store.Reads, read *routinesRead) (res protocol.CallToolResult, ok bool) {
+	outside store.Reads, read *routinesRead,
+	answered map[int64]bool) (res protocol.CallToolResult, ok bool) {
 	name := "mcp__" + p.Server + "__" + p.Tool
 	switch name {
 	case "mcp__memory__remember", "mcp__memory__edit_memory", _setPersona, timers.SetRoutine,
@@ -539,7 +542,11 @@ func (wk *Worker) saveOwn(ctx context.Context, b *bot, c store.Claim, p protocol
 			wk.log.Warn("card not applied", "bot", b.id, "run", c.RunID, "card", card.ID, "err", err)
 			return toolText("could not save it", true), true
 		}
+	} else if card.State == api.CardDone && !card.Undone && answered[card.ID] {
+		return toolText("Not made again: you already made this same change earlier in this turn. Tell "+
+			c.Owner+" how it stands now.", true), true
 	}
+	answered[card.ID] = true
 	return wk.saved(context.WithoutCancel(ctx), c, card), true
 }
 
@@ -817,8 +824,9 @@ func deny(message string) protocol.CanUseToolResult {
 // saved at once (saveOwn). outside and read are the gate's.
 func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt.Plan, t toolset,
 	outside *store.Reads, read *routinesRead) func(protocol.CallToolParams) protocol.CallToolResult {
+	answered := map[int64]bool{}
 	return func(p protocol.CallToolParams) protocol.CallToolResult {
-		if res, ok := wk.saveOwn(ctx, b, c, p, *outside, read); ok {
+		if res, ok := wk.saveOwn(ctx, b, c, p, *outside, read, answered); ok {
 			return res
 		}
 		if p.Server == briefs.Server {
