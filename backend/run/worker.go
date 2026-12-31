@@ -74,11 +74,11 @@ var (
 	_codings = []string{api.CodingOff, api.CodingExplore, api.CodingCode}
 
 	_serverErrors = []string{"server_error", "overloaded"}
-	// _noInternet is in claude's text for an API it never reached, or lost as the Mac slept. Any other
-	// dropped connection or timeout may be the servers' own fault, so neither is here.
+	// _noInternet is in claude's text for an API it never reached. A dropped connection or a timeout
+	// may be the servers' own fault, so neither is here.
 	_noInternet = regexp.MustCompile(
 		`\((ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN|FailedToOpenSocket)\)$|` +
-			`Check your internet connection|Connection lost while your computer was asleep`)
+			`^API Error: Unable to connect to API\. Check your internet connection$`)
 )
 
 const (
@@ -91,6 +91,10 @@ const (
 	_outageLine    = "Claude's servers kept failing; try again later."
 	_chatLimit     = 10 * time.Minute
 	_offlineLine   = "there was no internet; it runs again at its next time."
+	// _lostAsleep is claude's text for a connection that the Mac's sleep dropped. Only a follow-up
+	// waits for the internet on it: a routine that woke late would give up, though the internet is
+	// fine.
+	_lostAsleep = "Connection lost while your computer was asleep"
 )
 
 // Worker runs every bot's events.
@@ -150,8 +154,8 @@ type bot struct {
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
 // waits, then fails; see end for a timer run with no internet. A run still working limit (a chat run
 // at most _chatLimit) after the engine's first message, or with no message in engine.StartLimit, is
-// ended; the wait for an engine slot is no part of that. home is where GitHub's sign-in is kept. ck says whether a run may start claude
-// at all.
+// ended; the wait for an engine slot is no part of that. home is where GitHub's sign-in is kept. ck
+// says whether a run may start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
 	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, art *artifacts.Artifacts,
 	jr *jobs.Runner, ck *claude.Checker, log *slog.Logger) (*Worker, error) {
@@ -751,7 +755,8 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			wk.pool.cool(until)
 			wk.redraw()
 			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
-		case c.Timer != nil && _noInternet.MatchString(reason):
+		case c.Timer != nil && (_noInternet.MatchString(reason) ||
+			c.Timer.Kind == api.TimerFollowup && strings.Contains(reason, _lostAsleep)):
 			if !tooLate(c.Timer, now) {
 				return wk.store.Defer(ctx, c.RunID,
 					store.Wait{Until: now.Add(wk.waits[0]), Reason: reason, Offline: true})

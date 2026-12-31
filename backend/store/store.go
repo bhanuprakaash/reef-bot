@@ -48,7 +48,8 @@ const (
 	_upgradeDir = "upgrade"
 	_keepBackup = 3
 	_backupGlob = "reef-*-v*.db"
-	// _maxAttempts: an event whose run was cut off this many times fails instead of running again.
+	// _maxAttempts: an event whose run was cut off this many times, with no wait for the internet
+	// between, fails instead of running again.
 	_maxAttempts = 3
 )
 
@@ -257,10 +258,12 @@ const _asTold = `concat_ws(char(10) || char(10),
 	(SELECT group_concat('Closed: ' || value, char(10) ORDER BY key) FROM json_each(outbox.brief, '$.closed')),
 	NULLIF(reply, ''))`
 
-// Wait puts a run's events back to pending until Until. The run's try is given back; ServerError
-// adds one to the events' server-error waits. With neither it nor Offline set, a routine's last
-// outcome becomes waiting, which the owner reads as Claude's limit. Offline is recorded on a timer
-// event until its next wait (see Fire).
+// Wait puts a run's events back to pending until Until. The run's try is given back, and Offline
+// gives back every earlier one too: the limit on tries is for a run that takes reefd down, which
+// one that ended in a wait did not, and quits in a long outage would add up to it. ServerError adds
+// one to the events' server-error waits. With neither it nor Offline set, a routine's last outcome
+// becomes waiting, which the owner reads as Claude's limit. Offline is recorded on a timer event
+// until Claim takes it (see Fire).
 type Wait struct {
 	Until       time.Time
 	Reason      string // the run's error
@@ -1102,8 +1105,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			return fmt.Errorf("start run: %w", err)
 		}
 		for _, e := range events {
-			_, err = tx.ExecContext(ctx,
-				"UPDATE events SET run_id = ?, attempts = attempts + 1 WHERE id = ?", runID, e.ID)
+			_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = ?, attempts = attempts + 1,
+				payload = json_remove(payload, '$.offline') WHERE id = ?`, runID, e.ID)
 			if err != nil {
 				return fmt.Errorf("take events: %w", err)
 			}
@@ -1505,10 +1508,10 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
-			attempts = attempts - 1, waits = waits + ?,
+			attempts = CASE WHEN ? THEN 0 ELSE attempts - 1 END, waits = waits + ?,
 			payload = CASE source WHEN 'timer' THEN json_set(payload, '$.offline', json(?)) ELSE payload END
 			WHERE run_id = ?`,
-			w.Until.UnixMilli(), w.ServerError, strconv.FormatBool(w.Offline), runID)
+			w.Until.UnixMilli(), w.Offline, w.ServerError, strconv.FormatBool(w.Offline), runID)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
 		}

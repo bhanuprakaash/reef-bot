@@ -79,7 +79,8 @@ type Fire struct {
 	Skills []string  `json:"skills"`
 	Due    time.Time `json:"due"`   // the slot it was due
 	Fired  time.Time `json:"fired"` // when reefd fired it
-	// Offline is whether the fire was last put back to wait for the internet.
+	// Offline is whether the fire was last put back to wait for the internet, as its run sees it:
+	// Claim clears it in the event, so a fire that a quit then cuts off is recovered without it.
 	Offline bool `json:"offline"`
 	// Schedule is the timer's when its run is claimed, "" for a follow-up.
 	Schedule string `json:"-"`

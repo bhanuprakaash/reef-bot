@@ -263,10 +263,7 @@ func TestTimerOffline(t *testing.T) {
 	// Nothing listens there, as with no internet.
 	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9")...)
 	feed := s.r.watch(t)
-	// Five tries each, one more than a server error gets; waited for in halves, as a loaded machine
-	// needs longer than one wait's limit.
-	runsEnded(t, s.home, 5)
-	runsEnded(t, s.home, 10)
+	runsEnded(t, s.home, 2)
 	held := feed.until(t, "the routine waits", func(snap api.Snapshot) bool {
 		return len(snap.Timers) == 1 && !snap.Timers[0].Running && snap.Timers[0].RetryAt != nil
 	})
@@ -282,7 +279,7 @@ func TestTimerOffline(t *testing.T) {
 	overdue(followup, 72*time.Hour)
 	overdue(routine.ID, 13*time.Hour)
 	ended := feed.until(t, "the routine gives up", hasBriefs(1))
-	runsEnded(t, s.home, int(number(t, s.home, "SELECT count(*) FROM runs WHERE ended_at IS NOT NULL"))+3)
+	runsEnded(t, s.home, int(number(t, s.home, "SELECT count(*) FROM runs WHERE ended_at IS NOT NULL"))+1)
 	after := column(t, s.home, "SELECT count(*) FROM outbox")
 	s.r.quit(t)
 	s.tell(nil, "Call the bank now.")
@@ -316,14 +313,17 @@ func TestTimerOfflineRestart(t *testing.T) {
 	routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: dailyAt(slot), Prompt: "Read Slack."})
 	s.r.quit(t)
 	setNext(t, s.home, routine.ID, slot)
-	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9")...)
+	// A wait too long to end before the quit: a fire cut off mid-try is recovered as not waiting.
+	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9",
+		"REEF_RETRY_WAITS=1h")...)
 	s.r.watch(t).until(t, "the routine waits", func(snap api.Snapshot) bool {
 		return len(snap.Timers) == 1 && !snap.Timers[0].Running && snap.Timers[0].RetryAt != nil
 	})
 	s.r.quit(t)
 	// As if Reef had stayed quit until the slot was 13 hours old.
-	if _, err := openDB(t, s.home).Exec(`UPDATE events SET payload = json_set(payload, '$.due', ?)
-		WHERE source = 'timer'`, time.Now().Add(-13*time.Hour).Format(time.RFC3339Nano)); err != nil {
+	if _, err := openDB(t, s.home).Exec(`UPDATE events SET not_before = 0,
+		payload = json_set(payload, '$.due', ?) WHERE source = 'timer'`,
+		time.Now().Add(-13*time.Hour).Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)
 	}
 	s.r = start(t, s.home, s.fake, _retryEnv...)

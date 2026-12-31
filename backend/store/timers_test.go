@@ -64,7 +64,6 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
-	// putBack claims the queued fire and puts it back, once per wait, already due again.
 	putBack := func(t *testing.T, s *Store, bot int64, waits ...Wait) {
 		t.Helper()
 		for _, w := range waits {
@@ -78,7 +77,6 @@ func TestFireDue_queuedFire(t *testing.T) {
 			}
 		}
 	}
-	// nextSlot fires the routine's next slot and checks that one fire waits, due at want.
 	nextSlot := func(t *testing.T, s *Store, bot int64, want time.Time) {
 		t.Helper()
 		if _, err := s.FireDue(t.Context(), bot, now.Add(31*time.Minute), every30); err != nil {
@@ -624,6 +622,58 @@ func TestTimers_running(t *testing.T) {
 		if ts, err := s.Timers(ctx, bot); err != nil || !ts[0].RetryAt.Equal(time.UnixMilli(1)) {
 			t.Errorf("put back: %+v, %v, want it to run again at 1 ms", ts, err)
 		}
+	})
+}
+
+func TestDefer_offline(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.70 quits during tries over a long outage lose no follow-up, and a fire they cut off no longer counts as waiting for the internet", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		s := open(t, home)
+		ctx := t.Context()
+		bots, err := s.Bots(ctx)
+		if err != nil || len(bots) != 1 {
+			t.Fatalf("Bots = %v, %v", bots, err)
+		}
+		bot := bots[0].ID
+		err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+			_, err := insertFollowup(ctx, tx, bot, NewFollowup{Name: "call-bank", Prompt: "Call the bank.", At: time.Now()})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.FireDue(ctx, bot, time.Now(), func(t Timer, _ string, _ time.Time) (Due, error) {
+			return Due{Slot: t.Next, Fire: true}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim := func(offline bool) Claim {
+			t.Helper()
+			c, err := s.Claim(ctx, bot, KindTimer)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v, want the fire", c, err)
+			}
+			if c.Timer.Offline != offline {
+				t.Errorf("claimed fire waited for the internet: %t, want %t", c.Timer.Offline, offline)
+			}
+			return c
+		}
+		for range 4 {
+			c := claim(false)
+			wait := Wait{Until: time.Now().Add(-time.Second), Reason: "offline", Offline: true}
+			if err := s.Defer(ctx, c.RunID, wait); err != nil {
+				t.Fatal(err)
+			}
+			claim(true)
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s = open(t, home)
+		}
+		claim(false)
 	})
 }
 
