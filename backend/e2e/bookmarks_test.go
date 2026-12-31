@@ -185,7 +185,9 @@ func TestBookmarkReads(t *testing.T) {
 
 func TestFollowupReads(t *testing.T) {
 	t.Parallel()
-	d := newDiary(t)
+	fake := fakeapi.New(t)
+	slack := newSlack(t, fake, fakeslack.Config{})
+	d := &diary{shelf: newShelfOn(t, fake)}
 	standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 	setMark(t, d.home, standup.ID, _mark)
 
@@ -224,6 +226,43 @@ func TestFollowupReads(t *testing.T) {
 		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`))
 		followup("quiet")
 		d.noBrief(t)
+	})
+
+	outcome := func(t *testing.T, name, want string) {
+		t.Helper()
+		got := column(t, d.home, "SELECT COALESCE(last_outcome, '') FROM timers WHERE name = '"+name+"'")
+		if !slices.Equal(got, []string{want}) {
+			t.Errorf("follow-up %s has outcome %q, want %q", name, got, want)
+		}
+	}
+	alone := func(t *testing.T, name string) {
+		t.Helper()
+		m := d.brief(t)
+		wantLines(t, m, "", "Couldn't read Slack this time, so this doesn't cover it.")
+		if m.Brief == nil || m.Brief.Name != name || m.Brief.Kind != api.TimerFollowup {
+			t.Errorf("brief %+v, want it under the follow-up %s", m.Brief, name)
+		}
+		outcome(t, name, "told")
+	}
+
+	t.Run("briefs.27 a follow-up that read everything and tells nothing leaves no message, and is quiet", func(t *testing.T) {
+		d.script(d.slack("read_channel", `{"channel_id":"eng"}`))
+		followup("read-all")
+		d.noBrief(t)
+		outcome(t, "read-all", "quiet")
+	})
+
+	t.Run("briefs.27 a follow-up with a failed read that tells nothing leaves the failed line alone, and is told", func(t *testing.T) {
+		d.script(d.slack("read_channel", `{"channel_id":"eng","oldest":"x"}`))
+		followup("bad-read")
+		alone(t, "bad-read")
+	})
+
+	t.Run("briefs.27 a follow-up whose Slack is signed out and tells nothing leaves the failed line alone", func(t *testing.T) {
+		slack.Revoke()
+		d.quiet()
+		followup("signed-out")
+		alone(t, "signed-out")
 	})
 }
 
