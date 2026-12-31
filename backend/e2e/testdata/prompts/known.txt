@@ -9,7 +9,7 @@ Memory files (read with read_memory):
 - people.md: People: who's who and how to reach them
 You can't use these now. Set no routine or follow-up that needs one, and bring one up only when Sam asks for something that needs it; to an answer you have without it, don't add that you couldn't check it:
 - GitHub: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile
-Slack links: none known yet; give the channel and the time instead of a link.
+Slack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>
 </known>
 
 <known>
@@ -24,7 +24,7 @@ Memory files (read with read_memory):
 - people.md: People: who's who and how to reach them
 You can't use these now. Set no routine or follow-up that needs one, and bring one up only when Sam asks for something that needs it; to an answer you have without it, don't add that you couldn't check it:
 - GitHub: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile
-Slack links: none known yet; give the channel and the time instead of a link.
+Slack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>
 </known>
 
 <known>

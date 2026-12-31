@@ -371,13 +371,13 @@ func TestPromptBlocks(t *testing.T) {
 		first := d.run(t, standup.ID)
 
 		// A brief posted since the chat's last turn reaches its resumed session in <since_last_turn>,
-		// with <known> again. The search is where the bot learns the workspace's link form.
+		// with <known> again.
 		d.script(d.owner("Two PRs wait for you.", "[]"))
 		d.run(t, standup.ID)
 		d.brief(t)
 		chat.base++
 		sent := len(d.fake.Requests())
-		chat.say(t, slackCall("search_public", `{"query":"retry"}`))
+		chat.say(t)
 		resumedTexts := userTexts(t, d.fake.Requests()[sent])
 		resumed := resumedTexts[len(resumedTexts)-1]
 
@@ -422,7 +422,7 @@ func TestPromptBlocks(t *testing.T) {
 		scoutFirst := newChat(t, scout, d.fake).ask(t, "hi", fakeapi.Reply{Text: "Hi."})[0]
 
 		// <known> is pinned without the blocks above: the routine's, the resumed chat's, the new bot's
-		// and the first messages of the bot with Web off, before and after the workspace's link form is known.
+		// and the first message of the bot with Web off.
 		var nested []string
 		for _, tag := range []string{"progress", "artifacts", "bookmarks", "ledger", "cards", "timers", "skills", "jobs"} {
 			nested = append(nested, `(?s)\n<`+tag+`>.*?</`+tag+`>`)

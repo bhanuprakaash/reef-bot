@@ -14,7 +14,7 @@ lives with the evals, not here.
 - `slack.7` After a session reads Slack, `set_persona` during setup becomes a card, also in a later resumed run.
 - `slack.8` A new bot has no connections; Profile turns Slack on and off.
 - `slack.9` ~~First run, after the name, offers to connect Slack and makes a catch-up bot from the template, which replaces the seeded bot.~~ Retired: the Connect Slack step is gone; replaced by `firstrun.1` and `firstrun.4`.
-- `slack.10` A run learns the workspace's link base from a Slack result that carries a link and lists it in `<known>`; before that `<known>` says to give channel and time.
+- `slack.10` ~~A run learns the workspace's link base from a Slack result that carries a link and lists it in `<known>`; before that `<known>` says to give channel and time.~~ Retired: the sign-in gives the address; replaced by `slack.22`.
 - `slack.11` A chat run whose Slack failed at start-up gets "Couldn't reach Slack" in its reply and a reefd.log entry, and the next run starts a new session.
 - `slack.12` With Slack on and not signed in, a chat run is told so in `<known>` and leaves a reefd.log entry; a bot in setup, which has no such block, gets the sign-in line.
 - `slack.13` A chat run with Slack and GitHub on has none of their tools in the request, only named in the deferred list; ToolSearch and all of Reef's tools are in it.
@@ -25,6 +25,7 @@ lives with the evals, not here.
 - `slack.19` A due token is refreshed before a run, once for all who need it. A token or refresh that Slack rejects, also because the owner's Slack app is gone, drops the sign-in, and the next chat reply gets the sign-in line, once, also when a routine found it.
 - `slack.20` Sign out deletes the token; the bots keep their Slack switch.
 - `slack.21` The Client ID is the owner's: what isn't one is refused with nothing opened or logged, and none given or stored asks for one. Sign in again and a refresh use the stored one. Signed out, Slack's link creates an app with exactly the scopes the sign-in asks for.
+- `slack.22` A bot with Slack has the workspace's address for message links in `<known>` from its first message, as Slack gave it at the sign-in.
 
 ## GitHub
 

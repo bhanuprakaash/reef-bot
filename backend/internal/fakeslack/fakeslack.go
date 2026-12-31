@@ -515,7 +515,7 @@ func (s *Server) authTest(w http.ResponseWriter, r *http.Request, bearer string)
 	s.mu.Unlock()
 	switch {
 	case accepted:
-		writeJSON(w, map[string]any{"ok": true, "team": Team, "url": "https://example.slack.com/"})
+		writeJSON(w, map[string]any{"ok": true, "team": Team, "user_id": s.slack.Owner, "url": "https://example.slack.com/"})
 	case issued:
 		writeJSON(w, map[string]any{"ok": false, "error": "token_revoked"})
 	default:

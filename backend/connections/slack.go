@@ -60,6 +60,7 @@ type SlackRecord struct {
 	RefreshToken string    `json:"refresh_token"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	Team         string    `json:"team"`
+	URL          string    `json:"url"` // the workspace's address, with no last slash
 }
 
 func (r SlackRecord) tokens() (string, string, time.Time) {
@@ -114,17 +115,17 @@ func slackProvider() provider[SlackRecord] {
 		tokenURL: slackSite() + "/api/oauth.v2.user.access",
 		read:     ReadSlack, write: writeSlack,
 		next: func(r tokenReply, start time.Time, old SlackRecord) (SlackRecord, error) {
-			return r.slackRecord(start, old.ClientID, old.Team)
+			return r.slackRecord(start, old.ClientID, old.Team, old.URL)
 		},
 	}
 }
 
-func (r tokenReply) slackRecord(start time.Time, clientID, team string) (SlackRecord, error) {
+func (r tokenReply) slackRecord(start time.Time, clientID, team, address string) (SlackRecord, error) {
 	if r.AccessToken == "" {
 		return SlackRecord{}, errors.New("OAuth reply has no access token")
 	}
 	return SlackRecord{ClientID: clientID, AccessToken: r.AccessToken, RefreshToken: r.RefreshToken,
-		ExpiresAt: r.expiry(start), Team: team}, nil
+		ExpiresAt: r.expiry(start), Team: team, URL: address}, nil
 }
 
 // addSlack gives run Slack's server, with its writes hidden. With no sign-in the run has none and
@@ -145,6 +146,10 @@ func (c *Connections) addSlack(ctx context.Context, run *Run) {
 		"headers": map[string]string{"Authorization": "Bearer " + token},
 	})
 	run.Disallowed = slices.Clone(_writes)
+	c.mu.Lock()
+	rec, _ := ReadSlack(c.home) // token has just read it; a failed read only leaves the address out
+	c.mu.Unlock()
+	run.SlackURL = rec.URL
 }
 
 // SignInSlack starts Slack's browser sign-in and returns the connection as signing-in, with the URL
@@ -240,11 +245,11 @@ func (c *Connections) exchangeSlack(ctx context.Context, s *slackSigning, code, 
 	if err := c.oauth(ctx, slackProvider().tokenURL, form, &reply); err != nil {
 		return SlackRecord{}, err
 	}
-	team, err := c.slackTeam(ctx, reply.AccessToken)
+	team, address, err := c.slackTeam(ctx, reply.AccessToken)
 	if err != nil {
 		return SlackRecord{}, err
 	}
-	return reply.slackRecord(start, s.clientID, team)
+	return reply.slackRecord(start, s.clientID, team, address)
 }
 
 // SignOutSlack deletes the token. Bots keep their Slack switch.
@@ -260,43 +265,44 @@ func (c *Connections) SignOutSlack() error {
 // needs-auth. Any other answer, or none, is false and changes nothing; so is a rejected token that
 // another token has replaced since.
 func (c *Connections) SlackRejected(ctx context.Context, token string) bool {
-	if _, err := c.slackTeam(ctx, token); !errors.Is(err, errRejected) {
+	if _, _, err := c.slackTeam(ctx, token); !errors.Is(err, errRejected) {
 		return false
 	}
 	return drop(c, slackProvider(), token)
 }
 
-// slackTeam asks Slack which workspace the token is for.
-func (c *Connections) slackTeam(ctx context.Context, token string) (string, error) {
+// slackTeam asks Slack which workspace the token is for: its name and its address.
+func (c *Connections) slackTeam(ctx context.Context, token string) (team, address string, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, slackSite()+"/api/auth.test", nil)
 	if err != nil {
-		return "", fmt.Errorf("create Slack request: %w", err)
+		return "", "", fmt.Errorf("create Slack request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("send Slack request: %w", err)
+		return "", "", fmt.Errorf("send Slack request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("auth.test: HTTP status %d", resp.StatusCode)
+		return "", "", fmt.Errorf("auth.test: HTTP status %d", resp.StatusCode)
 	}
 	var reply struct {
 		OK    bool   `json:"ok"`
 		Error string `json:"error"`
 		Team  string `json:"team"`
+		URL   string `json:"url"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&reply); err != nil {
-		return "", fmt.Errorf("decode Slack reply: %w", err)
+		return "", "", fmt.Errorf("decode Slack reply: %w", err)
 	}
 	switch reply.Error {
 	case "invalid_auth", "token_revoked", "token_expired":
-		return "", fmt.Errorf("auth.test: Slack %w", errRejected)
+		return "", "", fmt.Errorf("auth.test: Slack %w", errRejected)
 	}
-	if !reply.OK || reply.Team == "" {
-		return "", fmt.Errorf("auth.test names no team: %q", reply.Error)
+	if !reply.OK || reply.Team == "" || reply.URL == "" {
+		return "", "", fmt.Errorf("auth.test names no team or address: %q", reply.Error)
 	}
-	return reply.Team, nil
+	return reply.Team, strings.TrimSuffix(reply.URL, "/"), nil
 }
 
 // slackCreateURL is Slack's page that creates the owner's Slack app, filled in with what the

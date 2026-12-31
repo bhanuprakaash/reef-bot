@@ -202,12 +202,6 @@ func TestCards(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		long := strings.Repeat("x", 100)
-		// A send is where the bot learns the workspace's link form.
-		sent := newest(t, d.propose(t, sendCall(_ship)))
-		d.goesOut(_shipOut)
-		if _, got := d.click(t, sent.ID, `{"accept":true}`); got.State != api.CardDone {
-			t.Fatalf("click: %+v", got)
-		}
 		d.propose(t, sendCall(_ship))
 		d.propose(t, sendCall(`{"channel":"general","to":"General","text":"`+long+`"}`))
 		ageLastRun(t, d.home, 2*time.Hour)
