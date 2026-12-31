@@ -324,8 +324,8 @@ type Brief struct {
 	Kind  string `json:"kind"`  // TimerRoutine or TimerFollowup
 	Name  string `json:"name"`
 	Ran   int64  `json:"ran"` // unix ms when it fired, which the badge shows
-	// Lines are "Late: ran at 9:02, the Mac was asleep at 8:30", the failed and half-read lines, and
-	// "Closed: …" for each open item the run closed.
+	// Lines are "Late: ran at 9:02, due at 8:30; Reef wasn't running or the Mac was asleep", the failed
+	// and half-read lines, and "Closed: …" for each open item the run closed.
 	Lines []string `json:"lines"`
 	Error string   `json:"error,omitempty"` // "Couldn't run: …", the whole text of the error box
 }

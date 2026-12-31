@@ -141,7 +141,8 @@ func (s *Staged) Text() string {
 
 // Lines are the brief status lines Reef puts at the top of a brief, in zone: the late line, then the
 // failed line, then the half-read line, then the skipped line, then one for each item the run closed.
-// A routine has one late line at most: the Mac's sleep when it fired late, else the queue or a rate limit when its run started late. A
+// A routine has one late line at most, when it fired late or its run started late. A fire that was
+// late could be Reef shut or the Mac asleep, which nothing records apart, so the line says both. A
 // follow-up's brief has no late line, and its others say nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}
@@ -152,15 +153,24 @@ func Lines(b store.Brief, zone string) []string {
 		}
 		return t
 	}
+	late := func(ran time.Time) string {
+		ran, due := local(ran), local(b.Due)
+		day := ""
+		if ran.Format(time.DateOnly) != due.Format(time.DateOnly) {
+			day = "on " + due.Format("Jan 2") + " "
+		}
+		return fmt.Sprintf("Late: ran at %d:%02d, due %sat %d:%02d",
+			ran.Hour(), ran.Minute(), day, due.Hour(), due.Minute())
+	}
 	switch {
 	case routine && b.Fired.Sub(b.Due) > _late:
-		due, fired := local(b.Due), local(b.Fired)
-		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, the Mac was asleep at %d:%02d",
-			fired.Hour(), fired.Minute(), due.Hour(), due.Minute()))
+		lines = append(lines, late(b.Fired)+"; Reef wasn't running or the Mac was asleep")
 	case routine && b.Started.Sub(b.Fired) > _late:
-		due, started := local(b.Due), local(b.Started)
-		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs or a rate limit",
-			started.Hour(), started.Minute(), due.Hour(), due.Minute()))
+		why := ", behind other runs, a rate limit or no internet"
+		if b.Restarted {
+			why = "; Reef was closed for part of that time"
+		}
+		lines = append(lines, late(b.Started)+why)
 	}
 	if len(b.Failed) > 0 {
 		line := "Couldn't read " + names(b.Failed) + " this time, so this doesn't cover it"
