@@ -21,6 +21,11 @@ rm $RT/key; t "again, key file gone, nothing typed" </dev/null
 security delete-generic-password -s "Reef signing" -a password >/dev/null 2>&1
 t "no password available" </dev/null
 security delete-generic-password -s "Reef signing" -a key >/dev/null 2>&1; t "no key anywhere" </dev/null
-(cd desktop && CI=true bunx tauri signer generate -w $RT/key -p "" >/dev/null 2>&1)
+(cd desktop && CI=true bunx tauri signer generate -w $RT/key >/dev/null 2>&1) || echo "generate failed"
 sed -i '' "s|\"pubkey\": \".*\"|\"pubkey\": \"$(cat $RT/key.pub)\"|" desktop/src-tauri/tauri.conf.json
-t "a key without a password" </dev/null
+grep -c . $RT/key; t "a key without a password" </dev/null
+security delete-generic-password -s "Reef signing" -a key >/dev/null 2>&1
+rm -f $RT/key; pw='plain pass 0x12"'; (cd desktop && CI=true bunx tauri signer generate -w $RT/key -p "$pw" >/dev/null 2>&1)
+sed -i '' "s|\"pubkey\": \".*\"|\"pubkey\": \"$(cat $RT/key.pub)\"|" desktop/src-tauri/tauri.conf.json
+echo "expected key $(printf %s "$(cat $RT/key)" | shasum | cut -c1-12) password $(printf %s "$pw" | shasum | cut -c1-12)"
+echo "$pw" | t "a plain password"; rm $RT/key; t "again, nothing typed" </dev/null

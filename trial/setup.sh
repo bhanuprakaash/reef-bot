@@ -7,7 +7,16 @@ set -euo pipefail
 repo=bhanuprakaash/reef-bot
 file=${KEY_FILE:-$HOME/.tauri/reef-bot.key}
 stop() { echo "STOP: $*"; exit 1; }
-saved() { security find-generic-password -s "Reef signing" -a "$1" -w 2>/dev/null; }
+# -g, not -w: only -g marks a value it prints as hex, which it does for one with letters like é.
+saved() {
+	local v
+	v=$(security find-generic-password -s "Reef signing" -a "$1" -g 2>&1 >/dev/null | sed -n 's/^password: //p')
+	case $v in
+	0x*) v=${v#0x} && printf %s "${v%% *}" | xxd -r -p ;;
+	\"*) v=${v#?} && printf %s "${v%?}" ;;
+	*) return 1 ;;
+	esac
+}
 # In hex through stdin, so the value is never in the list of running programs.
 save() { printf 'add-generic-password -U -s "Reef signing" -a %s -X %s\n' "$1" "$(printf %s "$2" | xxd -p | tr -d '\n')" | security -i >/dev/null; }
 key_id() { base64 -d | sed -n 2p | base64 -d | xxd -p -s 2 -l 8; }
