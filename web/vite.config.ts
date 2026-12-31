@@ -54,7 +54,7 @@ const favicon = (): Plugin => ({
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), artifactLibs(), favicon()],
-  // Settings › General shows the app's version: make release's, else the desktop app's config's.
+  // Settings › General shows the app's version: the release workflow's, else the desktop app's config's.
   define: { __REEF_VERSION__: JSON.stringify(process.env.REEF_VERSION ?? app.version) },
   // The app loads its one script from reefd on the same Mac, so the size meant for a network is no guide.
   build: { chunkSizeWarningLimit: 1000 },
