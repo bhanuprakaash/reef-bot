@@ -345,6 +345,45 @@ func TestJobsMore(t *testing.T) {
 			"There is no repo named gamma: none is known yet. Ask the owner for the repo's full path; don't use another repo.")
 	})
 
+	t.Run("jobs.125 start with a path beginning ~/ starts the job in that repo and saves its full path; one that isn't a git repo is refused as its full path is", func(t *testing.T) {
+		t.Parallel()
+		owner, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo, plain, gone := filepath.Join(owner, "app"), filepath.Join(owner, "plain"), filepath.Join(owner, "gone")
+		for _, dir := range []string{repo, plain} {
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		newRepoAt(t, repo)
+		c := newCoder(t, "HOME="+owner)
+		c.job("T125", commits(), finishes(_success))
+		c.verifier("T125", passes())
+		c.say("fix it", startCall("T125 x", "~/app"))
+		c.wakes("Done.")
+		c.ended(t, 3)
+		id := c.soleJob(t)
+		jobIn(t, c.home, id, "done")
+		want := fmt.Sprintf("Job %s is running in app (%s). ", id, repo)
+		if got := c.results(t)[0]; !strings.HasPrefix(got, want) {
+			t.Errorf("start by a ~/ path: %q, want it to begin %q", got, want)
+		}
+		if got := repoList(t, c.r); len(got) != 1 || got[0].Name != "app" || got[0].Path != repo {
+			t.Errorf("repos after a start by a ~/ path: %+v, want app at %s", got, repo)
+		}
+
+		c.say("try some", startCall("T125 y", "~/plain"), startCall("T125 y", plain),
+			startCall("T125 y", "~/gone"), startCall("T125 y", gone))
+		c.ended(t, 5)
+		notTop := plain + " is not the top folder of a git repository. Ask the owner for the repo's full path."
+		noFolder := gone + " is not a folder on this Mac. Ask the owner for the repo's full path."
+		if got, want := c.results(t), []string{notTop, notTop, noFolder, noFolder}; !slices.Equal(got, want) {
+			t.Errorf("results:\n%q\nwant:\n%q", got, want)
+		}
+	})
+
 	t.Run("jobs.9 with two saved repos of one name the name is refused and the path is asked for", func(t *testing.T) {
 		t.Parallel()
 		c := newCoder(t)
@@ -646,6 +685,73 @@ func TestJobsMore(t *testing.T) {
 		if len(texts) != 1 || !strings.Contains(texts[0], "Goal: R17b x") || !strings.HasSuffix(texts[0], _reportRule+filesRule(c.home, id)) {
 			t.Errorf("the new session's messages %q, want the job's brief alone", texts)
 		}
+	})
+
+	t.Run("jobs.124 a follow-up that a reefd restart cuts off before its first tool call gets the owner's words again", func(t *testing.T) {
+		t.Parallel()
+		c, id := blockedJob(t, "FU124")
+		bot := len(c.requests(_bot))
+		release := make(chan struct{})
+		c.sayUntil(release, "go on", followUpCall(id, "use main"))
+		db := openDB(t, c.home)
+		for end := time.Now().Add(30 * time.Second); ; time.Sleep(time.Millisecond) {
+			var state string
+			var run int
+			if err := db.QueryRow("SELECT state, run_no FROM jobs WHERE id = ?", id).Scan(&state, &run); err != nil {
+				t.Fatal(err)
+			}
+			if state == "running" && run == 2 {
+				break
+			}
+			if time.Now().After(end) {
+				t.Fatalf("the job is %s in run %d, want running in run 2", state, run)
+			}
+		}
+
+		c.r.kill(t)
+		if n := len(c.requests("Goal: FU124")); n != 1 {
+			t.Fatalf("the job made %d model calls before the kill, want only its first run's", n)
+		}
+		// The bot's run was cut off too and runs again, so it needs its last reply if it had taken it.
+		close(release)
+		if len(c.requests(_bot)) == bot+2 {
+			c.fake.Queue(fakeapi.Reply{Match: _bot, Text: "Done."})
+		}
+		c.job("FU124", finishes(_blocked))
+		c.wakes("It still needs an answer.")
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		c.ended(t, 6)
+
+		jobIn(t, c.home, id, "needs_input")
+		reqs := c.requests("Goal: FU124")
+		if len(reqs) != 2 {
+			t.Fatalf("the job made %d model calls, want 2", len(reqs))
+		}
+		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
+	})
+
+	t.Run("jobs.124 a follow-up that a reefd restart cuts off after it made a tool call is told to go on where it left off", func(t *testing.T) {
+		t.Parallel()
+		c, id := blockedJob(t, "TC124")
+		c.job("TC124", commits(), held())
+		c.say("go on", followUpCall(id, "use main"))
+		c.ended(t, 5)
+		c.jobCalled(t, "TC124", 3) // its commit is made and it waits on the model
+
+		c.r.kill(t)
+		c.job("TC124", finishes(_blocked))
+		c.wakes("It still needs an answer.")
+		c.r = start(t, c.home, c.fake)
+		c.feed = c.r.watch(t)
+		c.ended(t, 6)
+
+		jobIn(t, c.home, id, "needs_input")
+		reqs := c.requests("Goal: TC124")
+		if len(reqs) != 4 {
+			t.Fatalf("the job made %d model calls, want 4", len(reqs))
+		}
+		resumed(t, userTexts(t, reqs[3]), 3, _restarted+filesRule(c.home, id))
 	})
 
 	t.Run("jobs.111 Coding turned off while a job's session works ends it done with its report, with no push, and says why and which branch", func(t *testing.T) {

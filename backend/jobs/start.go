@@ -288,6 +288,13 @@ func (r *Runner) resolve(ctx context.Context, name string) (repo store.Repo, why
 	if err != nil {
 		return store.Repo{}, "", err
 	}
+	if rest, ok := strings.CutPrefix(name, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return store.Repo{}, "", err
+		}
+		name = filepath.Join(home, rest)
+	}
 	if !filepath.IsAbs(name) {
 		repo, why = named(known, name)
 		return repo, why, nil
