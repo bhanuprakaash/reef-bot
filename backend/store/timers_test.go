@@ -617,6 +617,44 @@ func TestTimers_waitingFollowup(t *testing.T) {
 	})
 }
 
+func TestDeleteTimer_runStarted(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.68 a follow-up whose fire was claimed is not cancelled, and its run goes on", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		var f Timer
+		err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+			f, err = insertFollowup(ctx, tx, bot, NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: time.Now()})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.FireDue(ctx, bot, time.Now(), func(t Timer, _ string, _ time.Time) (Due, error) {
+			return Due{Slot: t.Next, Fire: true}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.Claim(ctx, bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = run %d, %v", c.RunID, err)
+		}
+		if err := s.DeleteTimer(ctx, bot, f.ID); !errors.Is(err, ErrFollowupOver) {
+			t.Errorf("DeleteTimer = %v, want ErrFollowupOver", err)
+		}
+		var open bool
+		err = s.db.QueryRowContext(ctx, "SELECT ended_at IS NULL AND error IS NULL FROM runs WHERE id = ?",
+			c.RunID).Scan(&open)
+		if err != nil || !open {
+			t.Errorf("run open = %v, %v, want it untouched", open, err)
+		}
+		if got, err := s.Timer(ctx, bot, f.ID); err != nil || !got.Running {
+			t.Errorf("follow-up %+v, %v, want it still running", got, err)
+		}
+	})
+}
+
 func TestDeleteTimer(t *testing.T) {
 	t.Parallel()
 	s, bot := openBot(t)

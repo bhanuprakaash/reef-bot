@@ -181,6 +181,13 @@ func TestFollowups(t *testing.T) {
 		if len(snap.Notices) != 0 {
 			t.Errorf("notices %+v, want none", snap.Notices)
 		}
+		if len(followups(snap)) != 0 {
+			t.Errorf("follow-ups %+v, want none", followups(snap))
+		}
+		url := fmt.Sprintf("%s/api/bots/%d/timers/%d", d.r.url, d.r.bot, id)
+		if res := request(t, d.r.client, http.MethodDelete, url, ""); res.StatusCode != http.StatusConflict {
+			t.Errorf("DELETE = %d, want 409", res.StatusCode)
+		}
 		close(release)
 		runsEnded(t, d.home, 2)
 	})
@@ -188,7 +195,6 @@ func TestFollowups(t *testing.T) {
 	t.Run("timers.69 a follow-up that is due and waits is in list_timers and <timers>, and in the stream with no next time", func(t *testing.T) {
 		t.Parallel()
 		d, id, release := held(t)
-		defer close(release)
 		snap := d.ask(t, "what's set?", _listCall)
 		if got, want := d.results(t)[0], fmt.Sprintf("\n- f%d (follow-up) check-priya, due, waiting its turn: Did Priya reply?", id); !strings.HasSuffix(got, want) {
 			t.Errorf("listed %q, want it to end %q", got, want)
@@ -200,6 +206,9 @@ func TestFollowups(t *testing.T) {
 		if f := followups(snap); len(f) != 1 || f[0].ID != id || f[0].Next != nil {
 			t.Errorf("follow-ups %+v, want check-priya with no next time", f)
 		}
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing new."})
+		close(release)
+		runsEnded(t, d.home, 3) // the holder, the chat run and the follow-up's
 	})
 
 	t.Run("timers.18 cancel_followup on a routine is refused and points to set_routine", func(t *testing.T) {

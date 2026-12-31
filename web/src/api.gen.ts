@@ -76,7 +76,8 @@ generated from it.
 	                               schedule that is none of the three, or a name the bot has
 	PATCH /api/bots/{bot}/timers/{timer}  UpdateRoutine -> 200 Timer; 400 as above; 404
 	DELETE /api/bots/{bot}/timers/{timer} deletes a routine with its bookmarks, or cancels a
-	                               follow-up -> 204; 404
+	                               follow-up -> 204; 404; 409 for a follow-up that already ran or was
+	                               cancelled
 	POST /api/bots/{bot}/timers/{timer}/run  Run now: one run of the routine at once, its next slot
 	                               unchanged -> 202; 404
 	GET  /api/bots/{bot}/memory?file=<name>  MemoryText of one of the bot's own files the snapshot

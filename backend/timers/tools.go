@@ -197,10 +197,12 @@ func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMes
 		return fail("could not look up " + in.ID), "", err
 	case t.Kind == api.TimerRoutine:
 		return fail(in.ID + " is a routine; change or remove it with set_routine"), "", nil
-	case t.Next.IsZero() && !t.Queued && t.RetryAt.IsZero():
-		return text(in.ID + " already ran or was cancelled"), "", nil
 	}
-	if err := st.DeleteTimer(ctx, botID, row); err != nil {
+	err = st.DeleteTimer(ctx, botID, row)
+	switch {
+	case errors.Is(err, store.ErrFollowupOver):
+		return text(in.ID + " already ran or was cancelled"), "", nil
+	case err != nil:
 		return fail("could not cancel " + in.ID), "", err
 	}
 	return text("cancelled " + in.ID), t.Name, nil
