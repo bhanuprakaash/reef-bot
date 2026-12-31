@@ -121,7 +121,7 @@ func clone(ctx context.Context, repo, dir, branch, base string) error {
 }
 
 var (
-	errOpen  = errors.New("is open")
+	errKept  = errors.New("kept")
 	_refused = regexp.MustCompile(`refusing to fetch into branch '[^']*' checked out at '(.+)'`)
 )
 
@@ -133,7 +133,8 @@ func openIn(ctx context.Context, repo, branch string) string {
 
 // bring brings the job's branch from its folder into the owner's repo. A branch that something but
 // Reef moved since is left as it is: the owner can check it out and commit on it. One the owner has
-// checked out can't move under their files, so new commits for it are errOpen.
+// checked out can't move under their files. Commits that either keeps out of the repo are errKept:
+// the job's folder has their only copy.
 //
 // A fetch from the folder would follow alternates and links the job left there to objects its sandbox
 // may not read, also ones made after any check. So bring reads the branch and copies the object files
@@ -141,13 +142,6 @@ func openIn(ctx context.Context, repo, branch string) string {
 // fetch hashes what it gets and fails when an object is missing.
 func bring(ctx context.Context, repo, dir, branch string) error {
 	ref := "refs/heads/" + branch
-	// An error is that there is no branch yet. An entry with no message, as update-ref leaves, is a
-	// bare newline.
-	last, err := git(ctx, repo, "log", "-g", "-1", "--no-show-signature", "--format=%gs", ref, "--")
-	if err == nil && last != "" && !strings.HasPrefix(last, "reef: ") {
-		return fmt.Errorf("%s was changed in %s since Reef put the job's work there; the job's own commits "+
-			"are in %s until that folder is removed, 3 days after the job ends", branch, repo, dir)
-	}
 	owner, err := gitDir(ctx, repo)
 	if err != nil {
 		return err
@@ -171,6 +165,19 @@ func bring(ctx context.Context, repo, dir, branch string) error {
 	sha, err := refSHA(job, ref)
 	if err != nil {
 		return fmt.Errorf("read %s in the job's folder: %w", ref, err)
+	}
+	// An error is that there is no branch yet. Each entry is a sha and a message, the newest first. One
+	// with no message, as update-ref leaves, is not Reef's either.
+	reflog, err := git(ctx, repo, "log", "-g", "--no-show-signature", "--format=%H %gs", ref, "--")
+	_, last, _ := strings.Cut(reflog, " ")
+	if err == nil && reflog != "" && !strings.HasPrefix(last, "reef: ") {
+		// A sha the branch has had is in the repo already: the folder need not be kept for it.
+		if strings.Contains("\n"+reflog, "\n"+sha+" ") {
+			return fmt.Errorf("%s was changed in %s since Reef put the job's work there; the job has no new "+
+				"commits for it", branch, repo)
+		}
+		return fmt.Errorf("%s was changed in %s since Reef put the job's work there; the job's own commits "+
+			"are %w in %s. Give that branch another name, then ask again", branch, repo, errKept, dir)
 	}
 	if now, err := git(ctx, repo, "rev-parse", "--verify", "-q", ref); err == nil && strings.TrimSpace(now) == sha {
 		return nil
@@ -200,8 +207,8 @@ func bring(ctx context.Context, repo, dir, branch string) error {
 	// keeps it in English.
 	if err != nil {
 		if m := _refused.FindStringSubmatch(err.Error()); m != nil {
-			return fmt.Errorf("%s %w in %s, so the job's new commits could not come in there; they are kept in %s. "+
-				"Once %s is on another branch, ask again", branch, errOpen, m[1], dir, m[1])
+			return fmt.Errorf("%s is open in %s, so the job's new commits could not come in there; they are %w in %s. "+
+				"Once %s is on another branch, ask again", branch, m[1], errKept, dir, m[1])
 		}
 	}
 	return err
