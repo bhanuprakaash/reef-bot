@@ -462,15 +462,16 @@ func (r *Runner) Released(bot int64) {
 }
 
 // removeFolder removes the job's folder, its branch brought into the owner's repo first. A done job's
-// is there already, and the owner may have deleted it since. keepOpen leaves a folder whose work can't
-// come in because the owner has the branch checked out; a deleted bot has no later night to bring it in.
-func (r *Runner) removeFolder(ctx context.Context, j store.Job, keepOpen bool) error {
+// is there already, and the owner may have deleted it since. keep leaves a folder whose work can't
+// come in because the owner has the branch checked out or has changed it; a deleted bot has no later
+// night to bring it in.
+func (r *Runner) removeFolder(ctx context.Context, j store.Job, keep bool) error {
 	dir := r.worktree(j.ID)
 	if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && fi.IsDir() && j.State != store.JobDone {
-		// The repo may be gone, or the owner changed the branch: the folder goes all the same.
+		// The repo may be gone: the folder goes all the same.
 		if err := bring(ctx, j.Repo, dir, j.Branch); err != nil {
 			r.log.Warn("job branch not brought into its repo", "job", j.ID, "err", err)
-			if keepOpen && errors.Is(err, errOpen) {
+			if keep && errors.Is(err, errKept) {
 				return nil
 			}
 		}
