@@ -1195,7 +1195,7 @@ func (wk *Worker) UpdateRoutine(ctx context.Context, botID, id int64,
 }
 
 // DeleteTimer deletes the routine, or cancels the follow-up. ErrNoBot or ErrNoTimer for no such bot
-// or timer.
+// or timer, ErrFollowupOver for a follow-up that already ran or was cancelled.
 func (wk *Worker) DeleteTimer(ctx context.Context, botID, id int64) error {
 	b, err := wk.bot(botID)
 	if err != nil {
