@@ -142,19 +142,14 @@ func capabilities(c store.Claim) string {
 // signIn is why a connection has no usable sign-in, and what the owner does about it.
 type signIn struct{ why, fix string }
 
-// _signIns are by connection and status. A Slack that failed its last check has none: a run still gets
-// its server, which may connect.
-var _signIns = map[string]map[string]signIn{
-	"slack": {
-		api.ConnectionNeedsAuth: {"signed out", "sign in via Claude Code (/mcp)"},
-		api.ConnectionMissing:   {"not set up", "set up via Claude Code (/mcp)"},
-	},
-	"github": {
-		api.ConnectionNeedsAuth: {"signed out", "sign in under Settings › Connections"},
-		api.ConnectionMissing:   {"signed out", "sign in under Settings › Connections"},
-		api.ConnectionSigningIn: {"sign-in in progress", "finish it under Settings › Connections"},
-		api.ConnectionFailed:    {"couldn't be checked", "check again under Settings › Connections"},
-	},
+// _signIns are by connection and status: Reef signs in to both.
+var _signIns = map[string]map[string]signIn{"slack": _lostSignIns, "github": _lostSignIns}
+
+var _lostSignIns = map[string]signIn{
+	api.ConnectionNeedsAuth: {"signed out", "sign in under Settings › Connections"},
+	api.ConnectionMissing:   {"signed out", "sign in under Settings › Connections"},
+	api.ConnectionSigningIn: {"sign-in in progress", "finish it under Settings › Connections"},
+	api.ConnectionFailed:    {"couldn't be checked", "check again under Settings › Connections"},
 }
 
 // NoSignIn is whether a connection with this status has no usable sign-in, which Unusable then says.

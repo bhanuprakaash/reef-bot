@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"reefbot/api"
-	"reefbot/engine"
 	"reefbot/internal/fakegithub"
 )
 
@@ -17,7 +16,7 @@ func TestGitHubRejected(t *testing.T) {
 		t.Cleanup(func() { _ = DeleteGitHub(home) })
 		gh := fakegithub.New(t, fakegithub.Config{})
 		t.Setenv("REEF_GITHUB_URL", gh.URL())
-		c := New(engine.Config{}, home, slog.New(slog.DiscardHandler))
+		c := New(home, slog.New(slog.DiscardHandler))
 		t.Cleanup(c.Close)
 		ctx := context.Background()
 
@@ -70,7 +69,7 @@ func TestGitHubSigningInAgain(t *testing.T) {
 		home := t.TempDir()
 		t.Cleanup(func() { _ = DeleteGitHub(home) })
 		t.Setenv("REEF_GITHUB_URL", fakegithub.New(t, fakegithub.Config{}).URL())
-		c := New(engine.Config{}, home, slog.New(slog.DiscardHandler))
+		c := New(home, slog.New(slog.DiscardHandler))
 		t.Cleanup(c.Close)
 		c.signing = &signing{cancel: func() {}}
 		if got := c.Statuses()[GitHub]; got != api.ConnectionSigningIn {

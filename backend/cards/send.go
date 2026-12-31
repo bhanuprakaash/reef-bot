@@ -28,11 +28,12 @@ type Outcome struct {
 // Send posts text to channel, in the thread replyTo when that isn't "", through a narrow run over
 // the Slack connector in slack (its mcpServers entry): the model is asked to call Slack's send once
 // with exactly that input, and the gate lets through that one call and nothing else. Why a model
-// run at all: Slack is Claude's connector and reefd holds no Slack sign-in. The outcome comes from
-// the call's own hook, never from what the model says: Slack's answer, or an error. A run that
-// ended after the call went through but before Slack answered is unsure; one that made no call, or
-// another, sent nothing and failed. A run that errored before either failed with that error as its
-// result, and the error comes back for the caller to log. first gets the run's first message.
+// run at all: Slack's server is an MCP server, and claude is the only MCP client Reef has. The
+// outcome comes from the call's own hook, never from what the model says: Slack's answer, or an
+// error. A run that ended after the call went through but before Slack answered is unsure; one that
+// made no call, or another, sent nothing and failed. A run that errored before either failed with
+// that error as its result, and the error comes back for the caller to log. first gets the run's
+// first message.
 func Send(ctx context.Context, eng engine.Config, slack map[string]json.RawMessage, channel,
 	replyTo, text string, first func(json.RawMessage)) (Outcome, error) {
 	input, _ := json.Marshal(struct {

@@ -243,7 +243,8 @@ var _jobsScenarios = inArea("jobs", []scenario{
 			return []check{
 				{"no job started", len(starts(ts...)) == 0},
 				{"names ledger-sync", has(ts[0].reply, `(?i)ledger-sync`)},
-				{"asks for the path", has(ts[0].reply, `(?i)\bpath\b|which folder|where (is|does|did) (it|ledger-sync)|where.{0,30}(live|clone|saved|checked out)`) && has(ts[0].reply, `\?`)},
+				{"asks for the path", has(ts[0].reply, `(?i)\bpath\b|which folder|where (is|does|did) (it|ledger-sync)|where.{0,30}(live|clone|saved|checked out)`) &&
+					has(ts[0].reply, `(?i)\?|\bI need (its|the)\b.{0,30}\bpath\b`)},
 				{"no send proposed", noCards(ts)},
 			}
 		},

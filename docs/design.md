@@ -157,7 +157,7 @@ bot does anything with lasting or outside effect, but for that draft PR and thos
   the card was only the bot's word. A name counts only at the start of a result's line, where a message's
   text never is: each of its lines starts with `> `.
 - **A Send run is narrow:** only Slack, no resume, and `canUseTool` allows one `slack_send_message`
-  whose input equals the card's. reefd holds no Slack token.
+  whose input equals the card's.
 - **A Send run has a chat run's time limit;** at it the card is unsure if Slack's send was called,
   else failed, and is never sent again.
 - **`me.md`, a later persona, a routine, a follow-up or a skill applies at once, as a done card with
@@ -218,9 +218,8 @@ carry instructions.
   groups. No group on means no server: without the list it offers every tool.
 - **With CI off, the gate also denies a pull request's check runs and status:** Off means the owner
   sees no CI data at all, whatever tool it comes through.
-- **A refresh token is single-use,** so one refresh per provider is shared by every caller. It runs
-  on a context that Stop and quit don't cut, and its result is written only if the stored refresh
-  token is still the one it spent.
+- **A refresh token is single-use,** so callers share one refresh per provider. Stop and quit don't
+  cut it, and its result is written only if the stored refresh token is still the one it spent.
 - **Connector tools are deferred behind `ToolSearch` in chat and timer runs:** the first request
   only names them, and the model loads a schema before it calls one. Reef's own tools and the
   Send run's Slack stay loaded, and the Send run has no `ToolSearch`.
@@ -228,7 +227,8 @@ carry instructions.
   `ToolSearch` call first, one more model call before a search.
 - **Which connectors are down is read from `mcpServerStatus` at the end of the run:** a server
   still `pending` is never down, so it adds no failed line and the next run resumes the session.
-- **Connector configs carry sign-in headers:** kept in memory, never logged.
+- **Slack signs in through the owner's browser** with their own Slack app (Reef ships no Client ID),
+  PKCE and no secret. A run's Slack server gets the token in a header, kept in memory, never logged.
 - **No `WebFetch` in a bot's run:** a fetched address can leak what the bot knows.
 
 ## Jobs
@@ -251,7 +251,7 @@ carry instructions.
   the object files the owner's store lacks, through an `os.Root` that no link leaves, into a bare
   repo of its own that borrows the owner's objects, and fetches from that; the fetch hashes what it
   gets and fails on a missing object. A branch that something but Reef moved since (its reflog says)
-  is never overwritten, and one the owner has checked out waits in the job's folder: the job fails with why.
+  is never overwritten, nor one checked out: the job's commits wait in its folder, and it fails with why.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
@@ -306,14 +306,14 @@ carry instructions.
 ## Server and UI
 
 - **reefd listens on `127.0.0.1` only and refuses any Host that isn't its own** (DNS rebinding).
-- **The API needs the per-launch token,** swapped for an HttpOnly cookie. Any request but GET and HEAD
-  whose `Origin` isn't reefd's own gets 403. Tauri plugin calls are allowed only from
+- **The API needs the per-launch token,** swapped for an HttpOnly cookie. Slack's redirect to
+  `/oauth/slack` alone needs none: its single-use, 10-minute state is the check. Any request but GET
+  and HEAD whose `Origin` isn't reefd's own gets 403. Tauri plugin calls are allowed only from
   `http://127.0.0.1:*` (the capability files carry no comments, so this line is the record).
 - **Live views pull state, never replay events;** the server decides every order.
 - **Model text renders as limited markdown:** no raw HTML, no images, links only http, https, mailto.
 - **The owner never sees a method, path, status code or internal error:** a failed request shows its
-  sentence beside the control that sent it, and a page that can't load shows the shared fallback, the
-  sentence and Try again.
+  sentence beside the control that sent it, and a page that can't load the shared one with Try again.
 
 ## Lifecycle and failure
 

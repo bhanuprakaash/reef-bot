@@ -21,6 +21,7 @@ func TestSetup(t *testing.T) {
 	newBot := func(t *testing.T) (*reefd, *fakeapi.Server, *feed) {
 		t.Helper()
 		fake := fakeapi.New(t)
+		newSlack(t, fake, fakeslack.Config{})
 		r := start(t, t.TempDir(), fake)
 		res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`)
 		if res.StatusCode != http.StatusNoContent {
@@ -229,7 +230,7 @@ func TestSetup(t *testing.T) {
 	t.Run("setup.24 a setup run's system prompt has <capabilities> from the bot's switches now", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
-		fakeslack.New(t, fake, fakeslack.Config{})
+		newSlack(t, fake, fakeslack.Config{})
 		r := start(t, t.TempDir(), fake)
 		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("set owner: %d", res.StatusCode)
@@ -493,7 +494,6 @@ Web: Not connected yet
 		}
 
 		// After an outside read a later persona waits on a card.
-		fakeslack.New(t, fake, fakeslack.Config{})
 		r.connect(t, `["slack"]`)
 		fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__slack__slack_read_channel",
 			Input: `{"channel_id":"eng"}`}})
@@ -727,7 +727,6 @@ Web: Not connected yet
 
 		t.Run("setup.8 once the persona is set the next run is normal, and set_persona stays, as a card", func(t *testing.T) {
 			// After an outside read a later persona waits on a card.
-			fakeslack.New(t, fake, fakeslack.Config{})
 			r.connect(t, `["slack"]`)
 			fake.Queue(
 				fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__slack__slack_read_channel",

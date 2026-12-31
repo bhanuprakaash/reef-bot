@@ -38,10 +38,15 @@ generated from it.
 	                               bot a fresh home starts with, Reef; 400 Error on a blank name,
 	                               404 Error, with no name set, when the home has no bot; 409 Error
 	                               once the name is set
-	GET  /api/connections          []Connection, Slack then GitHub: Slack probed on the first call,
-	                               then as last probed, failed with its Error when claude can't be
-	                               asked; GitHub as it stands
-	POST /api/connections/refresh  []Connection, probed again (after a sign-in in Claude Code)
+	GET  /api/connections          []Connection, Slack then GitHub, as they stand
+	POST /api/connections/slack/sign-in  SlackSignIn, or no body: starts Slack's browser sign-in ->
+	                               200 Connection, signing-in with its URL, which on a Mac opens in
+	                               the owner's browser; a sign-in already open is replaced; 400 Error
+	                               on what is no Client ID, or when none is given or stored
+	DELETE /api/connections/slack  deletes Slack's token; bots keep their switch -> 204, also when
+	                               signed out
+	GET  /oauth/slack              where Slack sends the browser back with code and state: a plain
+	                               page, 200 once Slack is connected, else 400; no cookie
 	POST /api/connections/github/sign-in  starts GitHub's device sign-in -> 200 Connection, signing-in
 	                               with its Code and URL, and on a Mac opens the URL in the owner's
 	                               browser (the desktop webview can't); reefd polls until the owner
@@ -1081,25 +1086,36 @@ export interface AnswerCard {
   text?: string;
 }
 /**
- * Connection is one of the owner's connections as Reef sees it. Slack is borrowed: Claude Code's
- * own Slack connector. GitHub is provided: Reef signs the owner in and keeps the token.
+ * Connection is one of the owner's connections as Reef sees it. Reef signs the owner in and keeps
+ * the token.
  */
 export interface Connection {
   name: string; // "slack" or "github"
   /**
-   * Status is "connected"; "needs-auth" (Slack: sign in again in Claude Code, /mcp; GitHub: the
-   * sign-in was lost, sign in again); "failed"; "signing-in" (GitHub: the owner is entering the
-   * code); or "missing" (Slack: Claude Code has no such connector; GitHub: signed out).
+   * Status is "connected"; "needs-auth" (the sign-in was lost: sign in again); "failed" (the stored
+   * sign-in couldn't be read); "signing-in"; or "missing" (signed out).
    */
   status: string;
-  login?: string; // GitHub: who is signed in, once they have been
+  login?: string; // who is signed in, once they have been: GitHub's login, Slack's workspace
   code?: string; // GitHub: the code to enter while signing in
-  url?: string; // GitHub: where to enter it while signing in
   /**
-   * Error is why GitHub's latest sign-in failed, or why its token couldn't be read; why Slack
-   * couldn't be probed.
+   * URL is where the owner finishes the sign-in, while signing in; for Slack while missing, where
+   * they create the Slack app it needs.
+   */
+  url?: string;
+  /**
+   * Error is why the latest sign-in failed, or why the token couldn't be read.
    */
   error?: string;
+}
+/**
+ * SlackSignIn is what starts Slack's sign-in.
+ */
+export interface SlackSignIn {
+  /**
+   * ClientID is that of the owner's own Slack app; without it, the one of the last sign-in.
+   */
+  clientId?: string;
 }
 /**
  * Connection statuses.

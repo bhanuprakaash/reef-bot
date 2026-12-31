@@ -9,7 +9,7 @@ lives with the evals, not here.
 - `briefs.2` `notify_owner` exists only in timer runs; a chat run has no `owner` server.
 - `briefs.3` A quiet day: a run that calls no `notify_owner` and closes no open item leaves no message and no outbox row, marks the fire done and moves bookmarks.
 - `briefs.4` ~~A brief shows under a centred badge in the bot's colour with the routine's name and time; the badge opens that routine in Work.~~ Retired: the routine opens in its dialog, there is no Work tab; replaced by `briefs.26`.
-- `briefs.5` A routine has no connector check before it runs: a bot with Slack off runs without it and its brief has no brief status line; one with Slack signed out or not set up runs, and its brief gets the failed-read brief status line (the line alone if the model says nothing), no bookmark moved.
+- `briefs.5` A routine has no Slack check before it runs: a bot with Slack off runs without it and its brief has no brief status line; one with Slack signed out or never signed in runs, and its brief gets the failed-read brief status line (the line alone if the model says nothing), no bookmark moved.
 - `briefs.6` A brief or a failed routine run in a bot whose chat isn't open marks that bot unread in the sidebar, with a white dot whatever the bot's colour, until its chat is opened.
 - `briefs.7` `<recent_chat>` includes briefs, so the chat knows what a routine reported.
 

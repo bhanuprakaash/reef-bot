@@ -198,19 +198,23 @@ func TestRoutineSlackOff(t *testing.T) {
 func TestRoutineSlackDown(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name  string
-		slack *fakeslack.Config
+		name     string
+		signedIn bool // and Slack no longer accepts the token
 	}{
-		{"signed out", &fakeslack.Config{NeedsAuth: true}},
-		{"not set up in Claude Code", nil},
+		{"signed out", true},
+		{"not signed in", false},
 	} {
 		t.Run("briefs.5 a routine whose Slack is "+c.name+" runs: the brief carries the failed-read line and the bookmark stays", func(t *testing.T) {
 			t.Parallel()
 			fake := fakeapi.New(t)
-			if c.slack != nil {
-				fakeslack.New(t, fake, *c.slack)
+			var slack *fakeslack.Server
+			if c.signedIn {
+				slack = newSlack(t, fake, fakeslack.Config{})
 			}
 			s := newShelfOn(t, fake)
+			if slack != nil {
+				slack.Revoke()
+			}
 			routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 			setMark(t, s.home, routine.ID, _mark)
 			s.tell(nil, "Standup is short.")

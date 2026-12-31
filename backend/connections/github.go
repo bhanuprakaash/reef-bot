@@ -27,24 +27,10 @@ const (
 	_githubAPI      = "https://api.github.com"
 	_githubMCP      = "https://api.githubcopilot.com/mcp/"
 
-	// _refreshBefore is how little life a token may have left before a run refreshes it.
-	_refreshBefore = time.Hour
-	// _refreshLimit is how long a refresh may take, whoever waits for it.
-	_refreshLimit = 10 * time.Second
-	_slowDownBy   = 5 * time.Second
+	_slowDownBy = 5 * time.Second
 )
 
-// errNoToken is githubToken finding no token a run may use: signed out, or the sign-in was
-// lost because GitHub rejected the refresh.
-var errNoToken = errors.New("no usable GitHub token")
-
 var (
-	errPending       = errors.New("authorization pending")
-	errSlowDown      = errors.New("slow down")
-	errSignInEnded   = errors.New("sign-in expired or refused")
-	errOAuth         = errors.New("OAuth error")
-	errRejected      = errors.New("GitHub rejected the token")
-	errBadRefresh    = errors.New("bad_refresh_token")
 	_githubGroupData = []Group{
 		{ID: "code", Tools: []string{"get_me", "search_repositories", "get_file_contents",
 			"search_code", "list_branches", "list_commits", "get_commit"}},
@@ -85,20 +71,12 @@ func (c *Connections) addGitHub(ctx context.Context, names []string, run *Run) {
 		c.log.Warn("GitHub's token not available to a run", "err", err)
 		return
 	}
-	config, _ := json.Marshal(map[string]any{
+	run.add(GitHub, token, map[string]any{
 		"type": "http", "url": githubMCPURL() + "readonly",
 		"headers": map[string]string{
 			"Authorization": "Bearer " + token, "X-MCP-Tools": strings.Join(tools, ","),
 		},
 	})
-	if run.MCPServers == nil {
-		run.MCPServers = map[string]json.RawMessage{}
-	}
-	run.MCPServers[GitHub] = config
-	if run.Tokens == nil {
-		run.Tokens = map[string]string{}
-	}
-	run.Tokens[GitHub] = token
 	for _, t := range tools {
 		run.GitHub = append(run.GitHub, "mcp__"+GitHub+"__"+t)
 	}
@@ -142,14 +120,15 @@ type GitHubRecord struct {
 	Login        string    `json:"login"`
 }
 
-// refreshDue is true for a record whose token a run refreshes before using it.
-func (r GitHubRecord) refreshDue() bool {
-	return r.RefreshToken != "" && time.Until(r.ExpiresAt) <= _refreshBefore
+func (r GitHubRecord) tokens() (string, string, time.Time) {
+	return r.AccessToken, r.RefreshToken, r.ExpiresAt
 }
+
+func (r GitHubRecord) lost() GitHubRecord { return GitHubRecord{Login: r.Login} }
 
 // ReadGitHub returns the record kept for home, the zero record when there is none.
 func ReadGitHub(home string) (GitHubRecord, error) {
-	value, err := readSecret(home)
+	value, err := readSecret(GitHub, home)
 	if err != nil || value == "" {
 		return GitHubRecord{}, err
 	}
@@ -161,14 +140,14 @@ func ReadGitHub(home string) (GitHubRecord, error) {
 }
 
 // DeleteGitHub removes the record kept for home.
-func DeleteGitHub(home string) error { return deleteSecret(home) }
+func DeleteGitHub(home string) error { return deleteSecret(GitHub, home) }
 
 func writeGitHub(home string, rec GitHubRecord) error {
 	b, err := json.Marshal(rec)
 	if err != nil {
 		return fmt.Errorf("encode GitHub record: %w", err)
 	}
-	return writeSecret(home, string(b))
+	return writeSecret(GitHub, home, string(b))
 }
 
 // githubMCPURL is GitHub's MCP server: REEF_GITHUB_MCP_URL, else the hosted one.
@@ -213,11 +192,11 @@ func (c *Connections) SignInGitHub(ctx context.Context) (api.Connection, error) 
 		ExpiresIn       int    `json:"expires_in"`
 	}
 	form := url.Values{"client_id": {_githubClientID}, "scope": {_githubScope}}
-	if err := c.oauth(ctx, "/login/device/code", form, &dev); err != nil {
+	if err := c.oauth(ctx, githubSite()+"/login/device/code", form, &dev); err != nil {
 		return api.Connection{}, err
 	}
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed {
 		return api.Connection{}, errors.New("reef is stopping")
 	}
@@ -233,119 +212,36 @@ func (c *Connections) SignInGitHub(ctx context.Context) (api.Connection, error) 
 
 // SignOutGitHub deletes the token. Bots keep their GitHub switch.
 func (c *Connections) SignOutGitHub() error {
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.stopSigning()
 	c.signInError = ""
 	return DeleteGitHub(c.home)
 }
 
-// Close stops the sign-in in progress and a probe in flight, and waits for them and for a token
-// refresh in flight, which it lets finish. No sign-in, probe or refresh starts after it.
+// Close stops GitHub's sign-in and waits for it and for a token refresh in flight, which it lets
+// finish. No sign-in or refresh starts after it.
 func (c *Connections) Close() {
-	c.ghMu.Lock()
+	c.mu.Lock()
 	c.closed = true
 	c.stopSigning()
-	c.ghMu.Unlock()
-	c.stopProbe()
+	c.mu.Unlock()
 	c.wg.Wait()
 }
 
-// githubToken returns the token a run gives GitHub's server. A token with under an hour left is
-// refreshed first: refresh tokens are single use, so callers share one refresh, and a caller whose
-// ctx ends stops waiting while the refresh goes on. errNoToken when there is none to use; GitHub
-// rejecting the refresh token drops the tokens, keeps the login and makes the connection needs-auth.
-// A refresh that gets no answer leaves the record alone and gives the token it has while it lasts.
-func (c *Connections) githubToken(ctx context.Context) (string, error) {
-	c.ghMu.Lock()
-	rec, err := ReadGitHub(c.home)
-	c.ghMu.Unlock()
-	if err != nil {
-		return "", err
-	}
-	if rec.AccessToken == "" {
-		return "", errNoToken
-	}
-	if !rec.refreshDue() {
-		return rec.AccessToken, nil
-	}
-	done := c.refreshes.DoChan(GitHub, func() (any, error) { return c.refreshGitHub(ctx) })
-	select {
-	case res := <-done:
-		token, _ := res.Val.(string)
-		return token, res.Err
-	case <-ctx.Done():
-		return "", ctx.Err()
+func githubProvider() provider[GitHubRecord] {
+	return provider[GitHubRecord]{
+		name: GitHub, label: "GitHub", clientID: func(GitHubRecord) string { return _githubClientID },
+		tokenURL: githubSite() + "/login/oauth/access_token",
+		read:     ReadGitHub, write: writeGitHub,
+		next: func(r tokenReply, start time.Time, old GitHubRecord) (GitHubRecord, error) {
+			return r.record(start, old.Login)
+		},
 	}
 }
 
-// refreshGitHub refreshes the stored token, on a context that outlives ctx's cancellation, and
-// returns the token to use. It stores the outcome only if the stored refresh token is still the one
-// it spent: after Sign out or a new sign-in the stored record is what counts.
-func (c *Connections) refreshGitHub(ctx context.Context) (string, error) {
-	c.ghMu.Lock()
-	if c.closed {
-		c.ghMu.Unlock()
-		return "", errors.New("reef is stopping")
-	}
-	c.wg.Add(1)
-	defer c.wg.Done()
-	rec, err := ReadGitHub(c.home)
-	c.ghMu.Unlock()
-	if err != nil {
-		return "", err
-	}
-	if rec.AccessToken == "" {
-		return "", errNoToken
-	}
-	if !rec.refreshDue() {
-		return rec.AccessToken, nil
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), _refreshLimit)
-	defer cancel()
-	start := time.Now().UTC()
-	var reply tokenReply
-	form := url.Values{"client_id": {_githubClientID}, "grant_type": {"refresh_token"},
-		"refresh_token": {rec.RefreshToken}}
-	err = c.oauth(ctx, "/login/oauth/access_token", form, &reply)
-	var next GitHubRecord
-	var failed error
-	switch {
-	case errors.Is(err, errBadRefresh):
-		next = GitHubRecord{Login: rec.Login}
-	case err != nil:
-		failed = err
-	default:
-		if next, err = reply.record(start, rec.Login); err != nil {
-			return "", err
-		}
-	}
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
-	stored, err := ReadGitHub(c.home)
-	if err != nil {
-		return "", err
-	}
-	if stored.RefreshToken != rec.RefreshToken {
-		if stored.AccessToken == "" {
-			return "", errNoToken
-		}
-		return stored.AccessToken, nil
-	}
-	if failed != nil {
-		if time.Now().Before(stored.ExpiresAt) {
-			c.log.Warn("GitHub's token not refreshed, using the one it has", "err", failed)
-			return stored.AccessToken, nil
-		}
-		return "", failed
-	}
-	if err := writeGitHub(c.home, next); err != nil {
-		return "", err
-	}
-	if next.AccessToken == "" {
-		return "", errNoToken
-	}
-	return next.AccessToken, nil
+func (c *Connections) githubToken(ctx context.Context) (string, error) {
+	return token(ctx, c, githubProvider())
 }
 
 // GitHubRejected asks GitHub whether it rejects token, the one a run gave its server, and when it
@@ -356,22 +252,10 @@ func (c *Connections) GitHubRejected(ctx context.Context, token string) bool {
 	if _, err := c.githubLogin(ctx, token); !errors.Is(err, errRejected) {
 		return false
 	}
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
-	rec, err := ReadGitHub(c.home)
-	if err == nil && rec.AccessToken != token {
-		return false
-	}
-	if err == nil {
-		err = writeGitHub(c.home, GitHubRecord{Login: rec.Login})
-	}
-	if err != nil {
-		c.log.Warn("GitHub's rejected token not dropped", "err", err)
-	}
-	return true
+	return drop(c, githubProvider(), token)
 }
 
-// github is the connection as the owner sees it; ghMu is held.
+// github is the connection as the owner sees it; mu is held.
 func (c *Connections) github() api.Connection {
 	rec, err := ReadGitHub(c.home)
 	conn := api.Connection{Name: GitHub, Login: rec.Login, Error: c.signInError}
@@ -390,7 +274,7 @@ func (c *Connections) github() api.Connection {
 	return conn
 }
 
-// stopSigning ends the sign-in in progress, if any; ghMu is held.
+// stopSigning ends the sign-in in progress, if any; mu is held.
 func (c *Connections) stopSigning() {
 	if c.signing != nil {
 		c.signing.cancel()
@@ -413,7 +297,7 @@ func (c *Connections) poll(ctx context.Context, s *signing, deviceCode string, i
 		}
 		start := time.Now().UTC()
 		var reply tokenReply
-		err := c.oauth(ctx, "/login/oauth/access_token", form, &reply)
+		err := c.oauth(ctx, githubSite()+"/login/oauth/access_token", form, &reply)
 		switch {
 		case errors.Is(err, errSlowDown):
 			interval += _slowDownBy
@@ -437,8 +321,8 @@ func (c *Connections) poll(ctx context.Context, s *signing, deviceCode string, i
 
 // endSignIn stores rec, or the failure err, as the outcome of s, if s is still the sign-in.
 func (c *Connections) endSignIn(s *signing, rec GitHubRecord, err error) {
-	c.ghMu.Lock()
-	defer c.ghMu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.signing != s {
 		return
 	}
@@ -465,7 +349,7 @@ func (c *Connections) githubLogin(ctx context.Context, token string) (string, er
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return "", errRejected
+		return "", fmt.Errorf("GitHub %w", errRejected)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("GitHub HTTP status: %d", resp.StatusCode)
@@ -479,63 +363,10 @@ func (c *Connections) githubLogin(ctx context.Context, token string) (string, er
 	return user.Login, nil
 }
 
-type tokenReply struct {
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	ExpiresIn    int    `json:"expires_in"`
-}
-
 // record counts the lifetimes from start, before the request: the token never outlives them.
 func (r tokenReply) record(start time.Time, login string) (GitHubRecord, error) {
 	if r.AccessToken == "" {
 		return GitHubRecord{}, errors.New("OAuth reply has no access token")
 	}
-	rec := GitHubRecord{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken, Login: login}
-	if r.ExpiresIn > 0 {
-		rec.ExpiresAt = start.Add(time.Duration(r.ExpiresIn) * time.Second)
-	}
-	return rec, nil
-}
-
-// oauth posts form to GitHub's OAuth path. GitHub answers 200 with an error field, and form-encoded
-// unless asked for JSON.
-func (c *Connections) oauth(ctx context.Context, path string, form url.Values, result any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, githubSite()+path, strings.NewReader(form.Encode()))
-	if err != nil {
-		return fmt.Errorf("create OAuth request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Accept", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("send OAuth request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("OAuth HTTP status: %d", resp.StatusCode)
-	}
-	var raw json.RawMessage
-	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
-		return fmt.Errorf("decode OAuth response: %w", err)
-	}
-	var failure struct {
-		Error string `json:"error"`
-	}
-	if json.Unmarshal(raw, &failure) == nil && failure.Error != "" {
-		switch failure.Error {
-		case "authorization_pending":
-			return errPending
-		case "slow_down":
-			return fmt.Errorf("%w: %w", errPending, errSlowDown)
-		case "bad_refresh_token":
-			return errBadRefresh
-		case "expired_token", "access_denied":
-			return fmt.Errorf("%w: %s", errSignInEnded, failure.Error)
-		}
-		return fmt.Errorf("%w: %s", errOAuth, failure.Error)
-	}
-	if err := json.Unmarshal(raw, result); err != nil {
-		return fmt.Errorf("decode OAuth response: %w", err)
-	}
-	return nil
+	return GitHubRecord{AccessToken: r.AccessToken, RefreshToken: r.RefreshToken, ExpiresAt: r.expiry(start), Login: login}, nil
 }
