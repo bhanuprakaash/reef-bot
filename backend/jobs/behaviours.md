@@ -55,7 +55,7 @@ lives with the evals, not here.
 - `jobs.97` The job's branch comes into the owner's repo when its session ends, however it ends, Stop included, before the verifier runs; a branch the owner changed since is left as it is and the job fails with why.
 - `jobs.121` A `follow_up` to a job whose branch the owner has checked out is refused, saying where, and runs nothing; once they switch that folder to another branch it runs.
 - `jobs.122` When the owner checks a job's branch out, or a rebase or bisect holds it, while the job works, its new commits stay in its folder and the job fails, saying where they are and what to do; the nightly tidy keeps that folder until they come in, and a follow-up brings them in before its session starts. A session with no new commit is not failed for it.
-- `jobs.123` When the owner commits on a job's branch and the job has commits their repo never had, the nightly tidy keeps its folder; once they give that branch another name, the job's commits come in under `reef/<id>` and the owner's stay on theirs. A job with nothing new does not keep its folder.
+- `jobs.123` When the owner commits on a job's branch and the job has commits their repo never had, the nightly tidy keeps its folder and never moves their branch, also once its reflog has expired; once they give that branch another name, the job's commits come in under `reef/<id>` and the owner's stay on theirs. A job with nothing new does not keep its folder.
 
 ## Needs input and follow-ups
 

@@ -166,21 +166,22 @@ func bring(ctx context.Context, repo, dir, branch string) error {
 	if err != nil {
 		return fmt.Errorf("read %s in the job's folder: %w", ref, err)
 	}
+	if now, err := git(ctx, repo, "rev-parse", "--verify", "-q", ref); err == nil && strings.TrimSpace(now) == sha {
+		return nil
+	}
 	// An error is that there is no branch yet. Each entry is a sha and a message, the newest first. One
-	// with no message, as update-ref leaves, is not Reef's either.
+	// with no message, as update-ref leaves, is not Reef's, and no entry at all, as a gc leaves after 90
+	// days, can't say that the branch is.
 	reflog, err := git(ctx, repo, "log", "-g", "--no-show-signature", "--format=%H %gs", ref, "--")
 	_, last, _ := strings.Cut(reflog, " ")
-	if err == nil && reflog != "" && !strings.HasPrefix(last, "reef: ") {
+	if err == nil && !strings.HasPrefix(last, "reef: ") {
 		// A sha the branch has had is in the repo already: the folder need not be kept for it.
 		if strings.Contains("\n"+reflog, "\n"+sha+" ") {
 			return fmt.Errorf("%s was changed in %s since Reef put the job's work there; the job has no new "+
-				"commits for it", branch, repo)
+				"commits for it. Give that branch another name, then ask again", branch, repo)
 		}
 		return fmt.Errorf("%s was changed in %s since Reef put the job's work there; the job's own commits "+
 			"are %w in %s. Give that branch another name, then ask again", branch, repo, errKept, dir)
-	}
-	if now, err := git(ctx, repo, "rev-parse", "--verify", "-q", ref); err == nil && strings.TrimSpace(now) == sha {
-		return nil
 	}
 	tmp, err := os.MkdirTemp("", "reef-bring-*")
 	if err != nil {

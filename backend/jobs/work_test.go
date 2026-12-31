@@ -888,6 +888,13 @@ func TestTidy_branchChanged(t *testing.T) {
 			if !night() {
 				t.Fatal("the folder is gone while the branch is changed, and its work with it")
 			}
+			g.must(g.repo, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "refs/heads/reef/j000001")
+			if !night() {
+				t.Fatal("the folder is gone once the branch's reflog expired, and its work with it")
+			}
+			if got := g.must(g.repo, "rev-parse", "reef/j000001"); got != mine {
+				t.Fatalf("the owner's branch is at %s once its reflog expired, want %s", got, mine)
+			}
 			g.must(g.repo, "branch", "-m", "reef/j000001", "mine")
 			if night() {
 				t.Error("the folder is still there after its work came in")
@@ -901,9 +908,14 @@ func TestTidy_branchChanged(t *testing.T) {
 		})
 
 		t.Run("nothing new", func(t *testing.T) {
-			g, _, night := endedJob(t)
+			g, dir, night := endedJob(t)
 			g.must(g.repo, "checkout", "-q", "reef/j000001")
 			commit(t, g.must, g.repo, "mine.txt")
+			want := "reef/j000001 was changed in " + g.repo + " since Reef put the job's work there; the job has no " +
+				"new commits for it. Give that branch another name, then ask again"
+			if err := bring(t.Context(), g.repo, dir, "reef/j000001"); err == nil || err.Error() != want {
+				t.Errorf("bring: %v, want %s", err, want)
+			}
 			if night() {
 				t.Error("the folder is kept, though the owner's repo has all of the job's commits")
 			}
