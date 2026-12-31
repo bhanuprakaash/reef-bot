@@ -79,7 +79,7 @@ export function BotText({ text }: { text: string }) {
                 {...props}
               >
                 <span className="absolute top-0.75 left-0">
-                  {Logo ? <Logo size={14} /> : <Icon name="globe" size={14} />}
+                  {Logo ? <Logo size={14} /> : <Icon name="globe" size={14} className="text-ok" />}
                 </span>
                 {props.children}
               </a>
