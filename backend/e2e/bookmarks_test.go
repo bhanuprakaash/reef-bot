@@ -339,7 +339,7 @@ func TestTimerLimit(t *testing.T) {
 
 	t.Run("timers.37 the next due routine runs once the limit has ended the run before it", func(t *testing.T) {
 		t.Parallel()
-		// The limit ends the second run too, so it leaves that run room on a loaded machine.
+		// The limit applies to the second run too, so it leaves that run room on a loaded machine.
 		d := newDiary(t, "REEF_TIMER_LIMIT=10s")
 		stuck := d.r.newRoutine(t, api.NewRoutine{Name: "Stuck", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		next := d.r.newRoutine(t, api.NewRoutine{Name: "Next", Schedule: "weekdays 10:00", Prompt: "Summarise Slack."})

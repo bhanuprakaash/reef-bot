@@ -187,7 +187,8 @@ func TestSpec_everyOutsideRead(t *testing.T) {
 	})
 }
 
-// Not parallel: the sign-ins reach the fakes through the environment.
+// It turns on every connection in Settings' list, so a new one is covered once it is there. Not
+// parallel: the sign-ins reach the fakes through the environment.
 func TestSpec_everyMCPServer(t *testing.T) {
 	t.Run("every MCP server a run can get is a connection whose tools are outside reads", func(t *testing.T) {
 		t.Setenv("REEF_SLACK_URL", fakeslack.New(t, fakeslack.Config{}).URL())
