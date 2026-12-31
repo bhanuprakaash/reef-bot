@@ -141,7 +141,8 @@ func (s *Staged) Text() string {
 
 // Lines are the brief status lines Reef puts at the top of a brief, in zone: the late line, then the
 // failed line, then the half-read line, then the skipped line, then one for each item the run closed.
-// A routine has one late line at most: the Mac's sleep when it fired late, else the queue or a rate limit when its run started late. A
+// A routine has one late line at most: the Mac's sleep when it fired late, else the queue, a rate
+// limit or no internet when its run started late. A
 // follow-up's brief has no late line, and its others say nothing of a next brief: it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}

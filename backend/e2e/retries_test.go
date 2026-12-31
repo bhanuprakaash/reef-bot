@@ -309,6 +309,37 @@ func TestTimerOffline(t *testing.T) {
 	})
 }
 
+func TestTimerOfflineRestart(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, fakeslack.Config{})
+	slot := thisMinute().Add(-time.Hour)
+	routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: dailyAt(slot), Prompt: "Read Slack."})
+	s.r.quit(t)
+	setNext(t, s.home, routine.ID, slot)
+	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9")...)
+	s.r.watch(t).until(t, "the routine waits", func(snap api.Snapshot) bool {
+		return len(snap.Timers) == 1 && !snap.Timers[0].Running && snap.Timers[0].RetryAt != nil
+	})
+	s.r.quit(t)
+	// As if Reef had stayed quit until the slot was 13 hours old.
+	if _, err := openDB(t, s.home).Exec(`UPDATE events SET payload = json_set(payload, '$.due', ?)
+		WHERE source = 'timer'`, time.Now().Add(-13*time.Hour).Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	s.r = start(t, s.home, s.fake, _retryEnv...)
+	ended := s.r.watch(t).until(t, "the routine ends", hasBriefs(1))
+
+	t.Run("timers.71 a routine that waited for the internet across a restart gives up once half its interval late, without running", func(t *testing.T) {
+		want := "Couldn't run: there was no internet; it runs again at its next time."
+		if m := briefs(ended)[0]; m.Brief.Error != want {
+			t.Errorf("brief %+v, want %q", m.Brief, want)
+		}
+		if n := len(s.fake.RequestTimes()); n != 0 {
+			t.Errorf("%d model requests, want none", n)
+		}
+	})
+}
+
 // rateLimited is a 429 that resets in the given time after it is answered.
 func rateLimited(in time.Duration) fakeapi.Reply {
 	return fakeapi.Reply{Status: http.StatusTooManyRequests, ResetIn: in, Header: map[string]string{

@@ -588,7 +588,11 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	b.started(c.RunID, c.Timer == nil, stop)
 	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
 
-	if why := wk.claude.Blocked(runCtx); why != "" {
+	why := _offlineLine
+	if c.Timer == nil || !c.Timer.Offline || !tooLate(c.Timer, time.Now()) {
+		why = wk.claude.Blocked(runCtx)
+	}
+	if why != "" {
 		return wk.finish(ctx, runCtx, b, c, errors.New(why), nil)
 	}
 	if tidying(c) {
@@ -746,8 +750,7 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			wk.redraw()
 			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
 		case c.Timer != nil && _noInternet.MatchString(reason):
-			// A follow-up has no schedule, so it waits however long it takes.
-			if s, err := timers.Parse(c.Timer.Schedule); err != nil || !s.Late(c.Timer.Due, now) {
+			if !tooLate(c.Timer, now) {
 				return wk.store.Defer(ctx, c.RunID,
 					store.Wait{Until: now.Add(wk.waits[0]), Reason: reason, Offline: true})
 			}
@@ -760,6 +763,13 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 		}
 	}
 	return wk.fail(ctx, c, reason)
+}
+
+// tooLate is whether a timer run with no internet is past waiting for it. A follow-up has no
+// schedule, so it waits however long it takes.
+func tooLate(f *store.Fire, now time.Time) bool {
+	s, err := timers.Parse(f.Schedule)
+	return err == nil && s.Late(f.Due, now)
 }
 
 // redraw tells every bot's watchers to look again: a cooldown holds back the routines of them all.

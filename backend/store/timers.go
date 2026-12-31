@@ -77,7 +77,9 @@ type Fire struct {
 	Skills []string  `json:"skills"`
 	Due    time.Time `json:"due"`   // the slot it was due
 	Fired  time.Time `json:"fired"` // when reefd fired it
-	// Schedule is the routine's when its run is claimed, "" for any other timer.
+	// Offline is whether the fire was last put back to wait for the internet.
+	Offline bool `json:"offline"`
+	// Schedule is the timer's when its run is claimed, "" for a follow-up.
 	Schedule string `json:"-"`
 }
 
@@ -352,6 +354,20 @@ func (s *Store) FireDue(ctx context.Context, botID int64, now time.Time,
 			queued, err := hasQueued(ctx, tx, t.ID)
 			if err != nil {
 				return err
+			}
+			// A fire waiting for the internet gives way to the new slot: left queued, it would give up as
+			// late and this slot would be lost with it.
+			if d.Fire && queued {
+				offline, err := waitsOffline(ctx, tx, t.ID)
+				if err != nil {
+					return err
+				}
+				if offline {
+					if err := dropQueued(ctx, tx, t.ID); err != nil {
+						return err
+					}
+					queued = false
+				}
 			}
 			if d.Fire && !queued {
 				sourceID := strconv.FormatInt(t.ID, 10) + ":" + strconv.FormatInt(d.Slot.UnixMilli(), 10)
@@ -691,7 +707,8 @@ func nullMs(t time.Time) *int64 {
 }
 
 // hasQueued is whether the timer has a fire its bot hasn't claimed yet: one waiting behind a chat
-// run or a rate limit. A slot that comes due meanwhile makes no second one, so there is no backfill.
+// run, or put back by a rate limit, a server error, no internet or a restart. A slot that comes due
+// meanwhile makes no second one, so there is no backfill.
 func hasQueued(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
 	var queued bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events
@@ -702,14 +719,26 @@ func hasQueued(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
 	return queued, nil
 }
 
+// waitsOffline is whether every fire of the timer its bot hasn't claimed waits for the internet.
+func waitsOffline(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
+	var offline bool
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(min(COALESCE(payload->>'offline', 0)), 0) FROM events
+		WHERE source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`, timerID).Scan(&offline)
+	if err != nil {
+		return false, fmt.Errorf("read queued fires: %w", err)
+	}
+	return offline, nil
+}
+
 // dropQueued ends the timer's fires its bot hasn't claimed, for a timer deleted, cancelled or
-// paused: none of them may run after. They end on a run that is already over rather than being
-// deleted, since a fire put back by a rate limit or a restart keeps what its earlier try made.
+// paused, or a new slot that takes their place: none of them may run after. They end on a run that
+// is already over rather than being deleted, since a fire put back to wait or by a restart keeps
+// what its earlier try made.
 func dropQueued(ctx context.Context, tx *sql.Tx, timerID int64) error {
 	const queued = `source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`
 	now := nowMs()
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at, error, kind)
-		SELECT bot_id, ?, ?, 'its timer was paused or deleted', 'timer' FROM events WHERE `+queued+`
+		SELECT bot_id, ?, ?, 'dropped before it ran', 'timer' FROM events WHERE `+queued+`
 		LIMIT 1`, now, now, timerID)
 	if err != nil {
 		return fmt.Errorf("drop queued fires: %w", err)

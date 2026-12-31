@@ -259,7 +259,8 @@ const _asTold = `concat_ws(char(10) || char(10),
 
 // Wait puts a run's events back to pending until Until. The run's try is given back; ServerError
 // adds one to the events' server-error waits. With neither it nor Offline set, a routine's last
-// outcome becomes waiting, which the owner reads as Claude's limit.
+// outcome becomes waiting, which the owner reads as Claude's limit. Offline is recorded on a timer
+// event until its next wait (see Fire).
 type Wait struct {
 	Until       time.Time
 	Reason      string // the run's error
@@ -1499,8 +1500,10 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 			}
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
-			attempts = attempts - 1, waits = waits + ? WHERE run_id = ?`,
-			w.Until.UnixMilli(), w.ServerError, runID)
+			attempts = attempts - 1, waits = waits + ?,
+			payload = CASE source WHEN 'timer' THEN json_set(payload, '$.offline', json(?)) ELSE payload END
+			WHERE run_id = ?`,
+			w.Until.UnixMilli(), w.ServerError, strconv.FormatBool(w.Offline), runID)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
 		}

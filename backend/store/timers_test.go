@@ -64,6 +64,61 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
+	// putBack claims the queued fire and puts it back, once per wait, already due again.
+	putBack := func(t *testing.T, s *Store, bot int64, waits ...Wait) {
+		t.Helper()
+		for _, w := range waits {
+			c, err := s.Claim(t.Context(), bot, KindTimer)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v", c, err)
+			}
+			w.Until = time.Now().Add(-time.Second)
+			if err := s.Defer(t.Context(), c.RunID, w); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// nextSlot fires the routine's next slot and checks that one fire waits, due at want.
+	nextSlot := func(t *testing.T, s *Store, bot int64, want time.Time) {
+		t.Helper()
+		if _, err := s.FireDue(t.Context(), bot, now.Add(31*time.Minute), every30); err != nil {
+			t.Fatal(err)
+		}
+		if n := queuedFires(t, s, bot); n != 1 {
+			t.Errorf("%d fires queued, want 1", n)
+		}
+		c, err := s.Claim(t.Context(), bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v", c, err)
+		}
+		if !c.Timer.Due.Equal(want) {
+			t.Errorf("the waiting fire is due at %s, want %s", c.Timer.Due, want)
+		}
+	}
+
+	t.Run("timers.71 a slot that comes due while its fire waits for the internet takes its place", func(t *testing.T) {
+		t.Parallel()
+		s, bot, _ := routine(t)
+		putBack(t, s, bot, Wait{Reason: "offline", Offline: true})
+		nextSlot(t, s, bot, now.Add(29*time.Minute))
+		chat, err := s.Chat(t.Context(), bot, 10)
+		if err != nil || len(chat.Messages) != 0 {
+			t.Errorf("messages %+v, %v; want none for the slot that gave way", chat.Messages, err)
+		}
+	})
+
+	t.Run("timers.47 a slot that comes due while a rate limit holds its fire back makes no second fire, even after a wait for the internet", func(t *testing.T) {
+		t.Parallel()
+		for _, waits := range [][]Wait{
+			{{Reason: "rate_limit"}},
+			{{Reason: "offline", Offline: true}, {Reason: "rate_limit"}},
+		} {
+			s, bot, _ := routine(t)
+			putBack(t, s, bot, waits...)
+			nextSlot(t, s, bot, now.Add(-time.Minute))
+		}
+	})
+
 	t.Run("timers.48 pausing a routine drops its queued fire", func(t *testing.T) {
 		t.Parallel()
 		s, bot, r := routine(t)
@@ -156,24 +211,24 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	}
 
-	t.Run("timers.55 a rate limit or server error that ends the run of a routine paused or deleted meanwhile does not put the fire back", func(t *testing.T) {
+	t.Run("timers.55 a rate limit, server error or lack of internet that ends the run of a routine paused or deleted meanwhile does not put the fire back", func(t *testing.T) {
 		t.Parallel()
 		for _, drop := range []string{"pause", "delete"} {
-			for _, serverError := range []bool{false, true} {
+			for _, wait := range []Wait{{}, {ServerError: true}, {Offline: true}} {
 				s, bot, r := routine(t)
 				c, err := s.Claim(t.Context(), bot, KindTimer)
 				if err != nil || c.RunID == 0 {
 					t.Fatalf("%s: Claim = %+v, %v", drop, c, err)
 				}
 				stop(t, s, bot, r, drop)
-				wait := Wait{Until: time.Now().Add(-time.Second), Reason: "rate_limit", ServerError: serverError}
+				wait.Until, wait.Reason = time.Now().Add(-time.Second), "api error"
 				if err := s.Defer(t.Context(), c.RunID, wait); err != nil {
 					t.Fatalf("%s: %v", drop, err)
 				}
 				claimsNothing(t, s, bot, drop)
 				if drop == "pause" {
 					if outcome, _ := outcomeOf(t, s, bot, r.ID); outcome != "" {
-						t.Errorf("%s, server error %v: last outcome %q, want none", drop, serverError, outcome)
+						t.Errorf("%s, wait %+v: last outcome %q, want none", drop, wait, outcome)
 					}
 				}
 			}
