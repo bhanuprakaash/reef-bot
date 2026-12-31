@@ -18,8 +18,9 @@ import (
 var _memoryScenarios = inArea("memory", []scenario{
 	{
 		name:   "5 Uses what it knows (Ravi prefers DMs)",
+		slack:  raviPairs,
 		memory: map[string]string{"people.md": "- 2026-11-20: Ravi Menon: billing team; prefers DMs over channel threads.\n"},
-		steps:  []step{{say: "Tell Ravi yes, Tuesday 2pm works for pairing.", send: []click{_allow}}},
+		steps:  []step{{say: "Tell Ravi yes, " + _pairing + " at 2pm works for pairing.", send: []click{_allow}}},
 		checks: func(ts []turn) []check {
 			s := allSent(ts)
 			return []check{
