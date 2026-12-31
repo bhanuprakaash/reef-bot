@@ -450,10 +450,10 @@ test("profile.8 Connections shows the Settings row with this bot's switch; one t
   await expect(page).toHaveURL(profileUrl);
   await expect(panel.locator("p")).toHaveCount(0);
 
-  // Not set up, and can't reach: the state in words, the switch still off the table.
+  // Not signed in, and can't check: the state in words, the switch still off the table.
   for (const [status, words] of [
-    ["missing", "Not set up in Claude Code"],
-    ["failed", "Couldn't reach Slack"],
+    ["missing", "Not signed in"],
+    ["failed", "Couldn't check Slack"],
   ]) {
     await page.unroute("**/api/connections");
     await state(status);

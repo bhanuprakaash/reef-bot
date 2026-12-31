@@ -1,4 +1,4 @@
-// The marks of the tools Reef borrows or provides: Claude Code, Slack and GitHub.
+// The marks of the tools Reef works with: Claude Code, Slack and GitHub.
 
 export function ClaudeLogo({ size = 22 }: { size?: number }) {
   return (

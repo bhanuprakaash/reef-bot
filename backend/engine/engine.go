@@ -253,58 +253,6 @@ func Run(ctx context.Context, cfg Config, spec Spec, on func(Update)) (Result, e
 	return res, err
 }
 
-// Connectors starts an engine that asks claude which MCP servers the owner's Claude Code settings
-// have and how each is doing, and returns them. No model call is made. Their configs can carry
-// sign-in headers: don't log them. Cancelling ctx kills the engine's process group; like Run,
-// Connectors returns only after it is gone.
-func Connectors(ctx context.Context, cfg Config) ([]protocol.Connector, error) {
-	params, err := json.Marshal(protocol.ConnectorsParams{
-		Cwd: cfg.Dir, Env: envMap(cfg.Env), PathToClaudeCodeExecutable: cfg.claude(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("encode connectors: %w", err)
-	}
-	p, err := spawn(cfg)
-	if err != nil {
-		return nil, err
-	}
-	p.send(protocol.Message{ID: _runID, Method: protocol.MethodConnectors, Params: params})
-	var answer *protocol.Message
-wait:
-	for {
-		select {
-		case m, ok := <-p.lines:
-			if !ok {
-				break wait
-			}
-			if m.ID == _runID && m.Method == "" {
-				answer = &m
-				break wait
-			}
-		case <-ctx.Done():
-			break wait
-		}
-	}
-	readErr, waitErr := p.reap()
-	switch {
-	case ctx.Err() != nil:
-		return nil, context.Cause(ctx)
-	case answer == nil:
-		err := fmt.Errorf("engine exited without answering: %w", errors.Join(waitErr, readErr))
-		if s := p.tail.String(); s != "" {
-			err = fmt.Errorf("%w: %s", err, s)
-		}
-		return nil, err
-	case answer.Error != nil:
-		return nil, errors.New(answer.Error.Message)
-	}
-	var r protocol.ConnectorsResult
-	if err := json.Unmarshal(answer.Result, &r); err != nil {
-		return nil, fmt.Errorf("decode connectors: %w", err)
-	}
-	return r.Connectors, nil
-}
-
 // proc is an engine process in its own group, with its stdout read into lines.
 type proc struct {
 	cmd      *exec.Cmd

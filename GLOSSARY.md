@@ -31,8 +31,8 @@ meaning is easy to get wrong are here.
   bot's briefs reported, and what is still open.
 - **Tidy:** the nightly pass over a bot's memory: code drops repeats and archives, the model
   rewords changed files.
-- **Connection:** a source a bot can read, **borrowed** from Claude (Slack) or **provided** by Reef
-  (GitHub). **Group:** some of a connection's tools, turned on per bot.
+- **Connection:** a source a bot can read, **provided** by Reef: it signs in and keeps the token
+  (Slack, GitHub). **Group:** some of a connection's tools, turned on per bot.
 - **Home:** the folder that holds one Reef's data (`~/.reef`; a temp folder in tests).
 - **API-equivalent cost:** what a run would cost on the API; on a subscription it isn't what the
   owner pays.

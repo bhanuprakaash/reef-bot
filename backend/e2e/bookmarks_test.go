@@ -364,9 +364,8 @@ func TestFailedReads(t *testing.T) {
 	t.Parallel()
 	seed := fakeslack.Default(t)
 	fake := fakeapi.New(t)
-	slack := fakeslack.New(t, fake, fakeslack.Config{Slack: seed})
+	slack := newSlack(t, fake, fakeslack.Config{Slack: seed})
 	d := &diary{shelf: newShelfOn(t, fake)}
-	d.r.connections(t, http.MethodGet) // probed, as a bot that has been running is: a later outage is a surprise
 	pages := len(seed.Channels["C_ENG"].Messages) - 1
 	bad := `{"channel_id":"eng","oldest":"x"}`
 	var made int

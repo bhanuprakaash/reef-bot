@@ -155,7 +155,7 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 	}
 	wk := &Worker{
 		store: st, engine: eng, waits: waits, limit: limit, memory: mem, skills: sk, art: art, jobs: jr,
-		conn: connections.New(eng, home, log), claude: ck, log: log,
+		conn: connections.New(home, log), claude: ck, log: log,
 		bots:     make(map[int64]*bot, len(bots)),
 		worked:   map[string]bool{},
 		listSubs: map[chan struct{}]struct{}{},
@@ -243,6 +243,20 @@ func (wk *Worker) SignInGitHub(ctx context.Context) (api.Connection, error) {
 
 // SignOutGitHub deletes GitHub's token; bots keep their switch.
 func (wk *Worker) SignOutGitHub() error { return wk.conn.SignOutGitHub() }
+
+// SignInSlack starts Slack's browser sign-in, which comes back to host, reefd's own address, with
+// the owner's Slack app (connections.Connections.SignInSlack).
+func (wk *Worker) SignInSlack(host, clientID string) (api.Connection, error) {
+	return wk.conn.SignInSlack(host, clientID)
+}
+
+// CompleteSlack finishes the sign-in Slack sent the browser back for.
+func (wk *Worker) CompleteSlack(ctx context.Context, state, code, denied string) error {
+	return wk.conn.CompleteSlack(ctx, state, code, denied)
+}
+
+// SignOutSlack deletes Slack's token.
+func (wk *Worker) SignOutSlack() error { return wk.conn.SignOutSlack() }
 
 // wakeBot wakes the bot's runs: a job of it ended and left an event.
 func (wk *Worker) wakeBot(id int64) {

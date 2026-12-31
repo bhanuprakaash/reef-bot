@@ -22,8 +22,9 @@ import { getConnections, updateBot } from "@/lib/api-client";
 // The words of a connection that isn't connected here, in the Settings row's colours; Settings
 // says what to do about it.
 const states: Record<string, { words: string; tone: string }> = {
-  [ConnectionMissing]: { words: "Not set up in Claude Code", tone: "text-ink-2" },
-  [ConnectionFailed]: { words: "Couldn't reach Slack", tone: "text-del" },
+  [ConnectionMissing]: { words: "Not signed in", tone: "text-ink-2" },
+  [ConnectionSigningIn]: { words: "Signing in…", tone: "text-ink-2" },
+  [ConnectionFailed]: { words: "Couldn't check Slack", tone: "text-del" },
 };
 const githubStates: Record<string, { words: string; tone: string }> = {
   [ConnectionMissing]: { words: "Not signed in", tone: "text-ink-2" },
@@ -58,7 +59,7 @@ export function ProfileConnections({
     mutationFn: (connections: string[]) => updateBot(bot.id, { connections }),
   });
   const status = data?.find((c) => c.name === "slack")?.status;
-  const state = status && states[status];
+  const state = status ? states[status] : undefined;
   const on = bot.connections.includes("slack");
   const github = data?.find((c) => c.name === "github");
   const githubState = github && githubStates[github.status];
@@ -124,11 +125,13 @@ export function ProfileConnections({
             state={
               status === ConnectionNeedsAuth
                 ? signIn
-                : state
-                  ? notHere(state.words)
-                  : !status && "Checking…"
+                : status === ConnectionSigningIn
+                  ? state?.words
+                  : state
+                    ? notHere(state.words)
+                    : !status && "Checking…"
             }
-            tone={state ? state.tone : undefined}
+            tone={state?.tone}
           >
             <Switch
               aria-label="Slack"

@@ -28,6 +28,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -373,7 +374,7 @@ type deck struct {
 func newDeck(t *testing.T, env ...string) *deck {
 	t.Helper()
 	fake := fakeapi.New(t)
-	slack := fakeslack.New(t, fake, fakeslack.Config{})
+	slack := newSlack(t, fake, fakeslack.Config{})
 	home := t.TempDir()
 	r := start(t, home, fake, env...)
 	r.connect(t, `["slack"]`)
@@ -530,19 +531,30 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(bin, "open"), "#!/bin/sh\necho \"$@\" >> "+filepath.Join(bin, "opened")+"\n")
-	if err := os.Chmod(filepath.Join(bin, "open"), 0o755); err != nil {
+	opener := t.TempDir()
+	writeFile(t, filepath.Join(opener, "open"), "#!/bin/sh\necho \"$@\" >> "+filepath.Join(bin, "opened")+"\n")
+	if err := os.Chmod(filepath.Join(opener, "open"), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	var slack *fakeslack.Server
+	if v, ok := _slacks.Load(fake); ok {
+		slack, _ = v.(*fakeslack.Server)
+		env = append(slack.Env(), env...)
 	}
 	if fake != nil {
 		env = append(fake.Env(), env...)
 	} else {
 		meterEval(t, home)
 	}
+	for i, e := range env {
+		if path, ok := strings.CutPrefix(e, "PATH="); ok {
+			env[i] = "PATH=" + beforeSystem(path, opener)
+		}
+	}
 	token := fmt.Sprintf("%x", time.Now().UnixNano())
 	cmd := exec.Command(_reefd, "--home", home)
 	cmd.Env = append([]string{
-		"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"PATH=" + bin + string(os.PathListSeparator) + beforeSystem(os.Getenv("PATH"), opener),
 		"HOME=" + os.Getenv("HOME"),
 		"TZ=" + _zone,
 		"REEF_TOKEN=" + token,
@@ -594,7 +606,84 @@ func start(t *testing.T, home string, fake *fakeapi.Server, env ...string) *reef
 	var bots []api.Bot
 	decode(t, r.get(t, "/api/bots"), &bots)
 	r.bot = bots[0].ID
+	if slack != nil {
+		if _, signed := _signedToSlack.LoadOrStore(home, true); !signed {
+			r.signInSlack(t)
+			// The test reads what it opens itself, not what the sign-in did.
+			if err := os.Remove(filepath.Join(bin, "opened")); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	return r
+}
+
+// beforeSystem is path with dir ahead of /usr/bin, so a test whose reefd has its own PATH still
+// never opens the owner's real browser.
+func beforeSystem(path, dir string) string {
+	dirs := filepath.SplitList(path)
+	i := slices.Index(dirs, "/usr/bin")
+	if i < 0 {
+		i = len(dirs)
+	}
+	return strings.Join(slices.Insert(dirs, i, dir), string(os.PathListSeparator))
+}
+
+// _slacks is each fake API's fake Slack, which start points its reefds at and signs each home in to
+// once.
+var _slacks, _signedToSlack sync.Map
+
+// newSlack starts a fake Slack for the reefds that run on fake, signed in.
+func newSlack(t *testing.T, fake *fakeapi.Server, cfg fakeslack.Config) *fakeslack.Server {
+	t.Helper()
+	slack := fakeslack.New(t, cfg)
+	_slacks.Store(fake, slack)
+	return slack
+}
+
+// _clientID is the Client ID of the owner's Slack app, as they paste it.
+const _clientID = "1111111111.2222222222"
+
+// unlinked is c without the link that creates the owner's Slack app, which a signed-out Slack
+// carries: it fails one with no such link. slack.21 reads the link.
+func unlinked(t *testing.T, c api.Connection) api.Connection {
+	t.Helper()
+	if !strings.HasPrefix(c.URL, "https://api.slack.com/apps?new_app=1&manifest_json=") {
+		t.Errorf("signed-out Slack's link is %q", c.URL)
+	}
+	c.URL = ""
+	return c
+}
+
+// signInSlack signs in to the fake Slack through the API, as the owner does: the page it opens
+// sends the browser back to reefd. It returns the connection as the sign-in started. On macOS the
+// sign-in is a keychain entry named for the home, so the test's end removes it, and the next run's
+// TestMain when the test was killed first.
+func (r *reefd) signInSlack(t *testing.T) api.Connection {
+	t.Helper()
+	home := r.home
+	if runtime.GOOS == "darwin" {
+		fakeslack.RecordKeychain(t, "Reef", "slack:"+home)
+	}
+	t.Cleanup(func() { _ = connections.DeleteSlack(home) })
+	var started api.Connection
+	decode(t, request(t, r.client, http.MethodPost, r.url+"/api/connections/slack/sign-in", `{"clientId":"`+_clientID+`"}`), &started)
+	if res := request(t, &http.Client{}, http.MethodGet, started.URL, ""); res.StatusCode != http.StatusOK {
+		t.Fatalf("Slack sent the browser back to reefd: %d", res.StatusCode)
+	}
+	return started
+}
+
+// ownersConnector registers slack as an MCP server of the owner's own in claude's config dir, with a
+// token it accepts.
+func ownersConnector(t *testing.T, dir string, slack *fakeslack.Server) {
+	t.Helper()
+	writeFile(t, filepath.Join(dir, ".claude.json"), fmt.Sprintf(`{"mcpServers":{"plugin:slack:slack":%s}}`,
+		ownersServer(slack)))
+}
+
+func ownersServer(slack *fakeslack.Server) string {
+	return fmt.Sprintf(`{"type":"http","url":%q,"headers":{"Authorization":"Bearer %s"}}`, slack.MCPURL(), slack.Token())
 }
 
 func (r *reefd) get(t *testing.T, path string) *http.Response {
@@ -1046,7 +1135,7 @@ func startGitHub(t *testing.T, home string, cfg fakegithub.Config) (*fakegithub.
 // github is GitHub's connection as the app lists it.
 func (r *reefd) github(t *testing.T) api.Connection {
 	t.Helper()
-	for _, c := range r.connections(t, http.MethodGet) {
+	for _, c := range r.connections(t) {
 		if c.Name == connections.GitHub {
 			return c
 		}
@@ -1166,7 +1255,7 @@ func newCoderWith(t *testing.T, mode string, cfg *fakeslack.Config, env ...strin
 	t.Helper()
 	fake := fakeapi.New(t)
 	if cfg != nil {
-		fakeslack.New(t, fake, *cfg)
+		newSlack(t, fake, *cfg)
 	}
 	home := t.TempDir()
 	r := start(t, home, fake, env...)
@@ -1830,11 +1919,11 @@ const _starterKnown = "<file name=\"me.md\">\n# Me: who the owner is and how the
 
 // The lines in <known> for a source that is off, for a bot with a persona.
 const (
-	_slackOff  = "\n- Slack: off; turn on in this bot's Profile"
+	_slackOut  = "\n- Slack: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile"
 	_gitHubOut = "\n- GitHub: off, signed out; sign in under Settings › Connections, then turn on in this bot's Profile"
 	_codingOff = "\n- Coding (repo jobs): off; turn on in this bot's Profile"
 	_webOff    = "\n- Web: off; turn on in this bot's Profile"
-	_allOff    = _slackOff + _gitHubOut + _codingOff + _webOff
+	_allOff    = _slackOut + _gitHubOut + _codingOff + _webOff
 )
 
 // unusable is the block in <known> of these lines, for a bot of owner.
@@ -2075,12 +2164,11 @@ func (r *reefd) skillCall(t *testing.T, method, path, body string) *http.Respons
 	return request(t, r.client, method, fmt.Sprintf("%s/api/bots/%d/skills%s", r.url, r.bot, path), body)
 }
 
-// startSlack starts reefd with a fake Slack registered as Claude Code's Slack connector, and the
-// seeded bot's Slack turned on.
+// startSlack starts reefd with a fake Slack, signed in, and the seeded bot's Slack turned on.
 func startSlack(t *testing.T, cfg fakeslack.Config) (*reefd, *fakeapi.Server, *fakeslack.Server) {
 	t.Helper()
 	fake := fakeapi.New(t)
-	slack := fakeslack.New(t, fake, cfg)
+	slack := newSlack(t, fake, cfg)
 	r := start(t, t.TempDir(), fake)
 	r.connect(t, `["slack"]`)
 	return r, fake, slack
@@ -2094,14 +2182,10 @@ func (r *reefd) connect(t *testing.T, names string) {
 	}
 }
 
-func (r *reefd) connections(t *testing.T, method string) []api.Connection {
+func (r *reefd) connections(t *testing.T) []api.Connection {
 	t.Helper()
-	path := "/api/connections"
-	if method == http.MethodPost {
-		path += "/refresh"
-	}
 	var got []api.Connection
-	decode(t, request(t, r.client, method, r.url+path, ""), &got)
+	decode(t, r.get(t, "/api/connections"), &got)
 	return got
 }
 
@@ -2291,7 +2375,7 @@ type shelf struct {
 func newShelf(t *testing.T, cfg fakeslack.Config, env ...string) *shelf {
 	t.Helper()
 	fake := fakeapi.New(t)
-	fakeslack.New(t, fake, cfg)
+	newSlack(t, fake, cfg)
 	return newShelfOn(t, fake, env...)
 }
 

@@ -27,7 +27,7 @@ func TestCards(t *testing.T) {
 	t.Run("a bot without Slack has no send tool", func(t *testing.T) {
 		t.Parallel()
 		fake := fakeapi.New(t)
-		fakeslack.New(t, fake, fakeslack.Config{})
+		newSlack(t, fake, fakeslack.Config{})
 		talk := newTalk(t, start(t, t.TempDir(), fake), fake)
 		talk.say(t)
 		if tools := toolNames(t, fake.Requests()[0]); slices.Contains(tools, "mcp__send__send_message") {
@@ -530,18 +530,17 @@ func TestCards(t *testing.T) {
 		}
 	})
 
-	t.Run("a Send click after Slack left Claude Code fails the card at once, with no model run", func(t *testing.T) {
+	t.Run("a Send click after the owner signed out of Slack fails the card at once, with no model run", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		c := newest(t, d.propose(t, sendCall(_ship)))
-		if err := os.WriteFile(filepath.Join(d.fake.ConfigDir(), ".claude.json"), []byte(`{}`), 0o600); err != nil {
-			t.Fatal(err)
+		if res := request(t, d.r.client, http.MethodDelete, d.r.url+"/api/connections/slack", ""); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("sign out: %d", res.StatusCode)
 		}
-		d.r.connections(t, http.MethodPost)
 		calls := len(d.fake.Requests())
 
 		_, got := d.click(t, c.ID, `{"accept":true}`)
-		if got.State != api.CardFailed || got.Result != "Slack is not set up in Claude Code" {
+		if got.State != api.CardFailed || got.Result != "Slack isn't signed in: sign in under Settings › Connections" {
 			t.Errorf("card %+v", got)
 		}
 		if n := len(d.fake.Requests()); n != calls {

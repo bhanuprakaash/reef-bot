@@ -194,6 +194,7 @@ func TestOwnCards(t *testing.T) {
 	t.Run("cards.57 the tidy makes no card of a discarded me.md change, though the owner has written since; their own message does", func(t *testing.T) {
 		t.Parallel()
 		b := newTidyBot(t)
+		newSlack(t, b.fake, fakeslack.Config{})
 		b.sleep(t)
 		const line = "- Sam wants times in IST."
 		writeFile(t, b.shared("me.md"), _meHead+line+"\n"+line+"\n")
@@ -215,7 +216,6 @@ func TestOwnCards(t *testing.T) {
 			t.Errorf("%d cards after a discard and a night, want the one", n)
 		}
 		// The owner's run reads #eng first, so their change waits on a card.
-		fakeslack.New(t, b.fake, fakeslack.Config{})
 		b.r.connect(t, `["slack"]`)
 		got := newTalk(t, b.r, b.fake).say(t, slackCall("read_channel", `{"channel_id":"eng"}`), editMe(line+"\n"+line, line))
 		equal(t, "the owner's message", got[1], _meHeld)

@@ -11,17 +11,14 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"reefbot/internal/fakeslack"
 )
 
 // uiFixture is the data a UI flow finds besides its bot's replies.
 type uiFixture struct {
 	// seed runs once reefd has started, before the app opens.
 	seed func(t *testing.T, r *reefd)
-	// hook runs when the flow fetches REEF_HOOK?state=…, with the state it names. slack is nil
-	// unless the flow is in withSlack.
-	hook func(t *testing.T, r *reefd, slack *fakeslack.Server, state string)
+	// hook runs when the flow fetches REEF_HOOK?state=…, with the state it names.
+	hook func(t *testing.T, r *reefd, state string)
 }
 
 // uiFixtures are the flows' fixtures, by id.
@@ -106,7 +103,7 @@ func uiFixtures() map[string]uiFixture {
 		"bots.40": {
 			seed: said("Anything new?", "# Today\n\nSee **the** [Slack message](https://acme.slack.com/archives/C1/p1) and `main`:\n\n"+
 				"- [x] one\n- two\n\n| a | b |\n|---|---|\n| 2 * 3 | snake_case <b> |"),
-			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, state string) {
+			hook: func(t *testing.T, r *reefd, state string) {
 				reply := map[string]string{
 					"long": strings.Repeat(">", 6000),
 					"link": "See [the report](https://example.com/" + strings.Repeat("a", 600) + ") today.",
@@ -135,7 +132,7 @@ func uiFixtures() map[string]uiFixture {
 			seed: chat(30),
 			// A card that follows no message, as a timer run's does, then a change that wakes the
 			// open chat: the card is all the new snapshot holds.
-			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+			hook: func(t *testing.T, r *reefd, _ string) {
 				now := time.Now().UnixMilli()
 				exec(t, r, `INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, r.bot, now, now)
 				exec(t, r, `INSERT INTO events (bot_id, source, source_id, payload, run_id, created_at)
@@ -163,7 +160,7 @@ func uiFixtures() map[string]uiFixture {
 		// a folder in the temp file's place fails the write until it is taken away.
 		"cards.23": {
 			seed: stacked,
-			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, state string) {
+			hook: func(t *testing.T, r *reefd, state string) {
 				tmp := filepath.Join(r.home, "memory", "me.md.tmp")
 				switch state {
 				case "break":
@@ -245,7 +242,7 @@ func uiFixtures() map[string]uiFixture {
 					SELECT bot_id, run_id, id, 'send', 'answered', 'Sam Lee', 'Hi Sam', 'answered', created_at + 500, created_at + 500
 					FROM events WHERE source_id = 'm45'`)
 			},
-			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+			hook: func(t *testing.T, r *reefd, _ string) {
 				base := time.Now().Add(-10 * time.Minute).UnixMilli()
 				for i := 1; i <= 21; i++ {
 					at := base + int64(2*i)*1000
@@ -290,7 +287,7 @@ func uiFixtures() map[string]uiFixture {
 				exec(t, r, `INSERT INTO notices (id, run_id, after_event, tool, file, created_at)
 					SELECT 900, run_id, id, 'remember', 'people.md', created_at + 500 FROM events WHERE source_id = 'm15'`)
 			},
-			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+			hook: func(t *testing.T, r *reefd, _ string) {
 				now := time.Now().UnixMilli()
 				exec(t, r, `INSERT INTO cards (id, bot_id, run_id, after_event, kind, key, channel, text, state, created_at, updated_at)
 					SELECT 900, bot_id, run_id, id, 'send', 'edited', 'eng', 'Shipping 4.2 today', 'pending', ?, ?
@@ -384,7 +381,7 @@ func uiFixtures() map[string]uiFixture {
 		// on; either wakes the open chat.
 		"motion.6": {
 			seed: chat(1),
-			hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, state string) {
+			hook: func(t *testing.T, r *reefd, state string) {
 				if state == "unsure" {
 					exec(t, r, `UPDATE cards SET state = 'unsure', updated_at = updated_at + 100 WHERE key = 'later'`)
 				} else {
@@ -400,7 +397,7 @@ func uiFixtures() map[string]uiFixture {
 		},
 		// The hook gives the routines Morning brief and Weekly review the outcomes of a fire at 9:02
 		// and 9:01 in the bot's zone, then wakes the open page.
-		"panel.4": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+		"panel.4": {hook: func(t *testing.T, r *reefd, _ string) {
 			zone, err := time.LoadLocation(_zone)
 			if err != nil {
 				t.Fatal(err)
@@ -444,17 +441,6 @@ func uiFixtures() map[string]uiFixture {
 			"progress/dm-sam.md": "# Draft DM to Sam Kumar\n\nHi Sam, the on-call swap is on for Monday.\n",
 			"done/2026-10.md":    "# Done in 2026-10\n\n- 2026-10-04 Booked the offsite\n",
 		})},
-		// The connector starts signed out; state=signed-in signs it in again, and any other fetch
-		// takes it down, so Check again finds it gone.
-		"settings.17": {hook: func(t *testing.T, _ *reefd, slack *fakeslack.Server, state string) {
-			if state == "signed-in" {
-				slack.SignIn(t)
-			} else {
-				slack.Stop()
-			}
-		}},
-		// The connector starts signed out; the hook signs it in.
-		"setup.40": {hook: func(t *testing.T, _ *reefd, slack *fakeslack.Server, _ string) { slack.SignIn(t) }},
 		// 25 messages and replies, the 24th reply asked a setup question that the 25th message
 		// answered: the question is in the last 40 and an older page is above it.
 		"setup.21": {seed: func(t *testing.T, r *reefd) {
@@ -465,7 +451,7 @@ func uiFixtures() map[string]uiFixture {
 		}},
 		// Scout asks its first question with no owner message before it: a reply that asked, stored
 		// like any other.
-		"setup.43": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+		"setup.43": {hook: func(t *testing.T, r *reefd, _ string) {
 			db := openDB(t, r.home)
 			now := time.Now().UnixMilli()
 			res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at)
@@ -486,7 +472,7 @@ func uiFixtures() map[string]uiFixture {
 				}
 			}
 		}},
-		"settings.13": {hook: func(t *testing.T, r *reefd, _ *fakeslack.Server, _ string) {
+		"settings.13": {hook: func(t *testing.T, r *reefd, _ string) {
 			me(t, r, "A bot wrote this")
 		}},
 	}

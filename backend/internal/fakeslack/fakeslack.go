@@ -1,17 +1,23 @@
-// Package fakeslack is a fake Slack connector for tests: an MCP server over streamable HTTP, as
-// Claude Code's Slack connector is, that the real engine and claude talk to.
+// Package fakeslack is a fake Slack for tests: the browser sign-in, the token refresh and auth.test,
+// which reefd reaches when REEF_SLACK_URL is the fake's URL, and Slack's MCP server over streamable
+// HTTP, which claude reaches when REEF_SLACK_MCP_URL is MCPURL.
 //
-//	api := fakeapi.New(t)
-//	slack := fakeslack.New(t, api, fakeslack.Config{}) // the default snapshot; Config{Slack: s} for your own
-//	r := start(t, home, api)                           // start reefd after New: it finds the connector
+//	slack := fakeslack.New(t, fakeslack.Config{}) // the default snapshot; Config{Slack: s} for your own
+//	r := start(t, home, api, slack.Env()...)
 //	…
-//	slack.Calls()                                      // every tool call, in order
+//	slack.Calls()                                  // every tool call, in order
+//	slack.Requests()                               // every sign-in and auth.test request, in order
 //
-// New registers the server in the fake API's CLAUDE_CONFIG_DIR/.claude.json as
-// mcpServers["plugin:slack:slack"], the name Claude Code gives the real connector, so product code
-// finds it as it would the real one. An existing .claude.json is kept and merged into. NewIn does
-// the same in any CLAUDE_CONFIG_DIR, for a test that runs the owner's own claude with no fake API.
-// Arrive adds a message while a test runs, as one that came in from someone else.
+// GET /oauth/v2_user/authorize redirects straight back to redirect_uri with a code and the state.
+// POST /api/oauth.v2.user.access answers a token pair for a code whose PKCE verifier fits, once; a
+// refresh token is single use, so a reused or unknown one gets invalid_refresh_token, as does every
+// refresh with Config.BadRefresh. Tokens are xoxe.xoxp-1, -2, … with refresh tokens xoxe-1-1, -2, …;
+// an earlier access token stays good after a refresh, as Slack's does. POST /api/auth.test answers
+// the team Team for a token the fake issued and still accepts, and token_revoked or invalid_auth for
+// any other. Revoke makes every token issued so far one Slack no longer accepts. The MCP server
+// answers 401 to a bearer token it doesn't accept, which claude reports as failed, not needs-auth,
+// because the server's config holds a static Authorization header. Arrive adds a message while a
+// test runs, as one that came in from someone else.
 //
 // Tools are named and shaped as the real connector's, as captured from it on 2026-12-04: every
 // result is one text block holding a JSON object of strings. slack_read_channel (channel_id, oldest,
@@ -28,11 +34,8 @@
 // can be tested. The connector's other writes are listed by name with an open schema (Writes has
 // all 15), so a test can see that none reaches the model. A channel in slack_search_channels has no creator or date: the fixture has none.
 //
-// Config.NeedsAuth makes every call a 401 with OAuth metadata, which claude reports as needs-auth:
-// a connector whose sign-in expired. On macOS claude keeps that state in the login Keychain, in an
-// entry named for the config dir: SignIn clears it and the test's end removes it. RecordKeychain
-// lists it too, and the next ForgetLeftovers removes it when the test was killed first. Channels are
-// listed in id order.
+// Channels are listed in id order. RecordKeychain lists a login Keychain entry a test makes, so the
+// next ForgetLeftovers removes it when the test was killed first.
 package fakeslack
 
 import (
@@ -40,12 +43,13 @@ import (
 	"cmp"
 	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,12 +62,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"reefbot/internal/fakeapi"
 )
 
-// Name is the connector's name in .claude.json, as Claude Code names the real one.
-const Name = "plugin:slack:slack"
+// Team is the workspace the fake signs in to.
+const Team = "Example"
 
 const (
 	_pageSize = 100 // most messages in a channel read, and its default
@@ -123,8 +125,23 @@ func (c Channel) root(i int) int {
 type Config struct {
 	// Slack is what the fake serves; the zero value is the default snapshot, moved to this week.
 	Slack Slack
-	// NeedsAuth makes the connector one whose sign-in expired.
-	NeedsAuth bool
+	// Deny makes the authorize page send the owner back with access_denied and no code.
+	Deny bool
+	// SignInLife is how long the token the sign-in issues lasts, so a test chooses whether the next
+	// run refreshes it. Zero is the usual 12 hours, which a refreshed token always gets.
+	SignInLife time.Duration
+	// BadRefresh makes every refresh_token grant fail as Slack does for a refresh token it no longer
+	// accepts.
+	BadRefresh bool
+	// HoldRefresh, when set, holds the answer to each refresh_token grant until it is closed. The
+	// refresh token is spent when the request arrives.
+	HoldRefresh <-chan struct{}
+}
+
+// Request is one sign-in or auth.test request the fake received.
+type Request struct {
+	Path string
+	Form url.Values // the query of a GET, the form of a POST
 }
 
 // Call is one tool call the fake received.
@@ -137,12 +154,15 @@ type Call struct {
 // Server is a running fake Slack.
 type Server struct {
 	srv *httptest.Server
-	dir string // claude's config dir
+	cfg Config
 
-	mu        sync.Mutex
-	needsAuth bool
-	slack     Slack
-	calls     []Call
+	mu       sync.Mutex
+	slack    Slack
+	calls    []Call
+	requests []Request
+	codes    map[string]url.Values // the authorize query by the code it was given
+	accepted map[string]bool       // whether each access token issued is still accepted
+	unspent  map[string]bool       // refresh tokens not yet used
 }
 
 // Default is the bundled snapshot with its timestamps moved to the present.
@@ -192,97 +212,56 @@ func Load(data []byte, now time.Time) (Slack, error) {
 	return s, nil
 }
 
-// New starts a fake Slack that lives until the test ends and registers it for claude in api's
-// config dir. Call it before starting reefd.
-func New(t testing.TB, api *fakeapi.Server, cfg Config) *Server {
+// New starts a fake Slack that lives until the test ends.
+func New(t testing.TB, cfg Config) *Server {
 	t.Helper()
-	return NewIn(t, api.ConfigDir(), cfg)
-}
-
-// NewIn is New for a CLAUDE_CONFIG_DIR of the test's own; dir must exist.
-func NewIn(t testing.TB, dir string, cfg Config) *Server {
-	t.Helper()
-	s := &Server{slack: cfg.Slack, needsAuth: cfg.NeedsAuth, dir: dir}
+	s := &Server{cfg: cfg, slack: cfg.Slack, codes: map[string]url.Values{},
+		accepted: map[string]bool{}, unspent: map[string]bool{}}
 	if len(s.slack.Channels) == 0 {
 		s.slack = Default(t)
 	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
-	if runtime.GOOS == "darwin" {
-		t.Logf("fakeslack: this config dir's Keychain service is %q", keychainService(dir))
-		RecordKeychain(t, keychainService(dir), "")
-		t.Cleanup(func() { forgetKeychain(t, dir) })
-	}
-	if err := register(dir, s.URL()); err != nil {
-		t.Fatalf("fakeslack: %v", err)
-	}
 	return s
 }
 
-// URL is the MCP endpoint.
-func (s *Server) URL() string { return s.srv.URL + "/mcp" }
+// URL is where the sign-in page, the token endpoint and auth.test are.
+func (s *Server) URL() string { return s.srv.URL }
 
-// Stop takes the connector down: it refuses connections from now on, as one whose server is gone,
-// which claude reports as not connected.
+// MCPURL is the MCP endpoint.
+func (s *Server) MCPURL() string { return s.srv.URL + "/mcp" }
+
+// Env is the environment that points a reefd at the fake.
+func (s *Server) Env() []string {
+	return []string{"REEF_SLACK_URL=" + s.URL(), "REEF_SLACK_MCP_URL=" + s.MCPURL()}
+}
+
+// Stop takes the fake down: it refuses connections from now on, as a server that is gone, which
+// claude reports as not connected.
 func (s *Server) Stop() { s.srv.Close() }
 
-// SignOut is the connector's sign-in expiring: it rejects every call from now on.
-func (s *Server) SignOut() {
+// Token issues an access token the fake accepts, for a client of the MCP server other than reefd.
+func (s *Server) Token() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.needsAuth = true
+	access, _ := s.issue()
+	return access
 }
 
-// SignIn is the owner signing in again in Claude Code: the connector accepts calls, and claude
-// forgets that it was rejected, in its needs-auth cache and in its saved OAuth state.
-func (s *Server) SignIn(t testing.TB) {
-	t.Helper()
+// Revoke makes every access token issued so far one Slack no longer accepts.
+func (s *Server) Revoke() {
 	s.mu.Lock()
-	s.needsAuth = false
-	s.mu.Unlock()
-	if err := os.Remove(filepath.Join(s.dir, "mcp-needs-auth-cache.json")); err != nil &&
-		!errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("fakeslack: %v", err)
-	}
-	if runtime.GOOS == "darwin" {
-		forgetKeychain(t, s.dir)
-	}
-	path := filepath.Join(s.dir, ".credentials.json")
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return
-	}
-	file := map[string]json.RawMessage{}
-	if err == nil {
-		err = json.Unmarshal(data, &file)
-	}
-	if err == nil {
-		delete(file, "mcpOAuth")
-		data, err = json.Marshal(file)
-	}
-	if err == nil {
-		err = os.WriteFile(path, data, 0o600)
-	}
-	if err != nil {
-		t.Fatalf("fakeslack: %v", err)
+	defer s.mu.Unlock()
+	for token := range s.accepted {
+		s.accepted[token] = false
 	}
 }
 
-// keychainService is the login Keychain entry claude keeps for a config dir on macOS: its
-// credentials and MCP OAuth state, under "Claude Code-credentials-" and the first 8 hex digits of the
-// SHA-256 of the path as claude is given it.
-func keychainService(dir string) string {
-	sum := sha256.Sum256([]byte(dir))
-	return "Claude Code-credentials-" + hex.EncodeToString(sum[:4])
-}
-
-// forgetKeychain deletes the one entry of dir's service. It never matches by pattern: the entry
-// without a suffix is the owner's own login.
-func forgetKeychain(t testing.TB, dir string) {
-	t.Helper()
-	if err := deleteKeychain(keychainService(dir), ""); err != nil {
-		t.Errorf("fakeslack: %v", err)
-	}
+// Requests returns every sign-in and auth.test request so far, in order.
+func (s *Server) Requests() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.requests)
 }
 
 // deleteKeychain deletes the login Keychain entry of service and account, of service alone when
@@ -362,12 +341,6 @@ func ForgetLeftovers() error {
 	return nil
 }
 
-func (s *Server) signedOut() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.needsAuth
-}
-
 // Calls returns every tool call so far, in order.
 func (s *Server) Calls() []Call {
 	s.mu.Lock()
@@ -399,32 +372,6 @@ func (s *Server) Leave() {
 	}
 }
 
-// register adds the server to dir/.claude.json, keeping what is there.
-func register(dir, url string) error {
-	path := filepath.Join(dir, ".claude.json")
-	file := map[string]json.RawMessage{}
-	servers := map[string]json.RawMessage{}
-	switch data, err := os.ReadFile(path); {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		return err
-	default:
-		if err := json.Unmarshal(data, &file); err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
-		}
-		if err := json.Unmarshal(file["mcpServers"], &servers); file["mcpServers"] != nil && err != nil {
-			return fmt.Errorf("read mcpServers in %s: %w", path, err)
-		}
-	}
-	servers[Name], _ = json.Marshal(map[string]string{"type": "http", "url": url})
-	file["mcpServers"], _ = json.Marshal(servers)
-	out, err := json.Marshal(file)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, out, 0o600)
-}
-
 // rpc is a JSON-RPC request; a notification has no ID.
 type rpc struct {
 	ID     json.RawMessage `json:"id"`
@@ -433,31 +380,146 @@ type rpc struct {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
-	base := "http://" + r.Host
-	switch {
-	case r.URL.Path == "/.well-known/oauth-protected-resource":
-		writeJSON(w, map[string]any{"resource": base, "authorization_servers": []string{base}})
-	case r.URL.Path == "/.well-known/oauth-authorization-server":
-		writeJSON(w, map[string]any{
-			"issuer": base, "authorization_endpoint": base + "/authorize",
-			"token_endpoint": base + "/token", "registration_endpoint": base + "/register",
-			"response_types_supported": []string{"code"}, "code_challenge_methods_supported": []string{"S256"},
-		})
-	case r.URL.Path != "/mcp":
-		http.NotFound(w, r)
-	case s.signedOut():
-		w.Header().Set("WWW-Authenticate",
-			`Bearer resource_metadata="`+base+`/.well-known/oauth-protected-resource"`)
-		http.Error(w, "sign in", http.StatusUnauthorized)
-	case r.Method != http.MethodPost:
-		w.WriteHeader(http.StatusMethodNotAllowed)
+	bearer := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	switch r.URL.Path {
+	case "/oauth/v2_user/authorize":
+		s.authorize(w, r)
+	case "/api/oauth.v2.user.access":
+		s.access(w, r)
+	case "/api/auth.test":
+		s.authTest(w, r, bearer)
+	case "/mcp":
+		s.mu.Lock()
+		ok := s.accepted[bearer]
+		s.mu.Unlock()
+		switch {
+		case !ok:
+			http.Error(w, "Bad credentials", http.StatusUnauthorized)
+		case r.Method != http.MethodPost:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		default:
+			var req rpc
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			s.mcp(w, req)
+		}
 	default:
-		var req rpc
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		http.NotFound(w, r)
+	}
+}
+
+func (s *Server) record(path string, form url.Values) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.requests = append(s.requests, Request{path, form})
+}
+
+func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	s.record(r.URL.Path, q)
+	back := q.Get("redirect_uri")
+	if !strings.HasPrefix(back, "http://localhost:") || q.Get("response_type") != "code" ||
+		q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || q.Get("state") == "" {
+		http.Error(w, "bad authorize request", http.StatusBadRequest)
+		return
+	}
+	answer := url.Values{"state": {q.Get("state")}}
+	if s.cfg.Deny {
+		answer.Set("error", "access_denied")
+	} else {
+		s.mu.Lock()
+		code := "code-" + strconv.Itoa(len(s.requests))
+		s.codes[code] = q
+		s.mu.Unlock()
+		answer.Set("code", code)
+	}
+	http.Redirect(w, r, back+"?"+answer.Encode(), http.StatusFound)
+}
+
+func (s *Server) access(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.record(r.URL.Path, r.PostForm)
+	refused := func(why string) { writeJSON(w, map[string]any{"ok": false, "error": why}) }
+	switch r.PostForm.Get("grant_type") {
+	case "authorization_code":
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		asked, ok := s.codes[r.PostForm.Get("code")]
+		delete(s.codes, r.PostForm.Get("code"))
+		if !ok || asked.Get("redirect_uri") != r.PostForm.Get("redirect_uri") ||
+			asked.Get("client_id") != r.PostForm.Get("client_id") {
+			refused("invalid_code")
 			return
 		}
-		s.mcp(w, req)
+		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
+		if base64.RawURLEncoding.EncodeToString(sum[:]) != asked.Get("code_challenge") {
+			refused("invalid_code_verifier")
+			return
+		}
+		s.answer(w)
+	case "refresh_token":
+		token := r.PostForm.Get("refresh_token")
+		s.mu.Lock()
+		ok := s.unspent[token] && !s.cfg.BadRefresh
+		if ok {
+			delete(s.unspent, token)
+		}
+		s.mu.Unlock()
+		if !ok {
+			refused("invalid_refresh_token")
+			return
+		}
+		if s.cfg.HoldRefresh != nil {
+			select {
+			case <-s.cfg.HoldRefresh:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.answer(w)
+	default:
+		refused("invalid_grant_type")
+	}
+}
+
+// issue makes a new token pair; mu is held.
+func (s *Server) issue() (access, refresh string) {
+	n := strconv.Itoa(len(s.accepted) + 1)
+	access, refresh = "xoxe.xoxp-"+n, "xoxe-1-"+n
+	s.accepted[access], s.unspent[refresh] = true, true
+	return access, refresh
+}
+
+// answer answers a new token pair; mu is held.
+func (s *Server) answer(w http.ResponseWriter) {
+	access, refresh := s.issue()
+	expires := 43200
+	if s.cfg.SignInLife != 0 && len(s.accepted) == 1 {
+		expires = int(s.cfg.SignInLife.Seconds())
+	}
+	writeJSON(w, map[string]any{"ok": true, "access_token": access, "refresh_token": refresh,
+		"token_type": "Bearer", "expires_in": expires, "team": map[string]string{"id": "T0EXAMPLE", "name": Team}})
+}
+
+func (s *Server) authTest(w http.ResponseWriter, r *http.Request, bearer string) {
+	s.record(r.URL.Path, nil)
+	s.mu.Lock()
+	accepted, issued := s.accepted[bearer]
+	s.mu.Unlock()
+	switch {
+	case accepted:
+		writeJSON(w, map[string]any{"ok": true, "team": Team, "url": "https://example.slack.com/"})
+	case issued:
+		writeJSON(w, map[string]any{"ok": false, "error": "token_revoked"})
+	default:
+		writeJSON(w, map[string]any{"ok": false, "error": "invalid_auth"})
 	}
 }
 

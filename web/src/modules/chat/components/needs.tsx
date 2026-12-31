@@ -62,20 +62,14 @@ function lacking(bot: Bot, needs: string[]): Lack[] {
 // off can be turned on here: the bot knows only that the card turns it on, so the card says it.
 type Out = { says: string; first?: string };
 
-const slackOut: Record<string, Out> = {
-  [ConnectionMissing]: {
-    says: "Slack isn't set up in Claude Code",
-    first: "Set it up in Claude Code",
-  },
-  [ConnectionNeedsAuth]: { says: "Slack isn't signed in", first: "Sign in" },
-  [ConnectionFailed]: { says: "Couldn't reach Slack" },
-};
-const githubOut: Record<string, Out> = {
-  [ConnectionMissing]: { says: "GitHub isn't signed in", first: "Sign in" },
-  [ConnectionNeedsAuth]: { says: "GitHub isn't signed in", first: "Sign in" },
-  [ConnectionSigningIn]: { says: "GitHub is signing in…" },
-  [ConnectionFailed]: { says: "Couldn't check GitHub" },
-};
+const outs = (source: string): Record<string, Out> => ({
+  [ConnectionMissing]: { says: `${source} isn't signed in`, first: "Sign in" },
+  [ConnectionNeedsAuth]: { says: `${source} isn't signed in`, first: "Sign in" },
+  [ConnectionSigningIn]: { says: `${source} is signing in…` },
+  [ConnectionFailed]: { says: `Couldn't check ${source}` },
+});
+const slackOut = outs("Slack");
+const githubOut = outs("GitHub");
 
 // Needs says which sources a job uses that the bot can't use now: one that is off has Turn on, and one
 // with no working sign-in has the way to Settings instead. It is nothing when the bot has them all.

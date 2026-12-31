@@ -30,7 +30,8 @@ import (
 // the app opens on the bots; those leave it unset, to start on the first-run steps. A flow in
 // claudeFlows has a fake claude in the state it names, which reef.hook(state) changes: missing,
 // signed-out, old, unchecked or working. A
-// flow in withSlack has a fake Slack as Claude Code's connector and the seeded bot's Slack on; its
+// flow in withSlack has a fake Slack, signed in but for settings.37, settings.38, chat.34 and
+// setup.40, and the seeded bot's Slack on; its
 // check says what must have reached Slack once the flow has passed. A flow in withGitHub has a fake
 // GitHub as reefd's GitHub; its check says what the sign-in must have left. github.1's sign-in is
 // approved only once the flow calls reef.release(), so it sees the code first. A flow that starts jobs
@@ -179,7 +180,8 @@ func TestUI(t *testing.T) {
 		"skills.11":   func(*testing.T, *fakeslack.Server) {},
 		"skills.12":   func(*testing.T, *fakeslack.Server) {},
 		"skills.24":   func(*testing.T, *fakeslack.Server) {},
-		"settings.17": func(*testing.T, *fakeslack.Server) {},
+		"settings.37": func(*testing.T, *fakeslack.Server) {},
+		"settings.38": func(*testing.T, *fakeslack.Server) {},
 		"setup.38":    func(*testing.T, *fakeslack.Server) {},
 		"setup.40":    func(*testing.T, *fakeslack.Server) {},
 		"setup.45":    func(*testing.T, *fakeslack.Server) {},
@@ -490,7 +492,8 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Nothing new.", Pause: release}}
 		}},
 		{"settings.3", nil},
-		{"settings.17", nil},
+		{"settings.37", nil},
+		{"settings.38", nil},
 		{"settings.9", nil},
 		{"settings.10", nil},
 		{"settings.24", nil},
@@ -711,7 +714,12 @@ func TestUI(t *testing.T) {
 		check, slackOn := withSlack[f.id]
 		var slack *fakeslack.Server
 		if slackOn {
-			slack = fakeslack.New(t, fake, fakeslack.Config{NeedsAuth: f.id == "settings.17" || f.id == "chat.34" || f.id == "setup.40"})
+			// These flows start signed out: settings.37, settings.38 and setup.40 sign in from the app.
+			if f.id == "settings.37" || f.id == "settings.38" || f.id == "chat.34" || f.id == "setup.40" {
+				slack = fakeslack.New(t, fakeslack.Config{})
+			} else {
+				slack = newSlack(t, fake, fakeslack.Config{})
+			}
 		}
 		// chat.26 needs a wait long enough to see.
 		env := map[string][]string{"chat.26": {"CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=5s"},
@@ -734,6 +742,9 @@ func TestUI(t *testing.T) {
 			gh, ghEnv = startGitHub(t, home, cfg)
 			env[f.id] = append(env[f.id], ghEnv...)
 		}
+		if slackOn {
+			env[f.id] = append(env[f.id], slack.Env()...)
+		}
 		r := start(t, home, fake, env[f.id]...)
 		fx := fixtures[f.id]
 		if slackOn {
@@ -755,7 +766,7 @@ func TestUI(t *testing.T) {
 				fc.to(t, state)
 			}
 			if fx.hook != nil {
-				fx.hook(t, r, slack, state)
+				fx.hook(t, r, state)
 			}
 		}
 		if !ownerUnset[f.id] {
