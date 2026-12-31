@@ -1234,7 +1234,7 @@ func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) er
 	return nil
 }
 
-// routinePosts says whether the timer run may write: a routine's must not have been deleted (see
+// routinePosts says whether the timer run may write: a routine's must not be marked deleted (see
 // deleteTimer) nor be paused, unless the owner started the run with Run now; only its event's source
 // id, "<timer>:now:<ms>", says so. Any other timer's run may, and so may a run with no timer event.
 func routinePosts(ctx context.Context, tx *sql.Tx, runID int64) (bool, error) {

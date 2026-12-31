@@ -263,6 +263,16 @@ func insertImage(ctx context.Context, tx *sql.Tx, botID int64, was *timerImage, 
 	if err != nil {
 		return "", fmt.Errorf("put routine back: %w", err)
 	}
+	// A run still going may write again, unless the mark is from another routine that had the id.
+	if id == was.ID {
+		_, err := tx.ExecContext(ctx, `UPDATE events SET payload = json_remove(payload, '$.deleted')
+			WHERE source = 'timer' AND payload->>'timer' = ? AND payload->>'deleted' = ?
+			AND run_id IN (SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL)`,
+			id, was.CreatedAt, botID)
+		if err != nil {
+			return "", fmt.Errorf("unmark its run: %w", err)
+		}
+	}
 	for _, b := range was.Bookmarks {
 		_, err := tx.ExecContext(ctx, `INSERT INTO bookmarks (timer_id, source, since, updated_at)
 			VALUES (?, ?, ?, ?)`, id, b.Source, b.Since, b.UpdatedAt)
