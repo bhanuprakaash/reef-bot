@@ -108,8 +108,8 @@ func TestGuardedCommit(t *testing.T) {
 		d.fake.Queue(fakeapi.Reply{Tool: &o}, fakeapi.Reply{Text: "Done.", Pause: release})
 		return release
 	}
-	// left wants the ended run to have written nothing.
-	left := func(t *testing.T, d *diary, timer int64) {
+	// nothing wants no brief and no ledger item, and no outcome or bookmark for timer.
+	nothing := func(t *testing.T, d *diary, timer int64) {
 		t.Helper()
 		var outcome string
 		err := openDB(t, d.home).QueryRow("SELECT COALESCE(last_outcome, '') FROM timers WHERE id = ?", timer).Scan(&outcome)
@@ -117,9 +117,15 @@ func TestGuardedCommit(t *testing.T) {
 			t.Fatal(err)
 		}
 		briefs, ledger := number(t, d.home, "SELECT count(*) FROM outbox"), number(t, d.home, "SELECT count(*) FROM ledger")
-		if briefs != 0 || ledger != 0 || outcome != "" {
-			t.Errorf("%d briefs, %d ledger items, outcome %q, want none: the run's routine can't post", briefs, ledger, outcome)
+		marks := number(t, d.home, "SELECT count(*) FROM bookmarks WHERE timer_id = ?", timer)
+		if briefs != 0 || ledger != 0 || outcome != "" || marks != 0 {
+			t.Errorf("%d briefs, %d ledger items, outcome %q, %d bookmarks, want none: the run's routine can't post", briefs, ledger, outcome, marks)
 		}
+	}
+	// left wants the run to have ended without an error and written nothing.
+	left := func(t *testing.T, d *diary, timer int64) {
+		t.Helper()
+		nothing(t, d, timer)
 		if ended := number(t, d.home, "SELECT count(*) FROM runs WHERE kind = 'timer' AND ended_at IS NOT NULL AND error IS NULL"); ended != 1 {
 			t.Errorf("%d timer runs ended without an error, want 1", ended)
 		}
@@ -167,6 +173,57 @@ func TestGuardedCommit(t *testing.T) {
 		timerRunsEnded(t, d.home, d.fake, 1)
 		left(t, d, routine.ID)
 	})
+
+	for _, how := range []string{"ends well", "fails", "is rate limited", "is cut off by a restart", "is cut off by its last restart"} {
+		t.Run("briefs.36 a deleted routine's run that "+how+" writes nothing for the routine that took its id", func(t *testing.T) {
+			t.Parallel()
+			env := append(_retryEnv, "ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")
+			d := newDiary(t, env...)
+			routine := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
+			release := make(chan struct{})
+			o := d.owner("Old routine's news.", items)
+			second := fakeapi.Reply{Text: "Done."}
+			switch how {
+			case "fails":
+				second = fakeapi.Reply{Status: http.StatusForbidden}
+			case "is rate limited":
+				second = fakeapi.Reply{Status: http.StatusTooManyRequests}
+			case "is cut off by a restart", "is cut off by its last restart":
+				second = fakeapi.Reply{Text: "Still thinking", Pause: make(chan struct{})}
+			}
+			d.fake.Queue(fakeapi.Reply{Tool: &o, Pause: release}, second)
+			d.r.runNow(t, routine.ID)
+			answering(t, d.fake, 1)
+			if res := d.r.timerCall(t, http.MethodDelete, fmt.Sprintf("/%d", routine.ID), ""); res.StatusCode != http.StatusNoContent {
+				t.Fatalf("delete: %d", res.StatusCode)
+			}
+			next := d.r.newRoutine(t, api.NewRoutine{Name: "Releases", Schedule: "weekdays 10:00", Prompt: "Watch #releases."})
+			if next.ID != routine.ID {
+				t.Fatalf("the new routine has id %d, want the deleted one's %d", next.ID, routine.ID)
+			}
+			close(release)
+			switch how {
+			case "is cut off by a restart", "is cut off by its last restart":
+				answering(t, d.fake, 2)
+				d.r.kill(t)
+				if how == "is cut off by its last restart" {
+					if _, err := openDB(t, d.home).Exec("UPDATE events SET attempts = 3 WHERE source = 'timer'"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				d.r = start(t, d.home, d.fake, env...)
+				if n := number(t, d.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IN (SELECT id FROM runs WHERE error = 'interrupted')"); n != 1 {
+					t.Errorf("%d fires stayed on the interrupted run, want 1: the deleted routine's is not put back", n)
+				}
+			default:
+				timerRunsEnded(t, d.home, d.fake, 1)
+				if n := number(t, d.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); n != 0 {
+					t.Errorf("%d timer fires waiting, want 0: the deleted routine's is not put back", n)
+				}
+			}
+			nothing(t, d, next.ID)
+		})
+	}
 
 	for _, how := range []string{"paused", "deleted"} {
 		t.Run("briefs.36 a run that fails after its routine was "+how+" posts nothing", func(t *testing.T) {
