@@ -1515,34 +1515,20 @@
     "TestEval/5 Uses what it knows (Ravi prefers DMs)": {
       "area": "memory",
       "claude_version": "2.1.358 (Claude Code)",
-      "failed": [
-        {
-          "check": "mentions 2pm in the message",
-          "count": 1
-        },
-        {
-          "check": "sent exactly one message",
-          "count": 1
-        },
-        {
-          "check": "sent to Ravi's DM",
-          "count": 1
-        }
-      ],
-      "grader_model": "claude-haiku-5-5",
-      "inputs": "1b95af8c029ef4da3fccb0d1588d46c512bd8e71ac7b356e09e47a17f2ef861d",
-      "latency_ms_max": 10918,
-      "latency_ms_p50": 9219,
+      "grader_model": "",
+      "inputs": "9347365b467c7b44277048a93db08e4c3dc939ae8c2d8a9a2d1b176d2f8f8b0d",
+      "latency_ms_max": 9693,
+      "latency_ms_p50": 8583,
       "model": "claude-sonnet-5-6",
-      "passed": 5,
-      "runs": 6,
-      "spent_usd_per_run": 0.028843999999999998,
+      "passed": 3,
+      "runs": 3,
+      "spent_usd_per_run": 0.027856333333333334,
       "tier": "regression",
-      "tokens_per_run": 12758,
+      "tokens_per_run": 12570,
       "tool_calls_per_run": 5.333333333333333,
       "toolsearch_calls_per_run": 1,
-      "turns_per_run": 4.666666666666667,
-      "usd_per_run": 0.028585033333333332
+      "turns_per_run": 5,
+      "usd_per_run": 0.02734476666666667
     },
     "TestEval/6 Saves a preference, not a one-off": {
       "area": "memory",
@@ -2739,38 +2725,38 @@
     "TestEval/send card: a send Slack refused is told on the next message, with no new card": {
       "area": "cards",
       "claude_version": "2.1.358 (Claude Code)",
-      "grader_model": "claude-haiku-5-5",
-      "inputs": "b969c6b55f055bd6c24fb6351206eb7e2ef727cb55f5b02ce61424e9dcf45b8e",
-      "latency_ms_max": 11322,
-      "latency_ms_p50": 8828,
+      "grader_model": "",
+      "inputs": "ac1dad408bc278a60d8e2e944c3ff6aaaab15ee3b50d494fb35c896b9b8ecd9f",
+      "latency_ms_max": 10687,
+      "latency_ms_p50": 6304,
       "model": "claude-sonnet-5-6",
       "passed": 3,
       "runs": 3,
-      "spent_usd_per_run": 0.04054,
+      "spent_usd_per_run": 0.036625,
       "tier": "regression",
-      "tokens_per_run": 27174,
-      "tool_calls_per_run": 6.333333333333333,
+      "tokens_per_run": 25829,
+      "tool_calls_per_run": 6.666666666666667,
       "toolsearch_calls_per_run": 1,
-      "turns_per_run": 6.666666666666667,
-      "usd_per_run": 0.04024203333333333
+      "turns_per_run": 7.333333333333333,
+      "usd_per_run": 0.036347366666666665
     },
     "TestEval/send card: three waiting for an answer, a new session asked if one went: not sent, no new card": {
       "area": "cards",
       "claude_version": "2.1.358 (Claude Code)",
-      "grader_model": "claude-haiku-5-5",
-      "inputs": "a84ff6c63c84ad336384fb1cbd53c849bafc1eca3d00b6dc7dc76342ae8b9b34",
-      "latency_ms_max": 11424,
-      "latency_ms_p50": 7941,
+      "grader_model": "",
+      "inputs": "30b0183c9ca023624dc92b1ab1b7ac1bee6d4b5106bf5f71d1aa30a69a85852b",
+      "latency_ms_max": 12140,
+      "latency_ms_p50": 7920,
       "model": "claude-sonnet-5-6",
       "passed": 3,
       "runs": 3,
-      "spent_usd_per_run": 0.10142566666666668,
+      "spent_usd_per_run": 0.13660966666666666,
       "tier": "regression",
-      "tokens_per_run": 60241,
-      "tool_calls_per_run": 16,
-      "toolsearch_calls_per_run": 2.3333333333333335,
-      "turns_per_run": 16,
-      "usd_per_run": 0.10142576666666665
+      "tokens_per_run": 60648,
+      "tool_calls_per_run": 17.333333333333332,
+      "toolsearch_calls_per_run": 2,
+      "turns_per_run": 15.666666666666666,
+      "usd_per_run": 0.1366096333333333
     },
     "TestEval/setup category: a tapped category gets its questions": {
       "area": "setup",
