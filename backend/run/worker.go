@@ -72,10 +72,11 @@ var (
 	_codings = []string{api.CodingOff, api.CodingExplore, api.CodingCode}
 
 	_serverErrors = []string{"server_error", "overloaded"}
-	// _noInternet ends claude's text for an API it never reached. A dropped connection or a timeout
-	// may be the servers' own fault, so neither is here.
+	// _noInternet is in claude's text for an API it never reached, or lost as the Mac slept. Any other
+	// dropped connection or timeout may be the servers' own fault, so neither is here.
 	_noInternet = regexp.MustCompile(
-		`\((ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN)\)$`)
+		`\((ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN|FailedToOpenSocket)\)$|` +
+			`Check your internet connection|Connection lost while your computer was asleep`)
 )
 
 const (
@@ -145,9 +146,9 @@ type bot struct {
 
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
-// waits, then fails; see end for a timer run with no internet. A run still working limit (a chat run at most _chatLimit) after the engine's
-// first message, or with no message in engine.StartLimit, is ended; the wait for an engine slot is
-// no part of that. home is where GitHub's sign-in is kept. ck says whether a run may start claude
+// waits, then fails; see end for a timer run with no internet. A run still working limit (a chat run
+// at most _chatLimit) after the engine's first message, or with no message in engine.StartLimit, is
+// ended; the wait for an engine slot is no part of that. home is where GitHub's sign-in is kept. ck says whether a run may start claude
 // at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
 	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, art *artifacts.Artifacts,

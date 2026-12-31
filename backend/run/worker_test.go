@@ -85,7 +85,7 @@ func TestEnd_rateLimit(t *testing.T) {
 
 func TestEnd_noInternet(t *testing.T) {
 	t.Parallel()
-	// claude 2.1's own words.
+	// claude 2.1's own words; the three without an E code are only read in its binary, never triggered.
 	for _, tt := range []struct {
 		message string
 		offline bool
@@ -97,6 +97,9 @@ func TestEnd_noInternet(t *testing.T) {
 		{"API Error: No internet route — check your connection or VPN (ENETDOWN)", true},
 		{"API Error: No internet route — check your connection or VPN (EHOSTUNREACH)", true},
 		{"API Error: No internet route — check your connection or VPN (EHOSTDOWN)", true},
+		{"API Error: Unable to connect to API (FailedToOpenSocket)", true},
+		{"API Error: Unable to connect to API. Check your internet connection", true},
+		{"API Error: Connection lost while your computer was asleep", true},
 		{"API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.", false},
 		{"API Error: 500 status code (no body). This is a server-side issue, usually temporary — try again in a moment.", false},
 		{"Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 8000.", false},
