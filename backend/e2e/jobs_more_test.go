@@ -731,7 +731,7 @@ func TestJobsMore(t *testing.T) {
 		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
 	})
 
-	t.Run("jobs.124 a follow-up that a reefd restart cuts off after it made a tool call is told to go on where it left off", func(t *testing.T) {
+	t.Run("jobs.124 a follow-up that a reefd restart cuts off after it made a tool call is told to go on where it left off, as is one cut off twice", func(t *testing.T) {
 		t.Parallel()
 		c, id := blockedJob(t, "TC124")
 		c.job("TC124", commits(), held())
@@ -740,6 +740,11 @@ func TestJobsMore(t *testing.T) {
 		c.jobCalled(t, "TC124", 3) // its commit is made and it waits on the model
 
 		c.r.kill(t)
+		c.job("TC124", held())
+		c.r = start(t, c.home, c.fake)
+		c.jobCalled(t, "TC124", 4)
+
+		c.r.kill(t) // again, before the resumed session's next tool call
 		c.job("TC124", finishes(_blocked))
 		c.wakes("It still needs an answer.")
 		c.r = start(t, c.home, c.fake)
@@ -748,10 +753,13 @@ func TestJobsMore(t *testing.T) {
 
 		jobIn(t, c.home, id, "needs_input")
 		reqs := c.requests("Goal: TC124")
-		if len(reqs) != 4 {
-			t.Fatalf("the job made %d model calls, want 4", len(reqs))
+		if len(reqs) != 5 {
+			t.Fatalf("the job made %d model calls, want 5", len(reqs))
 		}
-		resumed(t, userTexts(t, reqs[3]), 3, _restarted+filesRule(c.home, id))
+		for _, req := range reqs[3:] {
+			texts := userTexts(t, req)
+			equal(t, "what the restarted job is told", texts[len(texts)-1], _restarted+filesRule(c.home, id))
+		}
 	})
 
 	t.Run("jobs.111 Coding turned off while a job's session works ends it done with its report, with no push, and says why and which branch", func(t *testing.T) {

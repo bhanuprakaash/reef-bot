@@ -64,7 +64,7 @@ func (a Access) Barred(kind string) Bar {
 // Brief is what the bot hands a job, as the start tool's input.
 type Brief struct {
 	Goal           string   `json:"goal"`
-	Repo           string   `json:"repo"` // a known repo's name, or a full path; none for research
+	Repo           string   `json:"repo"` // a known repo's name, or a full or ~/ path; none for research
 	Kind           string   `json:"kind"`
 	Ref            string   `json:"ref,omitempty"`
 	PathsForbidden []string `json:"paths_forbidden,omitempty"`
@@ -280,8 +280,8 @@ func (r *Runner) check(ctx context.Context, access Access, owner []int64, b Brie
 	return r.resolve(ctx, b.Repo)
 }
 
-// resolve finds the repo a brief names: a known repo by its folder's name, or a full path to a git
-// repo. why is what the model is told when it can't be used.
+// resolve finds the repo a brief names: a known repo by its folder's name, or a full or ~/ path
+// to a git repo. why is what the model is told when it can't be used.
 func (r *Runner) resolve(ctx context.Context, name string) (repo store.Repo, why string, err error) {
 	name = strings.TrimSpace(name)
 	known, err := r.st.Repos(ctx)
