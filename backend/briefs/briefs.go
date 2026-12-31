@@ -166,7 +166,7 @@ func Lines(b store.Brief, zone string) []string {
 	case routine && b.Fired.Sub(b.Due) > _late:
 		lines = append(lines, late(b.Fired)+"; Reef wasn't running or the Mac was asleep")
 	case routine && b.Started.Sub(b.Fired) > _late:
-		why := ", behind other runs, a rate limit or no internet"
+		why := ", behind other runs, a Claude limit or outage, or no internet"
 		if b.Restarted {
 			why = "; Reef was closed for part of that time"
 		}
