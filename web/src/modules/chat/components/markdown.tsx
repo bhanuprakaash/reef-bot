@@ -75,10 +75,10 @@ export function BotText({ text }: { text: string }) {
               <a
                 target="_blank"
                 rel="noreferrer"
-                className="font-medium underline-offset-3 hover:underline"
+                className="relative pl-4.5 font-medium underline-offset-3 hover:underline"
                 {...props}
               >
-                <span className="mr-1 inline-block align-[-2px]">
+                <span className="absolute top-0.75 left-0">
                   {Logo ? <Logo size={14} /> : <Icon name="globe" size={14} />}
                 </span>
                 {props.children}

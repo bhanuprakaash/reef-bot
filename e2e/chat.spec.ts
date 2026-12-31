@@ -1276,6 +1276,25 @@ test("chat.79 a website link has its logo or a globe in place of the underline; 
   const mail = log(page).getByRole("link", { name: "mail Sam" });
   await expect(mail.locator("svg")).toHaveCount(0);
   await expect(mail).toHaveCSS("text-decoration-line", "underline");
+  // At some of these widths the link's first word starts a new line.
+  const apart = await github.evaluate((el) => {
+    const block = el.closest("p");
+    const icon = el.querySelector("svg");
+    if (!block || !icon) return ["no icon"];
+    const word = document.createRange();
+    word.selectNodeContents(el);
+    word.setStartAfter(icon.parentElement ?? icon);
+    const widths = [];
+    for (let width = 120; width <= 480; width += 4) {
+      block.style.width = `${width}px`;
+      const text = word.getClientRects()[0];
+      const at = icon.getBoundingClientRect();
+      if (at.bottom < text.top || at.top > text.bottom || at.right > text.left) widths.push(width);
+    }
+    block.style.width = "";
+    return widths;
+  });
+  expect(apart).toEqual([]);
   await page.screenshot({ path: "test-results/site-links.png" });
 });
 
