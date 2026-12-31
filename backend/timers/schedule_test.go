@@ -110,6 +110,42 @@ func TestSchedule(t *testing.T) {
 		}
 	})
 
+	t.Run("timers.72 every weekly slot has a next one, also when a clock change skips its time at midnight", func(t *testing.T) {
+		t.Parallel()
+		tests := []struct{ zone, schedule, after, want string }{
+			{"America/Havana", "sundays 00:30", "2026-03-01T00:30:00-05:00", "2026-03-07T23:30:00-05:00"},
+			{"America/Havana", "sundays 00:30", "2026-03-07T23:30:00-05:00", "2026-03-15T00:30:00-04:00"},
+			{"America/Santiago", "sundays 00:30", "2026-08-30T00:30:00-04:00", "2026-09-05T23:30:00-04:00"},
+			{"America/Santiago", "sundays 00:30", "2026-09-05T23:30:00-04:00", "2026-09-13T00:30:00-03:00"},
+			{"Atlantic/Azores", "sundays 00:30", "2026-03-22T00:30:00-01:00", "2026-03-28T23:30:00-01:00"},
+			{"Atlantic/Azores", "sundays 00:30", "2026-03-28T23:30:00-01:00", "2026-04-05T00:30:00Z"},
+			{"America/Havana", "saturdays 00:30", "2026-03-07T00:30:00-05:00", "2026-03-14T00:30:00-04:00"},
+			{"Asia/Kolkata", "sundays 00:30", "2026-03-01T00:30:00+05:30", "2026-03-08T00:30:00+05:30"},
+			{"America/New_York", "sundays 02:30", "2026-03-01T02:30:00-05:00", "2026-03-08T01:30:00-05:00"},
+			{"Europe/London", "sundays 01:30", "2026-03-22T01:30:00Z", "2026-03-29T02:30:00+01:00"},
+			{"Australia/Lord_Howe", "sundays 02:15", "2026-09-27T02:15:00+10:30", "2026-10-04T02:45:00+11:00"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.zone+" after "+tt.after, func(t *testing.T) {
+				s, err := Parse(tt.schedule)
+				if err != nil {
+					t.Fatal(err)
+				}
+				loc, err := time.LoadLocation(tt.zone)
+				if err != nil {
+					t.Fatal(err)
+				}
+				after, err := time.Parse(time.RFC3339, tt.after)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := s.Next(after, after, loc).Format(time.RFC3339); got != tt.want {
+					t.Errorf("Next = %s, want %s", got, tt.want)
+				}
+			})
+		}
+	})
+
 	t.Run("a schedule that is none of the three is refused", func(t *testing.T) {
 		t.Parallel()
 		for _, s := range []string{"", "daily 8:30", "daily 24:00", "hourly", "every 0m", "every 5", "weekdays 08:30 ", "friday 16:00", "Fridays 16:00", "fridays 4:00", "every 1441m"} {
