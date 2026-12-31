@@ -1244,7 +1244,7 @@ test("bots.38 a long name with no space is cut in the island and never widens th
   }
 });
 
-test("chat.79 a Slack link has the Slack logo and medium weight in place of the underline", async ({
+test("chat.79 a website link has its logo or a globe in place of the underline; a mail link does not", async ({
   page,
   reef,
 }) => {
@@ -1253,12 +1253,51 @@ test("chat.79 a Slack link has the Slack logo and medium weight in place of the 
   await expect(slack).toHaveAttribute("href", "https://acme.slack.com/archives/C1/p1");
   await expect(slack).toHaveAttribute("target", "_blank");
   await expect(slack.locator("svg")).toHaveCount(1);
+  await expect(slack.locator("svg")).toHaveAttribute("viewBox", "0 0 54 54");
   await expect(slack).toHaveCSS("font-weight", "500");
   await expect(slack).toHaveCSS("text-decoration-line", "none");
   const other = log(page).getByRole("link", { name: "the docs" });
-  await expect(other.locator("svg")).toHaveCount(0);
-  await expect(other).toHaveCSS("text-decoration-line", "underline");
-  await page.screenshot({ path: "test-results/slack-link.png" });
+  await expect(other.locator("svg")).toHaveCount(1);
+  await expect(other.locator("svg")).toHaveAttribute("viewBox", "0 0 24 24");
+  await expect(other.locator("svg")).toHaveCSS("color", "rgb(126, 224, 164)");
+  await expect(other).toHaveCSS("font-weight", "500");
+  await expect(other).toHaveCSS("text-decoration-line", "none");
+  const github = log(page).getByRole("link", { name: "the pull request" });
+  await expect(github).toHaveAttribute("href", "https://github.com/acme/payments-api/pull/41");
+  await expect(github).toHaveAttribute("target", "_blank");
+  await expect(github.locator("svg")).toHaveCount(1);
+  await expect(github.locator("svg")).toHaveAttribute("viewBox", "0 0 16 16");
+  await expect(github).toHaveCSS("font-weight", "500");
+  await expect(github).toHaveCSS("text-decoration-line", "none");
+  const lookalike = log(page).getByRole("link", { name: "the mirror" });
+  await expect(lookalike.locator("svg")).toHaveCount(1);
+  await expect(lookalike.locator("svg")).toHaveAttribute("viewBox", "0 0 24 24");
+  await expect(lookalike.locator("svg")).toHaveCSS("color", "rgb(126, 224, 164)");
+  await expect(lookalike).toHaveCSS("font-weight", "500");
+  await expect(lookalike).toHaveCSS("text-decoration-line", "none");
+  const mail = log(page).getByRole("link", { name: "mail Sam" });
+  await expect(mail.locator("svg")).toHaveCount(0);
+  await expect(mail).toHaveCSS("text-decoration-line", "underline");
+  // At some of these widths the link's first word starts a new line.
+  const apart = await github.evaluate((el) => {
+    const block = el.closest("p");
+    const icon = el.querySelector("svg");
+    if (!block || !icon) return ["no icon"];
+    const word = document.createRange();
+    word.selectNodeContents(el);
+    word.setStartAfter(icon.parentElement ?? icon);
+    const widths = [];
+    for (let width = 120; width <= 480; width += 4) {
+      block.style.width = `${width}px`;
+      const text = word.getClientRects()[0];
+      const at = icon.getBoundingClientRect();
+      if (at.bottom < text.top || at.top > text.bottom || at.right > text.left) widths.push(width);
+    }
+    block.style.width = "";
+    return widths;
+  });
+  expect(apart).toEqual([]);
+  await page.screenshot({ path: "test-results/site-links.png" });
 });
 
 test("chat.80 a chat at its end stays there when it narrows, and the message box is as wide as the messages", async ({
