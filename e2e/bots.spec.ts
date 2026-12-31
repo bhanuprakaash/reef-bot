@@ -1,5 +1,5 @@
-import { chromium, type Locator, type Page } from "@playwright/test";
-import { expect, type Reef, test } from "./fixtures";
+import type { Locator, Page } from "@playwright/test";
+import { expect, pressTab, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
 // lets a held reply go on. A flow makes its bots through the API, with the page's own cookie,
@@ -141,6 +141,7 @@ test("bots.13 a reply to a bot that is not open updates its row with no reload",
   reef,
 }) => {
   await open(page, reef);
+  await expect(page).toHaveURL(/\/bots\/\d+$/); // "/" goes on to the first bot
   const opened = page.url();
   const quill = await makeBot(page, reef, "Quill");
   const row = bots(page).filter({ hasText: "Quill" });
@@ -201,13 +202,13 @@ test("bots.25 hovering or keyboard-focusing the island shows a → after the nam
   await page.mouse.move(700, 400);
   await expect(arrow).toBeHidden();
 
-  await page.keyboard.press("Tab");
+  await pressTab(page);
   for (
     let i = 0;
     i < 20 && !(await island(page, "Reef").evaluate((el) => el === document.activeElement));
     i++
   ) {
-    await page.keyboard.press("Tab");
+    await pressTab(page);
   }
   await expect(island(page, "Reef")).toBeFocused();
   await expect(arrow).toBeVisible();
@@ -277,7 +278,7 @@ test("bots.41 pinned bots are tiles, three to a line, with the name cut, the dot
 
   // By the keyboard: from a tile to its menu, and Unpin makes it a row again.
   await tiles.getByRole("link", { name: "Ada" }).focus();
-  await page.keyboard.press("Tab");
+  await pressTab(page);
   await expect(page.getByRole("button", { name: "More for Ada" })).toBeFocused();
   await page.keyboard.press("Enter");
   await page.getByRole("menuitem", { name: "Unpin" }).press("Enter");
@@ -294,6 +295,7 @@ test("bots.41 pinned bots are tiles, three to a line, with the name cut, the dot
 test("bots.41 the sidebar never scrolls sideways, and a right-to-left name keeps its beginning", async ({
   page,
   reef,
+  browser,
 }) => {
   await open(page, reef);
   const arabic = "مساعد التخطيط الأسبوعي للمشاريع الكبيرة والمهام";
@@ -301,9 +303,9 @@ test("bots.41 the sidebar never scrolls sideways, and a right-to-left name keeps
     const id = await makeBot(page, reef, i % 7 === 0 ? `${arabic} ${i}` : `Bot ${i}`);
     if (i < 7) await page.request.patch(reef.api(`/api/bots/${id}`), { data: { pinned: true } });
   }
-  // The shared browser hides its scrollbars; this one shows them, as a Mac with a mouse does.
-  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-  const mouse = await browser.newPage({ viewport: { width: 1000, height: 640 } });
+  // The shared Chromium hides its scrollbars; this one shows them, as a Mac with a mouse does.
+  const withBars = await browser.browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const mouse = await withBars.newPage({ viewport: { width: 1000, height: 640 } });
   await mouse.context().addCookies(await page.context().cookies());
   await mouse.goto(page.url());
   const nav = mouse.getByRole("navigation", { name: "Bots" });
@@ -317,7 +319,8 @@ test("bots.41 the sidebar never scrolls sideways, and a right-to-left name keeps
     bar: el.offsetWidth - el.clientWidth,
     beyond: el.scrollWidth - el.clientWidth,
   }));
-  expect(size.bar).toBeGreaterThan(0);
+  // Playwright's WebKit lays its bars over the page: they take no width.
+  expect(size.bar > 0).toBe(browser.browserType().name() === "chromium");
   expect(size.beyond).toBe(0);
   await mouse.screenshot({ path: "test-results/bots-pinned-scrollbar.png" });
 
@@ -331,7 +334,7 @@ test("bots.41 the sidebar never scrolls sideways, and a right-to-left name keeps
   await mouse.mouse.wheel(0, 2000);
   await mouse.waitForTimeout(200);
   await mouse.screenshot({ path: "test-results/bots-rows-rtl.png" });
-  await browser.close();
+  await withBars.close();
 });
 
 test("bots.42 with 15 bots pinned the menu says so and pins no more, until one is unpinned", async ({
@@ -414,7 +417,7 @@ test("bots.27 tabbing through the sidebar shows a visible focus ring on each row
 
   const rings: string[] = [];
   for (let i = 0; i < 8; i++) {
-    await page.keyboard.press("Tab");
+    await pressTab(page);
     const ring = await page.evaluate(() => {
       const el = document.activeElement;
       if (!el?.closest('nav[aria-label="Bots"]') || el.tagName !== "A") return "";
@@ -567,6 +570,10 @@ test("bots.31 the New bot dialog's Model menu lists three models, Escape closes 
   await page.keyboard.press("Escape");
   await expect(modal(page).getByRole("menu")).toHaveCount(0);
   await expect(modal(page)).toBeVisible();
+
+  await modal(page).getByRole("button", { name: "Model: Sonnet" }).click();
+  await modal(page).getByRole("heading", { name: "New bot" }).click();
+  await expect(modal(page).getByRole("menu")).toHaveCount(0);
 
   await modal(page).getByRole("button", { name: "Model: Sonnet" }).click();
   await modal(page).getByRole("menuitemradio", { name: "Opus" }).click();

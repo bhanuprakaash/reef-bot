@@ -691,7 +691,7 @@ func TestUI(t *testing.T) {
 			return []fakeapi.Reply{{Text: "Hi."}, {Text: "Hi again."}}
 		}},
 	}
-	// Each flow runs its own reefd and Chromium, so at most half the cores' worth run at once. A
+	// Each flow runs its own reefd and browser, so at most half the cores' worth run at once. A
 	// flow that starts jobs takes two slots: its jobs, verifiers and wakes each start a claude, and a
 	// job's end must reach the chat within one wait. The lock makes taking two slots one step.
 	slots := make(chan struct{}, max(2, runtime.NumCPU()/2))
@@ -849,7 +849,13 @@ func TestUI(t *testing.T) {
 		}()
 	}
 	decided.Wait()
-	ui.play(t, cap(slots))
+	workers := cap(slots)
+	if os.Getenv("REEF_BROWSER") == "webkit" {
+		// Some of GitHub's Macs are half as fast as others. There two flows at once in WebKit ran past
+		// their limits, and the nightly run can take longer.
+		workers = 1
+	}
+	ui.play(t, workers)
 	running.Wait()
 }
 

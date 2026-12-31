@@ -1,5 +1,5 @@
-import { chromium, type Locator, type Page } from "@playwright/test";
-import { expect, type Reef, test } from "./fixtures";
+import type { Locator, Page } from "@playwright/test";
+import { expect, pressTab, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
 // open, no model). profile.7 finds loops.md and done.md in Reef's memory folder. A flow makes its
@@ -643,7 +643,7 @@ test("profile.13 the arrow keys, Home and End move between the tabs and open the
     await expect(tab(name)).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("tabpanel", { name })).toBeVisible();
   }
-  await page.keyboard.press("Tab");
+  await pressTab(page);
   await expect(page.getByRole("tablist").locator(":focus")).toHaveCount(0);
 });
 
@@ -672,9 +672,10 @@ test("profile.14 a tab whose list can't load says so, with Try again", async ({ 
 
 test("profile.15 the name row and the tabs stay in place while a tab scrolls under them, each tab opens at its own top, and 300 artifacts load 50 at a time with frames only for those on screen", async ({
   reef,
+  browser,
 }) => {
-  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-  const page = await browser.newPage({ viewport: { width: 1000, height: 560 } });
+  const withBars = await browser.browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await withBars.newPage({ viewport: { width: 1000, height: 560 } });
   await open(page, reef);
   const id = await botId(page, reef);
   const persona = Array.from({ length: 60 }, (_, i) => `- Rule ${i}`).join("\n");
@@ -726,5 +727,5 @@ test("profile.15 the name row and the tabs stay in place while a tab scrolls und
   await page.screenshot({ path: "test-results/profile-pinned.png" });
   await page.getByRole("tab", { name: "General" }).click();
   expect(await scrolled()).toBe(0);
-  await browser.close();
+  await withBars.close();
 });

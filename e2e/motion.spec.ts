@@ -30,7 +30,8 @@ async function watch(page: Page) {
         window.seen.push({
           property: (a as CSSTransition).transitionProperty ?? (a as CSSAnimation).animationName,
           duration: Number(effect.getTiming().duration),
-          pseudo: effect.pseudoElement ?? "",
+          // Null for the element itself. WebKit gives "" for its backdrop.
+          pseudo: effect.pseudoElement === "" ? "::backdrop" : (effect.pseudoElement ?? ""),
           text: el.textContent ?? "",
           tag: el.tagName,
           from: String((effect.getKeyframes()[0] as { transform?: string }).transform ?? ""),

@@ -1,4 +1,4 @@
-import { chromium, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { expect, type Reef, test } from "./fixtures";
 
 // The replies are scripted in backend/e2e/ui_test.go. reef.release()
@@ -1302,10 +1302,11 @@ test("chat.79 a website link has its logo or a globe in place of the underline; 
 
 test("chat.80 a chat at its end stays there when it narrows, and the message box is as wide as the messages", async ({
   reef,
+  browser,
 }) => {
-  // The shared browser hides its scrollbars; this one shows them, as a Mac with a mouse does.
-  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-  const page = await browser.newPage({ viewport: { width: 1032, height: 744 } });
+  // The shared Chromium hides its scrollbars; this one shows them, as a Mac with a mouse does.
+  const withBars = await browser.browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await withBars.newPage({ viewport: { width: 1032, height: 744 } });
   await open(page, reef);
   await atBottom(page);
   await page.getByRole("button", { name: "Show side panel" }).click();
@@ -1331,7 +1332,7 @@ test("chat.80 a chat at its end stays there when it narrows, and the message box
   await scrollUp(page, 200);
   await page.setViewportSize({ width: 860, height: 600 });
   await expect(page.getByRole("button", { name: "Go to the newest message" })).toBeVisible();
-  await browser.close();
+  await withBars.close();
 });
 
 test("chat.80 a scroll in the same moment as a resize counts: at the end it stays there, scrolled up it is left", async ({
@@ -1371,9 +1372,10 @@ test("chat.80 a scroll in the same moment as a resize counts: at the end it stay
 
 test("chat.81 switching bots with the side panel open moves the message box and the panel in no frame", async ({
   reef,
+  browser,
 }) => {
-  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const withBars = await browser.browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await withBars.newPage({ viewport: { width: 1280, height: 800 } });
   await open(page, reef);
   await page.request.post(reef.api("/api/bots"), { data: { name: "Scout" } });
   const nav = page.getByRole("navigation", { name: "Bots" });
@@ -1410,5 +1412,5 @@ test("chat.81 switching bots with the side panel open moves the message box and 
   expect(new Set(seen.map((f) => f.path)).size).toBe(2);
   expect([...new Set(seen.map((f) => f.box))]).toHaveLength(1);
   expect([...new Set(seen.map((f) => f.panel))]).toHaveLength(1);
-  await browser.close();
+  await withBars.close();
 });

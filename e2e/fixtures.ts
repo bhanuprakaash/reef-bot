@@ -1,4 +1,4 @@
-import { test as base, expect, type Locator } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
 export type Reef = {
   url: string;
@@ -59,3 +59,11 @@ export { expect };
 // before that is a hair too small. A click's own wait can end just short of it.
 export const opened = (dialog: Locator) =>
   dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+
+// pressTab goes to the next control as Tab does in the Mac app, whose window has WebKit's
+// tabFocusesLinks on. Playwright's WebKit has it off: there Tab stops only at fields, and Option+Tab
+// at everything.
+export const pressTab = (page: Page) =>
+  page.keyboard.press(
+    page.context().browser()?.browserType().name() === "webkit" ? "Alt+Tab" : "Tab",
+  );

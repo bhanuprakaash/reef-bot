@@ -3,7 +3,8 @@
 # uncommitted and untracked files. A file under a folder with a behaviours.md selects that file's
 # id prefixes; a test file selects the ids it claims; shared code, or a file no feature owns, selects
 # everything; docs, and .md or .html files at the root (notes, guides), select nothing. CI runs
-# every suite on each PR, so a miss here is caught there.
+# these suites whole on each PR, so a miss here is caught there. The finished app's two (mac-app.yml)
+# never run from here.
 # Usage: scripts/affected [--list | --quick]
 #   --list   print what would run, run nothing
 #   --quick  the Stop hook's subset: untagged tests only (no ui, jobs or sandbox), each run limited

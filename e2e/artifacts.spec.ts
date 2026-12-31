@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { chromium, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { expect, opened, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts each flow (owner named Sam, the seeded Reef bot
@@ -171,8 +171,13 @@ test("art.29 closing an artifact takes one step back to where it was opened, wit
 test("art.9 an HTML artifact runs in a sealed frame with no fetches and no access to Reef; the dialog fits the window and the page scrolls inside", async ({
   page,
   reef,
+  browserName,
 }) => {
   await open(page, reef);
+  await page.evaluate(() => {
+    // biome-ignore lint/suspicious/noDocumentCookie: a cookie of Reef's that a script can read
+    document.cookie = "reefs=own";
+  });
   await toArtifact(page, "dashboard.html");
   const frame = page.locator("iframe[title=Page]");
   await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
@@ -180,7 +185,8 @@ test("art.9 an HTML artifact runs in a sealed frame with no fetches and no acces
   await expect(inside.locator("#out li")).toHaveText([
     "chart: function",
     "origin: null",
-    "cookie: SecurityError",
+    // Chromium refuses the read; WebKit gives no cookies.
+    browserName === "webkit" ? "cookie: none" : "cookie: SecurityError",
     "parent: SecurityError",
     "fetch: blocked",
     "image: blocked",
@@ -355,6 +361,7 @@ const previewOf = (page: Page, name: RegExp) =>
 test("art.31 an artifact's card draws the file as its dialog does, or its type when it can't", async ({
   page,
   reef,
+  browser,
 }) => {
   await open(page, reef);
   await page.getByRole("link", { name: "Open Reef's profile" }).click();
@@ -404,8 +411,8 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   await expect(page).toHaveURL(pageUrl("dashboard.html"));
 
   // Scrollbars that always show, as a Mac's do with a mouse: the page on a card has none.
-  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-  const wide = await browser.newPage();
+  const withBars = await browser.browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const wide = await withBars.newPage();
   await open(wide, reef);
   await wide.getByRole("link", { name: "Open Reef's profile" }).click();
   await wide.getByRole("tab", { name: "Artifacts" }).click();
@@ -415,7 +422,7 @@ test("art.31 an artifact's card draws the file as its dialog does, or its type w
   const root = tall.locator("iframe").contentFrame().locator("html");
   await expect(root.locator("p").first()).toBeVisible();
   expect(await root.evaluate((el) => innerWidth - el.clientWidth)).toBe(0);
-  await browser.close();
+  await withBars.close();
 });
 
 test("art.33 a page on a card loads only while the card is on screen", async ({ page, reef }) => {
