@@ -3,6 +3,8 @@ package run
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"reefbot/engine"
 	"reefbot/jobs"
 	"reefbot/prompt"
+	"reefbot/skills"
 	"reefbot/store"
 )
 
@@ -82,6 +85,60 @@ func TestEnd_rateLimit(t *testing.T) {
 		t.Fatalf("a chat run waits out a rate limit: %v", err)
 	}
 	release()
+}
+
+func TestEnd_offlineWait(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.71 the tries of an offline routine note its missing skill once, and it no longer waits for a limit", func(t *testing.T) {
+		t.Parallel()
+		wk, id := worker(t)
+		b := newBot(wk, id)
+		wk.waits, wk.bots = []time.Duration{0}, map[int64]*bot{id: b}
+		wk.skills = skills.New(t.TempDir(), wk.log)
+		// The chat lists the notices since its oldest message.
+		if err := wk.store.AddMessage(t.Context(), id, "m1", "hello"); err != nil {
+			t.Fatal(err)
+		}
+		r, err := wk.store.CreateRoutine(t.Context(), id, store.NewRoutine{
+			Name: "Standup", Schedule: "daily 09:00", Prompt: "Read.", Skills: []string{"gone"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wk.store.RunNow(t.Context(), id, r.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		outcomes := []string{}
+		for try := range 4 {
+			c, err := wk.store.Claim(t.Context(), id, store.KindTimer)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v, want the fire", c, err)
+			}
+			if said, err := wk.said(t.Context(), b, c); err != nil || !strings.Contains(said, "which is gone or broken") {
+				t.Errorf("the run is told %q, %v, want the missing skill", said, err)
+			}
+			if try == 0 {
+				err = wk.store.Defer(t.Context(), c.RunID, store.Wait{Until: time.Now(), Reason: _rateLimit})
+			} else {
+				err = wk.end(t.Context(), c, &engine.APIError{Kind: "server_error",
+					Message: "API Error: Unable to connect to API (FailedToOpenSocket)"})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := wk.store.Routine(t.Context(), id, "Standup")
+			if err != nil {
+				t.Fatal(err)
+			}
+			outcomes = append(outcomes, got.LastOutcome)
+		}
+		if want := []string{"waiting", "", "", ""}; !slices.Equal(outcomes, want) {
+			t.Errorf("last outcomes %q after a limit and three offline tries, want %q", outcomes, want)
+		}
+		chat, err := wk.store.Chat(t.Context(), id, 10)
+		if err != nil || len(chat.Notices) != 2 {
+			t.Errorf("notices %+v, %v, want one from the limited try and one from the offline ones", chat.Notices, err)
+		}
+	})
 }
 
 func TestEnd_noInternet(t *testing.T) {

@@ -262,8 +262,8 @@ const _asTold = `concat_ws(char(10) || char(10),
 // gives back every earlier one too: the limit on tries is for a run that takes reefd down, which
 // one that ended in a wait did not, and quits in a long outage would add up to it. ServerError adds
 // one to the events' server-error waits. With neither it nor Offline set, a routine's last outcome
-// becomes waiting, which the owner reads as Claude's limit. Offline is recorded on a timer event
-// until its next wait or BackOnline.
+// becomes waiting, which the owner reads as Claude's limit; Offline clears one left by a limit before
+// it. Offline is recorded on a timer event until its next wait or BackOnline.
 type Wait struct {
 	Until       time.Time
 	Reason      string // the run's error
@@ -1502,7 +1502,15 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 		if err != nil || !posts {
 			return err
 		}
-		if !w.ServerError && !w.Offline {
+		switch {
+		case w.Offline:
+			_, err = tx.ExecContext(ctx, `UPDATE timers SET last_outcome = NULL, last_outcome_at = NULL
+				WHERE last_outcome = ? AND id =
+				(SELECT payload->>'timer' FROM events WHERE run_id = ? AND source = 'timer')`, _waiting, runID)
+			if err != nil {
+				return fmt.Errorf("clear outcome: %w", err)
+			}
+		case !w.ServerError:
 			if err := setOutcome(ctx, tx, runID, _waiting); err != nil {
 				return err
 			}
