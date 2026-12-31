@@ -30,7 +30,7 @@ lives with the evals, not here.
 - `briefs.22` Two routines reading the same source keep their own bookmarks: a clean read by one leaves the other reading from its own last brief.
 - `briefs.30` A channel read back to its `oldest` and paged to the end moves that routine's `slack:<channel>` bookmark to the run's start; a channel left half read keeps its own; other routines' bookmarks don't move; a failed source moves none.
 - `briefs.31` A bookmark older than 7 days reads from 7 days before the run's start, and the brief has the status line "Slack had messages from more than 7 days ago; I skipped those." after the half-read line; a run that tells nothing still leaves a brief with just that line.
-- `briefs.36` A routine's brief posts at commit only if the routine still exists and is not paused, or the fire was a Run now; otherwise the run leaves no brief, no outcome, no bookmark move and no ledger write. A deleted routine never posts. A failed run of such a routine posts nothing either. A follow-up is not guarded.
+- `briefs.36` A routine's brief posts at commit only if the routine still exists and is not paused, or the fire was a Run now; otherwise the run leaves no brief, no outcome, no bookmark move and no ledger write. A deleted routine never posts, also when a new routine has its id. A failed run of such a routine posts nothing either. A follow-up is not guarded.
 
 ## Failed and half reads
 

@@ -43,6 +43,8 @@ var (
 	ErrNoTimer = errors.New("no such timer")
 	// ErrRoutineName is returned when the bot already has a routine of that name, in any case.
 	ErrRoutineName = errors.New("the bot already has a routine of that name")
+	// ErrFollowupOver is returned by a cancel of a follow-up whose run started, or that was cancelled.
+	ErrFollowupOver = errors.New("the follow-up already ran or was cancelled")
 )
 
 // Timer is a routine or a follow-up.
@@ -252,12 +254,27 @@ func updateRoutine(ctx context.Context, tx *sql.Tx, botID, id int64, p RoutinePa
 }
 
 // DeleteTimer removes the bot's routine, or cancels its follow-up: it keeps its row and has no next
-// slot. ErrNoTimer when the bot has none by this id.
+// slot. ErrNoTimer when the bot has none by this id. ErrFollowupOver, with nothing changed, when the
+// follow-up has no next slot and no fire waiting.
 func (s *Store) DeleteTimer(ctx context.Context, botID, id int64) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return deleteTimer(ctx, tx, botID, id) })
 }
 
 func deleteTimer(ctx context.Context, tx *sql.Tx, botID, id int64) error {
+	var fired bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM timers
+		WHERE bot_id = ? AND id = ? AND kind = ? AND next_run_at IS NULL)`,
+		botID, id, api.TimerFollowup).Scan(&fired)
+	if err != nil {
+		return fmt.Errorf("find follow-up: %w", err)
+	}
+	queued, err := hasQueued(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if fired && !queued {
+		return ErrFollowupOver
+	}
 	if err := dropQueued(ctx, tx, id); err != nil {
 		return err
 	}
@@ -266,8 +283,19 @@ func deleteTimer(ctx context.Context, tx *sql.Tx, botID, id int64) error {
 	if err != nil {
 		return fmt.Errorf("delete routine: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n > 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
 		return err
+	}
+	if n > 0 {
+		// The next timer made can get this id, so a run still going must know its own routine is gone.
+		_, err = tx.ExecContext(ctx, `UPDATE events SET payload = json_set(payload, '$.deleted', json('true'))
+			WHERE source = 'timer' AND payload->>'timer' = ?
+			AND run_id IN (SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL)`, id, botID)
+		if err != nil {
+			return fmt.Errorf("mark deleted routine's run: %w", err)
+		}
+		return nil
 	}
 	res, err = tx.ExecContext(ctx, `UPDATE timers SET next_run_at = NULL, updated_at = ?
 		WHERE bot_id = ? AND id = ? AND kind = ?`, nowMs(), botID, id, api.TimerFollowup)
@@ -447,7 +475,9 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 // botTimers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 func botTimers(ctx context.Context, tx *sql.Tx, botID int64) ([]Timer, error) {
 	return timers(ctx, tx, `WHERE bot_id = ? AND kind <> 'system'
-		AND (kind = 'routine' OR next_run_at IS NOT NULL)
+		AND (kind = 'routine' OR next_run_at IS NOT NULL OR EXISTS (SELECT 1 FROM events e
+			WHERE e.bot_id = timers.bot_id AND e.run_id IS NULL AND e.source = 'timer'
+			AND e.payload->>'timer' = timers.id))
 		ORDER BY kind = 'followup', (CASE kind WHEN 'routine' THEN name END) COLLATE NOCASE,
 		next_run_at`, botID)
 }
@@ -699,6 +729,9 @@ func hasQueued(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
 	return queued, nil
 }
 
+// _dropped is the error of the run dropQueued ends a fire on. Undo tells by it a fire that never ran.
+const _dropped = "its timer was paused or deleted"
+
 // dropQueued ends the timer's fires its bot hasn't claimed, for a timer deleted, cancelled or
 // paused: none of them may run after. They end on a run that is already over rather than being
 // deleted, since a fire put back by a rate limit or a restart keeps what its earlier try made.
@@ -706,8 +739,8 @@ func dropQueued(ctx context.Context, tx *sql.Tx, timerID int64) error {
 	const queued = `source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`
 	now := nowMs()
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at, error, kind)
-		SELECT bot_id, ?, ?, 'its timer was paused or deleted', 'timer' FROM events WHERE `+queued+`
-		LIMIT 1`, now, now, timerID)
+		SELECT bot_id, ?, ?, ?, 'timer' FROM events WHERE `+queued+`
+		LIMIT 1`, now, now, _dropped, timerID)
 	if err != nil {
 		return fmt.Errorf("drop queued fires: %w", err)
 	}

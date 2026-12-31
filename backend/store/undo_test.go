@@ -517,6 +517,10 @@ func TestUndoTimer_followup(t *testing.T) {
 		}, "it already ran"},
 		{"that was cancelled", func(t *testing.T, h *undoHome, id int64) { h.remove(t, id) },
 			"it was cancelled since"},
+		{"cancelled while its fire waited", func(t *testing.T, h *undoHome, id int64) {
+			h.fire(t, time.Now())
+			h.remove(t, id)
+		}, "it was cancelled since"},
 	} {
 		t.Run("home.20 undoing a follow-up "+tt.name+" is refused and writes nothing", func(t *testing.T) {
 			t.Parallel()

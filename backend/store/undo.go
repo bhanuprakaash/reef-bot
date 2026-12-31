@@ -277,9 +277,9 @@ func insertImage(ctx context.Context, tx *sql.Tx, botID int64, was *timerImage, 
 func dropFollowup(ctx context.Context, tx *sql.Tx, t *timerImage) (why string, err error) {
 	var ran bool
 	// A delete frees the id for a later timer, so an event older than this one is another's.
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE source = 'timer'
-		AND run_id IS NOT NULL AND payload->>'timer' = ? AND created_at >= ?)`, t.ID, t.CreatedAt).
-		Scan(&ran)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events e JOIN runs r ON r.id = e.run_id
+		WHERE e.source = 'timer' AND r.error IS NOT ? AND e.payload->>'timer' = ? AND e.created_at >= ?)`,
+		_dropped, t.ID, t.CreatedAt).Scan(&ran)
 	if err != nil {
 		return "", fmt.Errorf("find its run: %w", err)
 	}

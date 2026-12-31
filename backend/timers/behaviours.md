@@ -86,3 +86,5 @@ lives with the evals, not here.
 - `timers.65` A `set_routine` that replaces an existing routine's instructions makes no card when its run was not shown that routine's: it is answered once with them as they are, so what the owner didn't ask to change stays word for word. After that answer, or `list_timers`, new instructions make a card.
 - `timers.66` A follow-up the bot cancels with `cancel_followup` leaves the notice "Cancelled follow-up: <name>" in the chat, which opens nothing; a call that cancels none (it already ran, an unknown id, a routine) leaves no notice.
 - `timers.67` After an outside read, or in a run with no owner's message, `set_routine` makes a routine card and writes nothing; the card shows a new routine, old → new, paused, removed or renamed.
+- `timers.68` `cancel_followup` cancels a follow-up that is due and still waits to run (behind another timer run, a rate limit or a server error): it never posts; once its run has started it answers that it already ran, and the API refuses to cancel it (409).
+- `timers.69` A follow-up that is due stays listed until its run starts, in `list_timers` and `<timers>` as "due, waiting its turn".

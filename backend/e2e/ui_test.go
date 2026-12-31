@@ -389,6 +389,7 @@ func TestUI(t *testing.T) {
 		{"panel.3", nil},
 		{"panel.4", nil},
 		{"panel.6", nil},
+		{"panel.7", nil},
 		{"jobs.82", nil},
 		{"panel.5", func(chan struct{}) []fakeapi.Reply {
 			set := fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__timers__schedule_followup",

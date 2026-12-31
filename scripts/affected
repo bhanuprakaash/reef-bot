@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-}
 
-shared='^(Makefile|scripts/|backend/(go\.(mod|sum)|store|protocol|api|engine|internal|server|cmd|prompt)/|engine/|web/src/(components|app|lib|utils|types)/|web/src/[^/]+$|e2e/(package\.json|playwright\.config\.ts|tsconfig\.json|[a-z]+\.ts)$|(package\.json|bun\.lock))'
+shared='^(Makefile|scripts/|backend/(go\.(mod|sum)|store|protocol|api|engine|internal|server|cmd|prompt)/|backend/run/(compose|policy|pool)\.go$|engine/|web/src/(components|app|lib|utils|types)/|web/src/[^/]+$|e2e/(package\.json|playwright\.config\.ts|tsconfig\.json|[a-z]+\.ts)$|(package\.json|bun\.lock))'
 ignored='(^docs/|^\.github/|^\.claude/|\.gitignore$|^[^/]+\.(md|html)$)'
 
 base=${BASE:-$(git merge-base HEAD origin/main)}

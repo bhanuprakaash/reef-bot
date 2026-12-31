@@ -71,7 +71,8 @@
 //	                               schedule that is none of the three, or a name the bot has
 //	PATCH /api/bots/{bot}/timers/{timer}  UpdateRoutine -> 200 Timer; 400 as above; 404
 //	DELETE /api/bots/{bot}/timers/{timer} deletes a routine with its bookmarks, or cancels a
-//	                               follow-up -> 204; 404
+//	                               follow-up -> 204; 404; 409 for a follow-up that already ran or was
+//	                               cancelled
 //	POST /api/bots/{bot}/timers/{timer}/run  Run now: one run of the routine at once, its next slot
 //	                               unchanged -> 202; 404
 //	GET  /api/bots/{bot}/memory?file=<name>  MemoryText of one of the bot's own files the snapshot
@@ -345,7 +346,9 @@ type Timer struct {
 	Schedule string `json:"schedule"`
 	Prompt   string `json:"prompt"`
 	Paused   bool   `json:"paused"`
-	Next     *int64 `json:"next"` // unix ms of its next run; null when paused
+	// Next is its next run, in unix ms; null when paused, and for a follow-up that is due and waits to
+	// run.
+	Next *int64 `json:"next"`
 	// Skills are the names of the bot's skills its run gets in its first message.
 	Skills []string `json:"skills"`
 	// LastOutcome is how its latest fire ended: told, quiet, skipped, failed or waiting; "" before

@@ -839,8 +839,8 @@ func timerID(r *http.Request) int64 {
 }
 
 // fail answers err: run.ErrInvalid is a 400, run.ErrNoBot, run.ErrNoCard, run.ErrNoTimer,
-// run.ErrNoSkill, run.ErrNoRepo, run.ErrNoJob, run.ErrNoArtifact and run.ErrNoFile a 404, run.ErrOwnerSet a
-// 409, anything else a 500.
+// run.ErrNoSkill, run.ErrNoRepo, run.ErrNoJob, run.ErrNoArtifact and run.ErrNoFile a 404, run.ErrOwnerSet,
+// run.ErrChanged and run.ErrFollowupOver a 409, anything else a 500.
 func fail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, run.ErrInvalid):
@@ -849,7 +849,7 @@ func fail(w http.ResponseWriter, err error) {
 		errors.Is(err, run.ErrNoSkill), errors.Is(err, run.ErrNoRepo), errors.Is(err, run.ErrNoJob),
 		errors.Is(err, run.ErrNoArtifact), errors.Is(err, run.ErrNoFile):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, run.ErrOwnerSet), errors.Is(err, run.ErrChanged):
+	case errors.Is(err, run.ErrOwnerSet), errors.Is(err, run.ErrChanged), errors.Is(err, run.ErrFollowupOver):
 		writeError(w, http.StatusConflict, err)
 	default:
 		writeError(w, http.StatusInternalServerError, err)
