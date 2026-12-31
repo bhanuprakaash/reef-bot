@@ -283,8 +283,19 @@ func deleteTimer(ctx context.Context, tx *sql.Tx, botID, id int64) error {
 	if err != nil {
 		return fmt.Errorf("delete routine: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n > 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
 		return err
+	}
+	if n > 0 {
+		// The next timer made can get this id, so a run still going must know its own routine is gone.
+		_, err = tx.ExecContext(ctx, `UPDATE events SET payload = json_set(payload, '$.deleted', json('true'))
+			WHERE source = 'timer' AND payload->>'timer' = ?
+			AND run_id IN (SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL)`, id, botID)
+		if err != nil {
+			return fmt.Errorf("mark deleted routine's run: %w", err)
+		}
+		return nil
 	}
 	res, err = tx.ExecContext(ctx, `UPDATE timers SET next_run_at = NULL, updated_at = ?
 		WHERE bot_id = ? AND id = ? AND kind = ?`, nowMs(), botID, id, api.TimerFollowup)
