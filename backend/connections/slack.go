@@ -67,9 +67,7 @@ func (r SlackRecord) tokens() (string, string, time.Time) {
 	return r.AccessToken, r.RefreshToken, r.ExpiresAt
 }
 
-func (r SlackRecord) lost() SlackRecord {
-	return SlackRecord{ClientID: r.ClientID, Team: r.Team, User: r.User}
-}
+func (r SlackRecord) lost() SlackRecord { return SlackRecord{ClientID: r.ClientID, Team: r.Team} }
 
 // ReadSlack returns the record kept for home, the zero record when there is none.
 func ReadSlack(home string) (SlackRecord, error) {
