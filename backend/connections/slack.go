@@ -147,8 +147,11 @@ func (c *Connections) addSlack(ctx context.Context, run *Run) {
 	})
 	run.Disallowed = slices.Clone(_writes)
 	c.mu.Lock()
-	rec, _ := ReadSlack(c.home) // token has just read it; a failed read only leaves the address out
+	rec, err := ReadSlack(c.home)
 	c.mu.Unlock()
+	if err != nil {
+		c.log.Warn("Slack's address not available to a run", "err", err)
+	}
 	run.SlackURL = rec.URL
 }
 

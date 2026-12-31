@@ -69,7 +69,7 @@ func TestSlackSignInWindow(t *testing.T) {
 }
 
 func TestSlackAddress(t *testing.T) {
-	t.Run("slack.22 a run has the address through a token refresh, and none from a sign-in kept without one", func(t *testing.T) {
+	t.Run("slack.22 a refresh keeps the address, a sign-in kept without one gives none, and a new sign-in replaces it", func(t *testing.T) {
 		c, _, home := signedIn(t, fakeslack.Config{SignInLife: 30 * time.Minute})
 
 		run := c.ForRun(context.Background(), []string{Slack})
@@ -88,6 +88,18 @@ func TestSlackAddress(t *testing.T) {
 		}
 		if run := c.ForRun(context.Background(), []string{Slack}); run.Tokens[Slack] != "xoxe.xoxp-2" || run.SlackURL != "" {
 			t.Errorf("the run has token %q and address %q, want Slack and no address", run.Tokens[Slack], run.SlackURL)
+		}
+
+		rec.URL = "https://other.slack.com"
+		if err := writeSlack(home, rec); err != nil {
+			t.Fatal(err)
+		}
+		state, code := atSlack(t, c)
+		if err := c.CompleteSlack(context.Background(), state, code, ""); err != nil {
+			t.Fatal(err)
+		}
+		if run := c.ForRun(context.Background(), []string{Slack}); run.SlackURL != "https://example.slack.com" {
+			t.Errorf("after a sign-in to another workspace the run has address %q, want https://example.slack.com", run.SlackURL)
 		}
 	})
 }

@@ -13,8 +13,8 @@
 // refresh token is single use, so a reused or unknown one gets invalid_refresh_token, as does every
 // refresh with Config.BadRefresh. Tokens are xoxe.xoxp-1, -2, … with refresh tokens xoxe-1-1, -2, …;
 // an earlier access token stays good after a refresh, as Slack's does. POST /api/auth.test answers
-// the team Team for a token the fake issued and still accepts, and token_revoked or invalid_auth for
-// any other. Revoke makes every token issued so far one Slack no longer accepts. The MCP server
+// the team Team, its address and the owner's user id for a token the fake issued and still accepts,
+// and token_revoked or invalid_auth for any other. Revoke makes every token issued so far one Slack no longer accepts. The MCP server
 // answers 401 to a bearer token it doesn't accept, which claude reports as failed, not needs-auth,
 // because the server's config holds a static Authorization header. Arrive adds a message while a
 // test runs, as one that came in from someone else.

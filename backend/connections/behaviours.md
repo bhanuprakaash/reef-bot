@@ -25,7 +25,7 @@ lives with the evals, not here.
 - `slack.19` A due token is refreshed before a run, once for all who need it. A token or refresh that Slack rejects, also because the owner's Slack app is gone, drops the sign-in, and the next chat reply gets the sign-in line, once, also when a routine found it.
 - `slack.20` Sign out deletes the token; the bots keep their Slack switch.
 - `slack.21` The Client ID is the owner's: what isn't one is refused with nothing opened or logged, and none given or stored asks for one. Sign in again and a refresh use the stored one. Signed out, Slack's link creates an app with exactly the scopes the sign-in asks for.
-- `slack.22` A bot with Slack has the workspace's address for message links in `<known>` from its first message, as Slack gave it at the sign-in.
+- `slack.22` A bot with Slack has the workspace's address for message links in `<known>` from its first message, as Slack gave it at the sign-in. A token refresh keeps it, and a sign-in to another workspace changes it. A sign-in with none gives no line.
 
 ## GitHub
 
