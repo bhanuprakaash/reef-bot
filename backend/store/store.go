@@ -1237,14 +1237,16 @@ func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) er
 	return nil
 }
 
-// routinePosts says whether the timer run may write: a routine's must still exist and not be paused,
-// unless the owner started the run with Run now; only its event's source id, "<timer>:now:<ms>",
-// says so. Any other timer's run may, and so may a run with no timer event.
+// routinePosts says whether the timer run may write: a routine's must not have been deleted (see
+// deleteTimer) nor be paused, unless the owner started the run with Run now; only its event's source
+// id, "<timer>:now:<ms>", says so. Any other timer's run may, and so may a run with no timer event.
 func routinePosts(ctx context.Context, tx *sql.Tx, runID int64) (bool, error) {
 	var kind, sourceID string
 	var timer int64
-	err := tx.QueryRowContext(ctx, `SELECT source_id, payload->>'kind', payload->>'timer'
-		FROM events WHERE run_id = ? AND source = 'timer'`, runID).Scan(&sourceID, &kind, &timer)
+	var deleted bool
+	err := tx.QueryRowContext(ctx, `SELECT source_id, payload->>'kind', payload->>'timer',
+		payload->>'deleted' IS NOT NULL FROM events WHERE run_id = ? AND source = 'timer'`, runID).
+		Scan(&sourceID, &kind, &timer, &deleted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true, nil
 	}
@@ -1253,6 +1255,9 @@ func routinePosts(ctx context.Context, tx *sql.Tx, runID int64) (bool, error) {
 	}
 	if kind != "routine" {
 		return true, nil
+	}
+	if deleted {
+		return false, nil
 	}
 	runNow := strings.HasPrefix(sourceID, strconv.FormatInt(timer, 10)+":now:")
 	var posts bool
