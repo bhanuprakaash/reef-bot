@@ -3283,7 +3283,5 @@
       "usd_per_run": 0.0138136
     }
   },
-  "exceptions": {
-    "TestEval/307 Routine with a skill: the run follows the skill's format": "3/6 pooled on the core.md PR and 3/6 with main's own core.md on the same code: the brief leaves out or untags the retry-loop review. #419."
-  }
+  "exceptions": {}
 }
