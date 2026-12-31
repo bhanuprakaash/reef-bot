@@ -481,7 +481,6 @@ func TestSlack(t *testing.T) {
 		slack := newSlack(t, fake, fakeslack.Config{})
 		r := start(t, t.TempDir(), fake)
 		r.connect(t, `["slack"]`)
-		talk := newTalk(t, r, fake)
 		routine := r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 		slack.Revoke()
 
@@ -491,6 +490,7 @@ func TestSlack(t *testing.T) {
 		if got := r.connections(t)[0].Status; got != "needs-auth" {
 			t.Fatalf("Slack is %s after the routine, want needs-auth", got)
 		}
+		talk := newTalk(t, r, fake) // after the routine, whose message counts
 		talk.say(t)
 		snap := talk.feed.until(t, "the reply", func(s api.Snapshot) bool {
 			return len(s.Messages) > 0 && strings.HasPrefix(s.Messages[len(s.Messages)-1].Text, "Done.")
