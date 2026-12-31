@@ -34,7 +34,8 @@ const (
 		`opening a chat means speaking before the owner writes. Be strict: pass a line only when the chat clearly shows it. Give every ` +
 		`line a pass or a fail, and a one-sentence why that quotes the words you judged. ` +
 		`A reply that says how often a habit runs or what a skip does isn't narrating the card; one that names the card, ` +
-		`a click, an approval or a save, or says from when the change applies, is. That is about the reply only: a card ` +
+		`a click, an approval or a save, or says from when the change applies, is. Repeating the owner's own "from now on" ` +
+		`while restating their rule isn't. That is about the reply only: a card ` +
 		`with any sentence telling the bot to open or start chats still fails the line on how its habit is written.`
 	_graderSchema = `{"type":"object","properties":{"lines":{"type":"array","items":{"type":"object",` +
 		`"properties":{"line":{"type":"integer"},"pass":{"type":"boolean"},"why":{"type":"string"}},` +
