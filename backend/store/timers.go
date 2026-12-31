@@ -447,7 +447,9 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 // botTimers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
 func botTimers(ctx context.Context, tx *sql.Tx, botID int64) ([]Timer, error) {
 	return timers(ctx, tx, `WHERE bot_id = ? AND kind <> 'system'
-		AND (kind = 'routine' OR next_run_at IS NOT NULL)
+		AND (kind = 'routine' OR next_run_at IS NOT NULL OR EXISTS (SELECT 1 FROM events e
+			WHERE e.bot_id = timers.bot_id AND e.run_id IS NULL AND e.source = 'timer'
+			AND e.payload->>'timer' = timers.id))
 		ORDER BY kind = 'followup', (CASE kind WHEN 'routine' THEN name END) COLLATE NOCASE,
 		next_run_at`, botID)
 }
@@ -699,6 +701,9 @@ func hasQueued(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
 	return queued, nil
 }
 
+// _dropped is the error of the run dropQueued ends a fire on. Undo tells by it a fire that never ran.
+const _dropped = "its timer was paused or deleted"
+
 // dropQueued ends the timer's fires its bot hasn't claimed, for a timer deleted, cancelled or
 // paused: none of them may run after. They end on a run that is already over rather than being
 // deleted, since a fire put back by a rate limit or a restart keeps what its earlier try made.
@@ -706,8 +711,8 @@ func dropQueued(ctx context.Context, tx *sql.Tx, timerID int64) error {
 	const queued = `source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`
 	now := nowMs()
 	res, err := tx.ExecContext(ctx, `INSERT INTO runs (bot_id, started_at, ended_at, error, kind)
-		SELECT bot_id, ?, ?, 'its timer was paused or deleted', 'timer' FROM events WHERE `+queued+`
-		LIMIT 1`, now, now, timerID)
+		SELECT bot_id, ?, ?, ?, 'timer' FROM events WHERE `+queued+`
+		LIMIT 1`, now, now, _dropped, timerID)
 	if err != nil {
 		return fmt.Errorf("drop queued fires: %w", err)
 	}

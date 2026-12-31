@@ -345,7 +345,9 @@ type Timer struct {
 	Schedule string `json:"schedule"`
 	Prompt   string `json:"prompt"`
 	Paused   bool   `json:"paused"`
-	Next     *int64 `json:"next"` // unix ms of its next run; null when paused
+	// Next is its next run, in unix ms; null when paused, and for a follow-up that is due and waits to
+	// run.
+	Next *int64 `json:"next"`
 	// Skills are the names of the bot's skills its run gets in its first message.
 	Skills []string `json:"skills"`
 	// LastOutcome is how its latest fire ended: told, quiet, skipped, failed or waiting; "" before

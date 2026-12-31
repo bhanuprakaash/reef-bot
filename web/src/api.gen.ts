@@ -446,7 +446,11 @@ export interface Timer {
   schedule: string;
   prompt: string;
   paused: boolean;
-  next?: number /* int64 */; // unix ms of its next run; null when paused
+  /**
+   * Next is its next run, in unix ms; null when paused, and for a follow-up that is due and waits to
+   * run.
+   */
+  next?: number /* int64 */;
   /**
    * Skills are the names of the bot's skills its run gets in its first message.
    */

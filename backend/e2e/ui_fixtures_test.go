@@ -265,6 +265,15 @@ func uiFixtures() map[string]uiFixture {
 			exec(t, r, `INSERT INTO notices (run_id, after_event, tool, file, created_at)
 				SELECT run_id, id, 'cancel_followup', 'skill review', created_at + 500 FROM events WHERE source_id = 'm1'`)
 		}},
+		// A follow-up whose fire a rate limit put back, as Defer leaves it: no next time until it runs.
+		"panel.7": {seed: func(t *testing.T, r *reefd) {
+			now := time.Now()
+			id := addFollowup(t, r.home, r.bot, "check-priya", "Did Priya reply?", now)
+			exec(t, r, `UPDATE timers SET next_run_at = NULL WHERE id = ?`, id)
+			exec(t, r, `INSERT INTO events (bot_id, source, source_id, payload, created_at, not_before)
+				VALUES (?, 'timer', ?, json_object('timer', ?, 'kind', 'followup', 'name', 'check-priya'), ?, ?)`,
+				r.bot, fmt.Sprintf("%d:%d", id, now.UnixMilli()), id, now.UnixMilli(), now.Add(time.Hour).UnixMilli())
+		}},
 		"chat.64": {seed: chat(40)},
 		// Four other bots' runs hold every engine until the flow releases their replies.
 		"chat.82": {seed: func(t *testing.T, r *reefd) {

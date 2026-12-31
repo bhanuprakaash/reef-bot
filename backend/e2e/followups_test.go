@@ -125,6 +125,83 @@ func TestFollowups(t *testing.T) {
 		}
 	})
 
+	// held is a follow-up that came due while another timer run of its bot works.
+	held := func(t *testing.T) (d *deck, id int64, release chan struct{}) {
+		d = newDeck(t)
+		release = (&shelf{t: t, home: d.home, fake: d.fake, r: d.r}).holdRun(t)
+		id = addFollowup(t, d.home, d.r.bot, "check-priya", "Did Priya reply?", time.Now().Add(-time.Second))
+		timerEventAt(t, d.home, id, 1, 16*time.Second)
+		return d, id, release
+	}
+	// cancelled cancels the follow-up and wants it gone, with the notice and no error.
+	cancelled := func(t *testing.T, d *deck, id int64) {
+		t.Helper()
+		f := fmt.Sprintf("f%d", id)
+		snap := d.ask(t, "Priya replied, forget the reminder", cancelCall(f))
+		equal(t, "cancelled", d.results(t)[0], "cancelled "+f)
+		if len(snap.Notices) != 1 || snap.Notices[0].Tool != "cancel_followup" || snap.Notices[0].File != "check-priya" {
+			t.Errorf("notices %+v, want one for check-priya", snap.Notices)
+		}
+		if len(followups(snap)) != 0 {
+			t.Errorf("follow-ups %+v, want none", followups(snap))
+		}
+	}
+
+	t.Run("timers.68 cancel_followup cancels a follow-up that waits behind another timer run, and it never posts", func(t *testing.T) {
+		t.Parallel()
+		d, id, release := held(t)
+		cancelled(t, d, id)
+		calls := len(d.fake.Requests())
+		close(release)
+		runsEnded(t, d.home, 3) // the holder, the chat run, and the run the dropped fire ends on
+		if n := len(d.fake.Requests()); n != calls {
+			t.Errorf("%d more model calls, want none: the follow-up doesn't run", n-calls)
+		}
+	})
+
+	t.Run("timers.68 cancel_followup cancels a follow-up a server error put back to wait", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t, "CLAUDE_CODE_MAX_RETRIES=0", "REEF_RETRY_WAITS=1h")
+		d.fake.Queue(fakeapi.Reply{Status: http.StatusInternalServerError})
+		id := addFollowup(t, d.home, d.r.bot, "check-priya", "Did Priya reply?", time.Now().Add(-time.Second))
+		runsEnded(t, d.home, 1)
+		cancelled(t, d, id)
+	})
+
+	t.Run("timers.68 cancel_followup on a follow-up whose run has started says it already ran", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		release := make(chan struct{})
+		d.fake.Queue(fakeapi.Reply{Text: "Nothing new.", Pause: release})
+		id := addFollowup(t, d.home, d.r.bot, "check-priya", "Did Priya reply?", time.Now().Add(-time.Second))
+		answering(t, d.fake, 1)
+		f := fmt.Sprintf("f%d", id)
+		snap := d.ask(t, "forget the reminder", cancelCall(f))
+		equal(t, "running", d.results(t)[0], f+" already ran or was cancelled")
+		if len(snap.Notices) != 0 {
+			t.Errorf("notices %+v, want none", snap.Notices)
+		}
+		close(release)
+		runsEnded(t, d.home, 2)
+	})
+
+	t.Run("timers.69 a follow-up that is due and waits is in list_timers and <timers>, and in the stream with no next time", func(t *testing.T) {
+		t.Parallel()
+		d, id, release := held(t)
+		defer close(release)
+		snap := d.ask(t, "what's set?", _listCall)
+		if got, want := d.results(t)[0], fmt.Sprintf("\n- f%d (follow-up) check-priya, due, waiting its turn: Did Priya reply?", id); !strings.HasSuffix(got, want) {
+			t.Errorf("listed %q, want it to end %q", got, want)
+		}
+		want := fmt.Sprintf("Follow-ups you've set (cancel with cancel_followup):\n- f%d check-priya, due, waiting its turn\n</timers>", id)
+		if got := userTexts(t, d.fake.Requests()[len(d.fake.Requests())-1]); !strings.Contains(strings.Join(got, "\n"), want) {
+			t.Errorf("first message:\n%s\nwant it to hold:\n%s", got, want)
+		}
+		if f := followups(snap); len(f) != 1 || f[0].ID != id || f[0].Next != nil {
+			t.Errorf("follow-ups %+v, want check-priya with no next time", f)
+		}
+	})
+
 	t.Run("timers.18 cancel_followup on a routine is refused and points to set_routine", func(t *testing.T) {
 		t.Parallel()
 		d, morning := tools(t)

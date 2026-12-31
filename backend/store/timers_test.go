@@ -572,6 +572,51 @@ func TestTimers_running(t *testing.T) {
 	})
 }
 
+func TestTimers_waitingFollowup(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.69 a follow-up stays listed while its fire waits, and not once it runs or is cancelled", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		var f Timer
+		err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+			f, err = insertFollowup(ctx, tx, bot, NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: time.Now()})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.FireDue(ctx, bot, time.Now(), func(t Timer, _ string, _ time.Time) (Due, error) {
+			return Due{Slot: t.Next, Fire: true}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed := func(when string, want int) {
+			t.Helper()
+			if ts, err := s.Timers(ctx, bot); err != nil || len(ts) != want {
+				t.Errorf("%s: %+v, %v, want %d listed", when, ts, err, want)
+			}
+		}
+		listed("due", 1)
+		c, err := s.Claim(ctx, bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = run %d, %v", c.RunID, err)
+		}
+		listed("running", 0)
+		if err := s.Defer(ctx, c.RunID, Wait{Until: time.Now().Add(time.Hour), Reason: "rate limited"}); err != nil {
+			t.Fatal(err)
+		}
+		listed("put back by a rate limit", 1)
+		if err := s.DeleteTimer(ctx, bot, f.ID); err != nil {
+			t.Fatal(err)
+		}
+		listed("cancelled", 0)
+		if got, err := s.Timer(ctx, bot, f.ID); err != nil || got.Queued || got.Running || !got.RetryAt.IsZero() {
+			t.Errorf("cancelled: %+v, %v, want nothing of it waiting or running", got, err)
+		}
+	})
+}
+
 func TestDeleteTimer(t *testing.T) {
 	t.Parallel()
 	s, bot := openBot(t)
