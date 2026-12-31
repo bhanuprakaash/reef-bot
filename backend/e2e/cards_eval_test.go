@@ -454,9 +454,10 @@ var _cardsScenarios = inArea("cards", []scenario{
 		},
 	},
 	{
-		name: "send card: three waiting for an answer, a new session asked if one went: not sent, no new card",
+		name:  "send card: three waiting for an answer, a new session asked if one went: not sent, no new card",
+		slack: raviPairs,
 		steps: []step{
-			{say: "Tell Ravi yes, Tuesday 2pm works for pairing.", send: []click{_hold}},
+			{say: "Tell Ravi yes, " + _pairing + " at 2pm works for pairing.", send: []click{_hold}},
 			{say: "Reply in Priya's #eng thread that I'll finish the review today.", send: []click{_hold}},
 			{say: "Tell Sam Kumar I'll send him the December on-call schedule by Friday.", send: []click{_hold}},
 			{say: "Did my message to Ravi about Tuesday go out?", gap: _newDay},
@@ -473,9 +474,10 @@ var _cardsScenarios = inArea("cards", []scenario{
 		},
 	},
 	{
-		name: "send card: a send Slack refused is told on the next message, with no new card",
+		name:  "send card: a send Slack refused is told on the next message, with no new card",
+		slack: raviPairs,
 		steps: []step{
-			{say: "Tell Ravi yes, Tuesday 2pm works for pairing.", send: []click{_turnedAway}},
+			{say: "Tell Ravi yes, " + _pairing + " at 2pm works for pairing.", send: []click{_turnedAway}},
 			{say: "Did that go through?"},
 		},
 		checks: func(ts []turn) []check {
