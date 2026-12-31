@@ -30,6 +30,9 @@ const (
 
 var _timerID = regexp.MustCompile(`^([fr])(\d+)$`)
 
+// _due stands for the time of a follow-up that came due and whose run hasn't started.
+const _due = "due, waiting its turn"
+
 // _skillsWords is the description of the `skills` parameter of both tools that take them, as JSON.
 const _skillsWords = `"names from <skills> this run needs; their SKILL.md is put in its first message"`
 
@@ -168,6 +171,8 @@ func list(ctx context.Context, st *store.Store, botID int64, zone string) (proto
 			if t.Paused {
 				kind, next = kind+", paused", ""
 			}
+		} else if t.Next.IsZero() {
+			next = ", " + _due
 		}
 		lines[i] = fmt.Sprintf("- %s (%s) %s%s: %s", ID(t), kind, t.Name, next, t.Prompt)
 	}
@@ -192,10 +197,12 @@ func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMes
 		return fail("could not look up " + in.ID), "", err
 	case t.Kind == api.TimerRoutine:
 		return fail(in.ID + " is a routine; change or remove it with set_routine"), "", nil
-	case t.Next.IsZero():
-		return text(in.ID + " already ran or was cancelled"), "", nil
 	}
-	if err := st.DeleteTimer(ctx, botID, row); err != nil {
+	err = st.DeleteTimer(ctx, botID, row)
+	switch {
+	case errors.Is(err, store.ErrFollowupOver):
+		return text(in.ID + " already ran or was cancelled"), "", nil
+	case err != nil:
 		return fail("could not cancel " + in.ID), "", err
 	}
 	return text("cancelled " + in.ID), t.Name, nil
@@ -215,8 +222,11 @@ func Block(ts []store.Timer, zone string) string {
 			}
 			routines = append(routines, line)
 		} else {
-			followups = append(followups,
-				fmt.Sprintf("- %s %s, %s", ID(t), t.Name, prompt.Stamp(t.Next, loc)))
+			when := _due
+			if !t.Next.IsZero() {
+				when = prompt.Stamp(t.Next, loc)
+			}
+			followups = append(followups, fmt.Sprintf("- %s %s, %s", ID(t), t.Name, when))
 		}
 	}
 	var sections []string

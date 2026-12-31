@@ -143,7 +143,7 @@ function Followup({ bot, timer }: { bot: Bot; timer: Timer }) {
         <RowIcon name="timer" className="text-ink-2" />
         <span className="min-w-0 flex-1 truncate">{timer.name}</span>
         <span className="flex-none text-meta text-ink-3 group-focus-within:opacity-0 group-hover:opacity-0">
-          {timer.next ? when(timer.next, bot.timezone) : ""}
+          {timer.next ? when(timer.next, bot.timezone) : "Due"}
         </span>
       </div>
       <button

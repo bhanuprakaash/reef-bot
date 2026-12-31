@@ -17,6 +17,8 @@ import { expect, type Reef, test } from "./fixtures";
 //     hours ahead>,"prompt":"Did Ravi reply?"}, and call 2 the text "Follow-up's set.". Then "Job A",
 //     "Job B" and "Job C" make a Bash call and work until the session ends; "Job D" is queued behind
 //     them.
+//   panel.7: no model; the fixture leaves a follow-up "check-priya" as a rate limit does, due and
+//     waiting an hour to run.
 test.use({ viewport: { width: 1280, height: 1000 } });
 
 const crab = { name: "The Reef agent's crab" };
@@ -288,6 +290,20 @@ test("panel.5 Up next lists queued jobs and follow-ups; a job opens, a follow-up
     await stops.first().click();
   }
   await expect(section(page, "Now")).toHaveCount(0);
+});
+
+test("panel.7 Up next keeps a follow-up that is due and waits its turn, and its menu cancels it", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await openPanel(page);
+  const next = section(page, "Up next");
+  await expect(next.getByText("Due", { exact: true })).toBeVisible();
+  await next.getByText("check-priya", { exact: true }).hover();
+  await next.getByRole("button", { name: "More for check-priya" }).click();
+  await next.getByRole("menuitem", { name: "Cancel follow-up" }).click();
+  await expect(next).toContainText("Nothing scheduled.");
 });
 
 test("panel.6 the side panel's top stays in place while what is under it scrolls", async ({
