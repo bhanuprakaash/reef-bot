@@ -26,6 +26,9 @@ var (
 		`\w+://|(?i:1password)|\$\{\w+\}$|<[^>]*>$|\{\{\w+\}\}$|\w+(?:\.\w+)+\((?:\)|$))`)
 	// _plainKey is the same for a key alone, as a password may look like it: k8s/staging-db, $NAME.
 	_plainKey = regexp.MustCompile(`^(?:[a-z0-9-]+(?:/[a-z0-9-]+)+|\$[A-Z_][A-Z0-9_]*)$`)
+	// _zoomCode is the passcode Zoom puts in a meeting's own link, which is of no use without the link.
+	// Its few characters end the match at the next link, and a Zoom link inside another site's is no match.
+	_zoomCode = regexp.MustCompile(`((?:^|[\s("'<|,])https://(?:[\w-]+\.)*zoom\.us/[\w/.-]*\?(?:[\w.%=+-]*&)*)pwd=[\w.-]+`)
 	_digit    = regexp.MustCompile(`\d`)
 	_letter   = regexp.MustCompile(`[A-Za-z]`)
 	_numeric  = regexp.MustCompile(`^\d+$`)
@@ -57,7 +60,7 @@ func SecretAdded(before, after string) string {
 // secrets are the keys and the labelled passwords and keys in text.
 func secrets(text string) []string {
 	out := _key.FindAllString(text, -1)
-	for _, m := range _labelled.FindAllStringSubmatch(text, -1) {
+	for _, m := range _labelled.FindAllStringSubmatch(_zoomCode.ReplaceAllString(text, "$1"), -1) {
 		password, value := m[1] != "", strings.TrimRight(m[3], ".,;)")
 		shortest := 12 // real keys are long, and "token: OAuth2" is a note
 		if password {

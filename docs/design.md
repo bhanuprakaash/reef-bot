@@ -55,7 +55,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   run loop ends reefd. WAL lets readers run beside the one writer, and `query_only` means this pool
   can never write.
 - **A password or key the bot adds is refused,** in code, before a file or a card is written: memory,
-  skills, follow-ups, routines, personas, artifacts. The owner's own edits are not checked.
+  skills, follow-ups, routines, personas, artifacts. Not checked: a Zoom link's own passcode, the owner's edits.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
 - **A tidy's claim on a shared memory file lives in reefd's memory:** an error, Stop, the time limit or
   a rate limit gives it back, a crash ends it, and the file's mark is written only when the tidy
@@ -251,7 +251,7 @@ carry instructions.
   the object files the owner's store lacks, through an `os.Root` that no link leaves, into a bare
   repo of its own that borrows the owner's objects, and fetches from that; the fetch hashes what it
   gets and fails on a missing object. A branch that something but Reef moved since (its reflog says)
-  is never overwritten, and the job fails with why.
+  is never overwritten, and one the owner has checked out waits in the job's folder: the job fails with why.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step
