@@ -1,4 +1,4 @@
-.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard eval-gate test ui dev eval eval-affected e2e-ui e2e-sandbox e2e-jobs race stress app release
+.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard eval-gate test ui dev eval eval-affected e2e-ui e2e-sandbox e2e-jobs race stress app
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -190,7 +190,3 @@ app: $(UI) $(ENGINE)
 	cd backend && go build -o ../$(BINARIES)/reefd-$(TRIPLE) ./cmd/reefd
 	cp $(ENGINE) $(BINARIES)/reef-engine-$(TRIPLE)
 	cd desktop && bunx tauri build --bundles app $(TAURI_ARGS)
-
-# make release VERSION=x.y.z builds and publishes a GitHub release (scripts/release).
-release:
-	@scripts/release $(VERSION)

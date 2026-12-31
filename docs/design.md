@@ -345,6 +345,6 @@ carry instructions.
 
 ## Distribution
 
-- **Owner only, Apple Silicon, ad-hoc signed.** `make release` runs only on the owner's Mac.
-- **The updater's private key is never in the repo or `~/.reef`:** whoever holds it can push an
-  update to every install.
+- **Owner only, Apple Silicon, ad-hoc signed.** The owner starts and approves each release on GitHub.
+- **The updater's private key is only in the owner's hands and GitHub's `release` environment,** never in
+  the repo or `~/.reef`: who holds it can update every install. No job that builds code can read it.

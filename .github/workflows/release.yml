@@ -1,0 +1,99 @@
+# Publishes a release, which the app's updater reads: Run workflow on main, type the version, then
+# approve. The version comes from here, not from the committed config.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, x.y.z"
+        required: true
+
+permissions: {}
+
+env:
+  VERSION: ${{ inputs.version }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  # Runs every dependency's build code, so it gets no secret and can't write to the repo.
+  build:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: the version is new, and ci is green on this commit of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::the version must be x.y.z"; exit 1; }
+          tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          if grep -qxF "refs/tags/v$VERSION" <<<"$tags"; then echo "::error::v$VERSION exists"; exit 1; fi
+          green=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=$GITHUB_SHA" --jq .total_count)
+          [ "$green" -gt 0 ] || { echo "::error::ci is not green on main at $GITHUB_SHA"; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # No cache: what ships is built from this commit alone.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: build
+        run: REEF_VERSION=$VERSION make app "TAURI_ARGS=--config '{\"version\":\"$VERSION\"}'"
+      # Without the two flags macOS tar adds ._ files, which break the app's signature.
+      - name: pack
+        run: tar --no-xattrs --no-mac-metadata -czf Reef.Bot.app.tar.gz -C desktop/src-tauri/target/release/bundle/macos "Reef Bot.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: Reef.Bot.app.tar.gz
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    # Holds the updater's key. Its settings let in only main, and only once the owner approves.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Pinned to a commit, because it shares this machine with the key.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile --ignore-scripts --filter desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - name: sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: cd desktop && bunx --no-install tauri signer sign --app-version "$VERSION" ../Reef.Bot.app.tar.gz
+      # An update signed with another key would be refused by every installed app.
+      - name: the signature matches the key installed apps trust
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q minisign
+          jq -r .plugins.updater.pubkey desktop/src-tauri/tauri.conf.json | base64 -d > "$RUNNER_TEMP/key.pub"
+          base64 -d Reef.Bot.app.tar.gz.sig > "$RUNNER_TEMP/app.minisig"
+          minisign -V -p "$RUNNER_TEMP/key.pub" -x "$RUNNER_TEMP/app.minisig" -m Reef.Bot.app.tar.gz
+      - name: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -n --arg version "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg signature "$(cat Reef.Bot.app.tar.gz.sig)" \
+            --arg url "https://github.com/$GH_REPO/releases/download/v$VERSION/Reef.Bot.app.tar.gz" \
+            '{version: $version, notes: "Reef \($version)", pub_date: $date,
+              platforms: {"darwin-aarch64": {signature: $signature, url: $url}}}' > latest.json
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --generate-notes Reef.Bot.app.tar.gz latest.json
