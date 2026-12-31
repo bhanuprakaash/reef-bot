@@ -1244,7 +1244,7 @@ test("bots.38 a long name with no space is cut in the island and never widens th
   }
 });
 
-test("chat.79 a Slack link has the Slack logo and medium weight in place of the underline", async ({
+test("chat.79 a Slack or GitHub link has that logo and medium weight in place of the underline", async ({
   page,
   reef,
 }) => {
@@ -1253,11 +1253,22 @@ test("chat.79 a Slack link has the Slack logo and medium weight in place of the 
   await expect(slack).toHaveAttribute("href", "https://acme.slack.com/archives/C1/p1");
   await expect(slack).toHaveAttribute("target", "_blank");
   await expect(slack.locator("svg")).toHaveCount(1);
+  await expect(slack.locator("svg")).toHaveAttribute("viewBox", "0 0 54 54");
   await expect(slack).toHaveCSS("font-weight", "500");
   await expect(slack).toHaveCSS("text-decoration-line", "none");
   const other = log(page).getByRole("link", { name: "the docs" });
   await expect(other.locator("svg")).toHaveCount(0);
   await expect(other).toHaveCSS("text-decoration-line", "underline");
+  const github = log(page).getByRole("link", { name: "the pull request" });
+  await expect(github).toHaveAttribute("href", "https://github.com/acme/payments-api/pull/41");
+  await expect(github).toHaveAttribute("target", "_blank");
+  await expect(github.locator("svg")).toHaveCount(1);
+  await expect(github.locator("svg")).toHaveAttribute("viewBox", "0 0 16 16");
+  await expect(github).toHaveCSS("font-weight", "500");
+  await expect(github).toHaveCSS("text-decoration-line", "none");
+  const lookalike = log(page).getByRole("link", { name: "the mirror" });
+  await expect(lookalike.locator("svg")).toHaveCount(0);
+  await expect(lookalike).toHaveCSS("text-decoration-line", "underline");
   await page.screenshot({ path: "test-results/slack-link.png" });
 });
 
