@@ -110,9 +110,9 @@ func TestSlackRefresh(t *testing.T) {
 		if run := c.ForRun(context.Background(), []string{Slack}); !slices.Equal(run.SignedOut, []string{Slack}) {
 			t.Errorf("the run is signed out of %q, want Slack", run.SignedOut)
 		}
-		kept := SlackRecord{ClientID: "1111111111.2222222222", Team: fakeslack.Team}
+		kept := SlackRecord{ClientID: "1111111111.2222222222", Team: fakeslack.Team, User: "U_BHANU"}
 		if got, err := ReadSlack(home); err != nil || got != kept {
-			t.Errorf("the record is %+v, %v, want the tokens dropped, the Client ID and team kept", got, err)
+			t.Errorf("the record is %+v, %v, want the tokens dropped, the Client ID, team and user id kept", got, err)
 		}
 
 		conn, err := c.SignInSlack("127.0.0.1:1", "")
@@ -157,9 +157,9 @@ func TestSlackRefresh(t *testing.T) {
 		if !c.SlackRejected(ctx, "xoxe.xoxp-1") {
 			t.Error("Slack revoked the stored token, want the run to get the sign-in line")
 		}
-		kept := SlackRecord{ClientID: "1111111111.2222222222", Team: fakeslack.Team}
+		kept := SlackRecord{ClientID: "1111111111.2222222222", Team: fakeslack.Team, User: "U_BHANU"}
 		if got, err := ReadSlack(home); err != nil || got != kept {
-			t.Errorf("the record is %+v, %v, want the tokens dropped, the Client ID and team kept", got, err)
+			t.Errorf("the record is %+v, %v, want the tokens dropped, the Client ID, team and user id kept", got, err)
 		}
 		if !c.SlackRejected(ctx, "xoxe.xoxp-1") {
 			t.Error("another run dropped the same token first, want this run to get the sign-in line too")

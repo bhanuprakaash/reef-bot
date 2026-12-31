@@ -147,6 +147,7 @@ func TestUI(t *testing.T) {
 		"cards.60": func(*testing.T, *fakeslack.Server) {},
 		"cards.61": func(*testing.T, *fakeslack.Server) {},
 		"cards.76": func(*testing.T, *fakeslack.Server) {},
+		"cards.78": func(*testing.T, *fakeslack.Server) {},
 		"cards.77": func(*testing.T, *fakeslack.Server) {},
 		// The flows whose change has to wait read #eng first.
 		"bots.36":   func(*testing.T, *fakeslack.Server) {},
@@ -441,6 +442,17 @@ func TestUI(t *testing.T) {
 			return append(out, fakeapi.Reply{Text: "Cards are up."}, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_sent",
 				Name: "mcp__slack__slack_send_message", Input: `{"channel_id":"U_LENA","message":"Offer letter"}`}},
 				fakeapi.Reply{Text: "Sent."})
+		}},
+		{"cards.78", func(chan struct{}) []fakeapi.Reply {
+			var out []fakeapi.Reply
+			for i, c := range []call{
+				sendCall(`{"channel":"U_BHANU","to":"me","text":"Buy milk"}`),
+				sendCall(`{"channel":"U_BHANU","to":"Priya Shah","text":"Offer letter","reply_to":"1.2"}`),
+				sendCall(`{"channel":"U_NEW","to":"Sam","text":"Hi"}`),
+			} {
+				out = append(out, fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: fmt.Sprintf("toolu_%d", i+1), Name: c.name, Input: c.input}})
+			}
+			return append(out, fakeapi.Reply{Text: "Cards are up."})
 		}},
 		{"cards.74", func(chan struct{}) []fakeapi.Reply {
 			_, at, _ := inDays(2)

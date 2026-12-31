@@ -170,6 +170,8 @@ type Run struct {
 	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
 	// server for them.
 	SignedOut []string
+	// SlackUser is the owner's Slack user id, "" when the run has no Slack or the sign-in kept none.
+	SlackUser string
 }
 
 // ForRun returns what a run of a bot with these connections turned on adds. A connection with no

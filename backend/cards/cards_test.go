@@ -2,6 +2,7 @@ package cards
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -215,4 +216,35 @@ func TestBlock(t *testing.T) {
 // only is the answer of a Propose whose card the test doesn't read.
 func only(res protocol.CanUseToolResult, _ store.Card, err error) (protocol.CanUseToolResult, error) {
 	return res, err
+}
+
+func TestIsNamed(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		to   string
+		want bool
+	}{
+		{"you", true},
+		{"Yourself", true},
+		{" ME ", true},
+		{"myself", true},
+		{"@sam", true},
+		{"#Bhanu Kumar", true},
+		{"me, in a thread", true},
+		{"Sam (DM)", true},
+		{"you: a note", true},
+		{"Priya Shah", false},
+		{"Sam Lee", false},
+		{"Meera", false},
+		{"Youssef", false},
+		{"(no name)", false}, // a name not known matches nothing
+	} {
+		t.Run("cards.78 whether the bot's word "+strconv.Quote(tt.to)+" means the owner", func(t *testing.T) {
+			t.Parallel()
+			if got := isNamed(tt.to, "you", "yourself", "me", "myself", "Sam", "Bhanu Kumar", ""); got != tt.want {
+				t.Errorf("isNamed(%q) = %v, want %v", tt.to, got, tt.want)
+			}
+		})
+	}
 }

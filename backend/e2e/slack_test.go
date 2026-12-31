@@ -350,7 +350,7 @@ func TestSlack(t *testing.T) {
 		}
 		rec, err := connections.ReadSlack(home)
 		if err != nil || rec.ClientID != _clientID || rec.AccessToken != "xoxe.xoxp-1" || rec.RefreshToken != "xoxe-1-1" ||
-			rec.Team != fakeslack.Team {
+			rec.Team != fakeslack.Team || rec.User != "U_BHANU" {
 			t.Fatalf("the record for %s is %+v, %v", home, rec, err)
 		}
 		if life := rec.ExpiresAt.Sub(from); life < 12*time.Hour-time.Minute || life > 12*time.Hour+time.Minute {
@@ -444,7 +444,7 @@ func TestSlack(t *testing.T) {
 
 		talk.say(t, slackCall("read_channel", `{"channel_id":"eng"}`))
 		if rec, err := connections.ReadSlack(home); err != nil || rec.AccessToken != "xoxe.xoxp-2" ||
-			rec.RefreshToken != "xoxe-1-2" || rec.Team != fakeslack.Team {
+			rec.RefreshToken != "xoxe-1-2" || rec.Team != fakeslack.Team || rec.User != "U_BHANU" {
 			t.Errorf("the record is %+v, %v, want the refreshed pair", rec, err)
 		}
 		if calls := slack.Calls(); len(calls) != 1 {

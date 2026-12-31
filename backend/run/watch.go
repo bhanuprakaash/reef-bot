@@ -326,7 +326,10 @@ func apiCard(c store.Card) api.Card {
 	}
 	switch c.Kind {
 	case api.CardSend:
-		card.Name = cards.SendName(c)
+		var toOwner bool
+		if card.Name, toOwner = cards.SendName(c); toOwner {
+			card.Label = "" // or the web would show the bot's word beside the name, or warn of it
+		}
 	case api.CardMemory:
 		ch := cards.MemoryOf(c, "")
 		card.File, card.Old = ch.File, ch.Old

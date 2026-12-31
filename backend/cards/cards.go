@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -67,16 +68,39 @@ func Sentence(tool string, input json.RawMessage) (line string, ok bool) {
 	return "Preparing a message to " + channel + " for your approval…", true
 }
 
-// sendInput is a send card's Input: the name Slack gave for its channel when it was proposed.
+// sendInput is a send card's Input: what it shows for its channel, as known when it was proposed.
 type sendInput struct {
 	Name string `json:"name,omitempty"`
+	// ToOwner is that the channel is the owner's own id and the bot's `to` means them too.
+	ToOwner bool `json:"to_owner,omitempty"`
 }
 
-// SendName is the name Slack gave for a send card's channel, "" when it gave none.
-func SendName(c store.Card) string {
+// SendName is the name a send card shows for its channel: "You" for the owner's own id, else the one
+// Slack gave, "" when it gave none. toOwner is that the bot's `to` means the owner as the channel
+// does, so the card has no other word of the bot's to show.
+func SendName(c store.Card) (name string, toOwner bool) {
 	var in sendInput
 	_ = json.Unmarshal(c.Input, &in)
-	return in.Name
+	return in.Name, in.ToOwner
+}
+
+// What may follow a name in the bot's `to`, as in "me, in a thread".
+var _afterName = regexp.MustCompile(`^\s*($|[,(:])`)
+
+// isNamed is whether to is one of names, compared as the web's card compares the bot's word with
+// Slack's name.
+func isNamed(to string, names ...string) bool {
+	plain := func(s string) string {
+		s = strings.TrimSpace(s)
+		if s != "" && (s[0] == '#' || s[0] == '@') {
+			s = s[1:]
+		}
+		return strings.ToLower(strings.TrimSpace(s))
+	}
+	return slices.ContainsFunc(names, func(name string) bool {
+		rest, ok := strings.CutPrefix(plain(to), plain(name))
+		return ok && plain(name) != "" && _afterName.MatchString(rest)
+	})
 }
 
 // Draft is the saved progress item a proposed text came from, as it was when the card was made;
@@ -91,7 +115,7 @@ type Draft struct {
 // the same owner message and proposed the same send: then no second card is made, and the model is
 // told how the first stands. Proposing a send also replaces the bot's older pending send to the
 // same channel and thread. When the card can't be stored the answer says so and err says why.
-func Propose(ctx context.Context, st *store.Store, run int64, owner string,
+func Propose(ctx context.Context, st *store.Store, run int64, owner, slackUser string,
 	p protocol.CanUseToolParams, draftOf func(text string) Draft) (protocol.CanUseToolResult, error) {
 	var in struct {
 		Channel string `json:"channel"`
@@ -107,7 +131,12 @@ func Propose(ctx context.Context, st *store.Store, run int64, owner string,
 	if err != nil {
 		return deny("Not sent: the card could not be made. Tell " + owner + "."), err
 	}
-	input, _ := json.Marshal(sendInput{Name: name})
+	shown := sendInput{Name: name}
+	if slackUser != "" && in.Channel == slackUser {
+		shown = sendInput{Name: "You",
+			ToOwner: isNamed(in.To, "you", "yourself", "me", "myself", owner, name, slackUser)}
+	}
+	input, _ := json.Marshal(shown)
 	draft := draftOf(in.Text)
 	key, _ := json.Marshal([]string{api.CardSend, in.Channel, in.ReplyTo, in.Text})
 	sum := sha256.Sum256(key)

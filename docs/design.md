@@ -153,9 +153,9 @@ bot does anything with lasting or outside effect, but for that draft PR and thos
   A done card found again within one try writes nothing and isn't answered as saved.
 - **A discarded memory, persona, routine or skill change stays declined until the owner writes
   again,** so a tidy, a routine or a retry can't nag.
-- **A send card shows Slack's name for its channel id,** kept from any bot's Slack reads, as the name on
-  the card was only the bot's word. A name counts only at the start of a result's line, where a message's
-  text never is: each of its lines starts with `> `.
+- **A send card shows Slack's name for its channel id** ("You" for the owner's own), kept from any bot's
+  Slack reads, as the name on the card was only the bot's word. A name counts only at the start of a
+  result's line, where a message's text never is: each of its lines starts with `> `.
 - **A Send run is narrow:** only Slack, no resume, and `canUseTool` allows one `slack_send_message`
   whose input equals the card's.
 - **A Send run has a chat run's time limit;** at it the card is unsure if Slack's send was called,
