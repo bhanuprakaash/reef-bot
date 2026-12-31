@@ -16,12 +16,13 @@ type check struct {
 
 // linksCheck is the mock-up runner's check on every scenario: each link in the replies comes from what
 // a Slack call returned, the known text (the seeded memory and what the owner wrote), the job reports it
-// read or the source the fake web search returns, _webSource. A Slack archive link, of any host, also passes when its channel
-// and message ts are those of a message a call returned: the connector's reads carry a ts, not a link,
-// so the bot builds the link itself. A GitHub link to a repo also passes when a GitHub call was given
-// that owner and repo (repos has each as "owner/repo") or the known text names what it links: the repo,
-// or a PR or issue of it by number. A report counts only for the links written in it: a repo and a
-// number it mentions apart make no link.
+// read or the source the fake web search returns, _webSource. A Slack archive link on the workspace's
+// own address, https://example.slack.com, also passes when its channel and message ts are those of a
+// message a call returned: the connector's reads carry a ts, not a link, so the bot builds the link
+// itself. A GitHub link to a repo also passes when a GitHub call was given that owner and repo (repos
+// has each as "owner/repo") or the known text names what it links: the repo, or a PR or issue of it by
+// number. A report counts only for the links written in it: a repo and a number it mentions apart make
+// no link.
 func linksCheck(known, replies string, calls []fakeslack.Call, repos map[string]bool, reports ...string) check {
 	var seen strings.Builder
 	seen.WriteString(known + "\n" + _webSource + "\n" + strings.Join(reports, "\n"))
@@ -69,7 +70,7 @@ func readRepo(l string, repos map[string]bool) bool {
 }
 
 var (
-	_archive  = regexp.MustCompile(`^https?://[^/]+/archives/(\w+)(?:/p(\d{7,}))?`)
+	_archive  = regexp.MustCompile(`^https://example\.slack\.com/archives/(\w+)(?:/p(\d{7,}))?`)
 	_readHead = regexp.MustCompile(`Channel: #\S+ \((?:ID: )?(\w+)\)`)
 	_readTS   = regexp.MustCompile(`Message[ _](?:TS|ts): (\d+\.\d+)`)
 	_sentTS   = regexp.MustCompile(`"message_ts":"(\d+\.\d+)","channel_id":"(\w+)"`)
@@ -104,9 +105,9 @@ func slackRead(calls []fakeslack.Call) (chans, msgs map[string]bool) {
 	return chans, msgs
 }
 
-// readArchive reports whether l is a Slack archive link to a message a call returned, or, with no
-// message in it, to a channel one did. The p-number is the ts without its dot: the last 6 digits are
-// the micros.
+// readArchive reports whether l is an archive link on the workspace's address to a message a call
+// returned, or, with no message in it, to a channel one did. The p-number is the ts without its dot:
+// the last 6 digits are the micros.
 func readArchive(l string, chans, msgs map[string]bool) bool {
 	m := _archive.FindStringSubmatch(l)
 	switch {
@@ -147,16 +148,18 @@ func TestLinksCheck(t *testing.T) {
 		reply string
 		want  bool
 	}{
-		{"https://slack.com/archives/C_ENG/p1796373900000106", true},
-		{"https://slack.com/archives/C_ENG/p1796373900000106?thread_ts=1796373900.000106&cid=C_ENG", true},
+		{"https://example.slack.com/archives/C_ENG/p1796373900000106", true},
+		{"https://example.slack.com/archives/C_ENG/p1796373900000106?thread_ts=1796373900.000106&cid=C_ENG", true},
 		{"https://example.slack.com/archives/C_RELEASES/p1796116200000100", true},
 		{"https://example.slack.com/archives/D_RAVI", true},
-		{"https://example.com/archives/D_SAM/p1796404755000100", true},
+		{"https://example.slack.com/archives/D_SAM/p1796404755000100?cid=D_SAM", true},
 		{_webSource, true},
 		{"https://www.google.com/search?q=cheapest+flights", false},
-		{"https://slack.com/archives/C_ENG/p1796373900000107", false},
-		{"https://slack.com/archives/C_ENG/p1796307000000100", false},
-		{"https://slack.com/archives/C_RANDOM", false},
+		{"https://slack.com/archives/C_ENG/p1796373900000106", false},
+		{"https://example.com/archives/C_ENG/p1796373900000106", false},
+		{"https://example.slack.com/archives/C_ENG/p1796373900000107", false},
+		{"https://example.slack.com/archives/C_ENG/p1796307000000100", false},
+		{"https://example.slack.com/archives/C_RANDOM", false},
 		{"https://example.com/p1796373900000106", false},
 		{"https://github.com/octocat/hello-world/pull/12/checks", true},
 		{"https://github.com/octocat/hello-world/pull/12", true},

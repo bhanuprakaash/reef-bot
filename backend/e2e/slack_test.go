@@ -350,7 +350,7 @@ func TestSlack(t *testing.T) {
 		}
 		rec, err := connections.ReadSlack(home)
 		if err != nil || rec.ClientID != _clientID || rec.AccessToken != "xoxe.xoxp-1" || rec.RefreshToken != "xoxe-1-1" ||
-			rec.Team != fakeslack.Team {
+			rec.Team != fakeslack.Team || rec.User != "U_BHANU" {
 			t.Fatalf("the record for %s is %+v, %v", home, rec, err)
 		}
 		if life := rec.ExpiresAt.Sub(from); life < 12*time.Hour-time.Minute || life > 12*time.Hour+time.Minute {
@@ -444,7 +444,7 @@ func TestSlack(t *testing.T) {
 
 		talk.say(t, slackCall("read_channel", `{"channel_id":"eng"}`))
 		if rec, err := connections.ReadSlack(home); err != nil || rec.AccessToken != "xoxe.xoxp-2" ||
-			rec.RefreshToken != "xoxe-1-2" || rec.Team != fakeslack.Team {
+			rec.RefreshToken != "xoxe-1-2" || rec.Team != fakeslack.Team || rec.User != "U_BHANU" {
 			t.Errorf("the record is %+v, %v, want the refreshed pair", rec, err)
 		}
 		if calls := slack.Calls(); len(calls) != 1 {
@@ -785,42 +785,14 @@ func TestSlack(t *testing.T) {
 		}
 	})
 
-	t.Run("slack.10 a run learns the workspace's link base from a Slack result with a link and lists it in <known>", func(t *testing.T) {
+	t.Run("slack.22 a bot with Slack has the workspace's address in <known> from its first message", func(t *testing.T) {
 		t.Parallel()
-		fake, home := fakeapi.New(t), t.TempDir()
-		newSlack(t, fake, fakeslack.Config{Slack: fakeslack.Default(t)})
-		r := start(t, home, fake)
-		r.connect(t, `["slack"]`)
-		c := newTalk(t, r, fake)
-		none := unusable("", _gitHubOut+_codingOff+_webOff) + "\nSlack links: none known yet; give the channel and the time instead of a link.\n</known>"
+		r, fake, _ := startSlack(t, fakeslack.Config{})
 		known := unusable("", _gitHubOut+_codingOff+_webOff) + "\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>\n</known>"
 
-		// opening is the message that opened the session of the request at index i.
-		opening := func(i int) string { return userTexts(t, fake.Requests()[i])[0] }
-
-		got := c.say(t, slackCall("read_channel", `{"channel_id":"C_ENG"}`))
-		if first := opening(0); !strings.Contains(first, none) {
-			t.Errorf("first run's message:\n%s\nwant it to hold %q", first, none)
-		}
-		if strings.Contains(got[0], "slack.com/archives/") {
-			t.Fatalf("a channel read carries a link: %s", got[0])
-		}
-
-		ageLastRun(t, home, 2*time.Hour)
-		before := len(fake.Requests())
-		got = c.say(t, slackCall("search_public", `{"query":"retry"}`))
-		if !strings.Contains(got[0], "https://example.slack.com/archives/") {
-			t.Fatalf("search result carries no link: %s", got[0])
-		}
-		if second := opening(before); !strings.Contains(second, none) {
-			t.Errorf("second run's message:\n%s\nwant it to hold %q", second, none)
-		}
-
-		ageLastRun(t, home, 2*time.Hour)
-		before = len(fake.Requests())
-		c.say(t)
-		if third := opening(before); !strings.Contains(third, known) || strings.Contains(third, "none known") {
-			t.Errorf("third run's message:\n%s\nwant it to hold %q", third, known)
+		newTalk(t, r, fake).say(t)
+		if first := userTexts(t, fake.Requests()[0])[0]; !strings.Contains(first, known) {
+			t.Errorf("first run's message:\n%s\nwant it to hold %q", first, known)
 		}
 	})
 

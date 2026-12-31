@@ -947,8 +947,8 @@ export interface Card {
   after: string; // the ID of that message; "" or an id of no message shows at the end
   kind: string;
   channel?: string; // send: the channel or user id, as the bot gave it
-  label?: string; // send: who or where, as the bot said it, e.g. "Sam Lee"
-  name?: string; // send: the name Slack gives for Channel; "" when it gave none
+  label?: string; // send: who or where, as the bot said it, e.g. "Sam Lee"; "" when Name is "You" and it meant the owner
+  name?: string; // send: "You" for the owner's own id, else the name Slack gives for Channel; "" when it gave none
   replyTo?: string; // send: the thread's ts, when a reply
   file?: string; // memory: "me.md" or "people.md"
   old?: string; // memory: the text an edit replaces, "" adds a line; persona: the persona it changes

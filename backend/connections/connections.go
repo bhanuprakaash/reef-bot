@@ -67,8 +67,6 @@ var (
 	}
 	// _dm is the first line of read_channel on a DM: "Channel: DM (D0DM)".
 	_dm = regexp.MustCompile(`^Channel: .+ \((D[A-Z0-9_]*)\)`)
-	// _host is the start of a message link in a Slack result, up to the path.
-	_host = regexp.MustCompile(`https://[A-Za-z0-9.-]+\.slack\.com/archives/`)
 )
 
 func prefixed(names string) []string {
@@ -170,6 +168,11 @@ type Run struct {
 	// SignedOut are the connections that are on and have no usable sign-in, so the run has no
 	// server for them.
 	SignedOut []string
+	// SlackURL is the Slack workspace's address, for message links: "" when the run has no Slack or
+	// its sign-in holds none.
+	SlackURL string
+	// SlackUser is the owner's Slack user id, "" when the run has no Slack or the sign-in kept none.
+	SlackUser string
 }
 
 // ForRun returns what a run of a bot with these connections turned on adds. A connection with no
@@ -288,14 +291,6 @@ func SlackNames(tool string, input json.RawMessage, result []byte) map[string]st
 		}
 	}
 	return names
-}
-
-// Host reads the workspace's link base ("https://acme.slack.com") from a Slack tool result that
-// carries a message link (search_public's permalink, a send's message_link), "" when none does. The
-// connector's reads give a message's ts and no link, and the bot must not guess the host.
-func Host(result []byte) string {
-	m := _host.Find(result)
-	return strings.TrimSuffix(string(m), "/archives/")
 }
 
 // Sentence is the status line for a Slack tool call ("slack.slack_read_channel"); ok is false for any

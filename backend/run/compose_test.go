@@ -17,6 +17,7 @@ import (
 	"reefbot/jobs"
 	"reefbot/prompt"
 	"reefbot/protocol"
+	"reefbot/skills"
 	"reefbot/store"
 	"reefbot/timers"
 )
@@ -216,6 +217,23 @@ func TestQuiet(t *testing.T) {
 		wk.setSaid([]string{"slack"})
 		if !wk.quiet(bot, out, "slack") {
 			t.Error("a lost Slack gets the line twice")
+		}
+	})
+}
+
+func TestKnown_noSlackAddress(t *testing.T) {
+	t.Parallel()
+
+	t.Run("slack.22 a run with no address for the workspace gets no Slack links line", func(t *testing.T) {
+		t.Parallel()
+		wk, id := worker(t)
+		wk.skills = skills.New(t.TempDir(), wk.log)
+		known, _, err := wk.known(t.Context(), store.Claim{Bot: id, Coding: api.CodingOff}, "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(known, "Slack links") {
+			t.Errorf("<known> holds a Slack links line:\n%s", known)
 		}
 	})
 }

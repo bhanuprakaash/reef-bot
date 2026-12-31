@@ -670,7 +670,9 @@ func manyJobs(t *testing.T, w world) {
 // fillCodeSlots fills the code slots with three code jobs of the waiting job's bot and repo that run
 // as far as the store says, with no session behind them, so none ends while the scenario runs. It
 // runs after the restart that wakes the bot on the waiting job: reefd would resume jobs it found
-// running when it started, and they would end and free their slots.
+// running when it started, and they would end and free their slots. The waiting job's folder becomes
+// its own copy of the repo, as a real job's is: endJob makes a linked worktree, which counts as the
+// owner having the branch open, so the follow_up would be refused before it could queue.
 func fillCodeSlots(waiting string) func(t *testing.T, shared string, slack *fakeslack.Server) {
 	return func(t *testing.T, shared string, _ *fakeslack.Server) {
 		t.Helper()
@@ -680,6 +682,11 @@ func fillCodeSlots(waiting string) func(t *testing.T, shared string, slack *fake
 		if err := db.QueryRow("SELECT bot_id, repo, base FROM jobs WHERE id = ?", waiting).Scan(&bot, &repo, &base); err != nil {
 			t.Fatal(err)
 		}
+		folder := filepath.Join(filepath.Dir(shared)+"-worktrees", waiting)
+		gitIn(t, repo, "worktree", "remove", folder)
+		gitIn(t, repo, "branch", "-qD", "reef/"+waiting)
+		gitIn(t, repo, "clone", "-q", repo, folder)
+		gitIn(t, folder, "checkout", "-q", "-b", "reef/"+waiting)
 		now := time.Now().UnixMilli()
 		for i, g := range []string{"Add a refund endpoint test for a declined card", "Log the attempt number of each retry",
 			"Move the retry waits into a config file"} {

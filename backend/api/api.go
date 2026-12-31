@@ -713,8 +713,8 @@ type Card struct {
 	After   string `json:"after"` // the ID of that message; "" or an id of no message shows at the end
 	Kind    string `json:"kind"`
 	Channel string `json:"channel,omitempty"` // send: the channel or user id, as the bot gave it
-	Label   string `json:"label,omitempty"`   // send: who or where, as the bot said it, e.g. "Sam Lee"
-	Name    string `json:"name,omitempty"`    // send: the name Slack gives for Channel; "" when it gave none
+	Label   string `json:"label,omitempty"`   // send: who or where, as the bot said it, e.g. "Sam Lee"; "" when Name is "You" and it meant the owner
+	Name    string `json:"name,omitempty"`    // send: "You" for the owner's own id, else the name Slack gives for Channel; "" when it gave none
 	ReplyTo string `json:"replyTo,omitempty"` // send: the thread's ts, when a reply
 	File    string `json:"file,omitempty"`    // memory: "me.md" or "people.md"
 	Old     string `json:"old,omitempty"`     // memory: the text an edit replaces, "" adds a line; persona: the persona it changes

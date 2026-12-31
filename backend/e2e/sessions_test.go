@@ -433,7 +433,7 @@ func TestSessions(t *testing.T) {
 		day := time.Now().UTC().Format(time.DateOnly)
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3,
 			changedKnown+_starterKnown+r.artifactsBlock("Sam")+unusable("Sam", _gitHubOut+_codingOff+_webOff)+
-				"\nSlack links: none known yet; give the channel and the time instead of a link.\n<cards>\nWaiting for an answer: don't propose "+
+				"\nSlack links: https://example.slack.com/archives/<channel id>/p<ts without the dot>\n<cards>\nWaiting for an answer: don't propose "+
 				"these again.\n- card waiting for Sam's answer since "+day+`: change me.md to "Prefers coffee"`+
 				"\n</cards>\n</known>\n\nthird")
 		resumed(t, c.ask(t, "fourth", fakeapi.Reply{Text: "Four."}), 4, "fourth")

@@ -202,12 +202,6 @@ func TestCards(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		long := strings.Repeat("x", 100)
-		// A send is where the bot learns the workspace's link form.
-		sent := newest(t, d.propose(t, sendCall(_ship)))
-		d.goesOut(_shipOut)
-		if _, got := d.click(t, sent.ID, `{"accept":true}`); got.State != api.CardDone {
-			t.Fatalf("click: %+v", got)
-		}
 		d.propose(t, sendCall(_ship))
 		d.propose(t, sendCall(`{"channel":"general","to":"General","text":"`+long+`"}`))
 		ageLastRun(t, d.home, 2*time.Hour)
@@ -259,6 +253,32 @@ func TestCards(t *testing.T) {
 		if done.State != api.CardDone || done.Name != "Lena Ortiz" {
 			t.Errorf("the sent card %+v, want it to keep the name", done)
 		}
+	})
+
+	t.Run("cards.78 a send card to the owner's own id says You, unless the bot gave another person's name", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		// Each in its own thread, so that none replaces another.
+		to := func(channel, label, thread string) api.Card {
+			return newest(t, d.propose(t, sendCall(fmt.Sprintf(`{"channel":%q,"to":%q,"text":"Note","reply_to":%q}`,
+				channel, label, thread))))
+		}
+		mine := to("U_BHANU", "me", "1")
+		equal(t, "the name of the owner's id", mine.Name, "You")
+		equal(t, "the bot's word for the owner", mine.Label, "")
+		byID := to("U_BHANU", "U_BHANU", "4")
+		equal(t, "the bot's word when it is the id", byID.Label, "")
+		other := to("U_BHANU", "Priya Shah", "2")
+		equal(t, "the name of the owner's id", other.Name, "You")
+		equal(t, "the bot's word for another person", other.Label, "Priya Shah")
+		unseen := to("U_NEW", "Sam", "3")
+		equal(t, "the name of an id Slack never named", unseen.Name, "")
+		equal(t, "the bot's word for it", unseen.Label, "Sam")
+
+		// The bot is still told of the card by the word it wrote.
+		d.click(t, mine.ID, `{"accept":false}`)
+		d.ask(t, "and now?")
+		d.heard(t, "and now?", "[Update: Sam discarded the message to me (U_BHANU)]")
 	})
 
 	t.Run("cards.11 a card answered through one client shows its outcome in every stream", func(t *testing.T) {
