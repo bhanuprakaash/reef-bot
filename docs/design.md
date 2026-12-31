@@ -118,8 +118,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   A routine that was deleted, or paused and not run with Run now, while its run worked posts nothing
   and writes nothing, and a failure, rate limit, server error or restart that ends its run gives the
   routine no outcome and does not put its fire back. A routine's id is reused, so a delete marks
-  the fire of its open run; an Undo that puts the routine back under that id clears its own delete's
-  mark. Follow-ups are not checked: their row stays after they fire.
+  the fire of its open run. Follow-ups are not checked: their row stays after they fire.
 - **A run never closes an open item unseen:** each is a brief status line, `Closed: <summary>`, even
   in a quiet run. The bot's next message is told those lines, but not a brief's other status lines.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
