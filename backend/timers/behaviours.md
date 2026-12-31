@@ -18,7 +18,7 @@ lives with the evals, not here.
 - `timers.32` A brief sits in the chat after everything that existed when its run committed: owner messages sent after its fire was queued, and their replies, come first. Briefs written with no event between them keep the order they were written. A reply sorts by its message, so a reply that lands after a brief written during its chat run sits above that brief.
 - `timers.33` A new time zone for a bot moves its unpaused `daily` and `weekdays` routines to their next slot in that zone; `every Nm` routines, paused routines and follow-ups keep theirs.
 - `timers.72` Every weekly slot has a next one, also in the week a clock change skips its time at midnight (Havana, Santiago, the Azores).
-- `timers.73` Random mixes of time passing, restarts, rate limits, pauses, edits, Run now, zone changes and deletes (not of the newest timer, nor one that's running) lose and double no fire or brief, and leave each timer at its next slot.
+- `timers.73` Random mixes of time passing, restarts, rate limits, pauses, edits, Run now, zone changes and deletes (not of the newest timer) lose and double no fire or brief, and leave each timer at its next slot.
 
 ## Mac asleep
 

@@ -28,11 +28,11 @@ type fire struct {
 	tries  int
 }
 
-func (f fire) posts() bool { return f.of.schedule == "" || f.runNow || !f.of.paused }
+func (f fire) posts() bool { return f.of.schedule == "" || !f.of.gone && (f.runNow || !f.of.paused) }
 
 func TestRandomMixes(t *testing.T) {
 	t.Parallel()
-	t.Run("timers.73 random time, restarts, rate limits, pauses, edits, Run now, zone changes and deletes of older idle timers lose and double no fire", func(t *testing.T) {
+	t.Run("timers.73 random time, restarts, rate limits, pauses, edits, Run now, zone changes and deletes of older timers lose and double no fire", func(t *testing.T) {
 		t.Parallel()
 		for seed := range 40 {
 			t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
@@ -186,8 +186,7 @@ func mix(t *testing.T, seed uint64) {
 		i := slices.IndexFunc(live, func(l store.Timer) bool { return l.Name == name })
 		all = append(all, &timer{id: live[i].ID, next: at})
 	}
-	// No delete of the newest timer, whose id the next one would take, or of one whose run works,
-	// whose brief can still post.
+	// No delete of the newest timer, whose id the next one would take.
 	change := func(op string) {
 		if len(all) == 0 {
 			return
@@ -196,7 +195,7 @@ func mix(t *testing.T, seed uint64) {
 		m := all[i]
 		switch {
 		case m.gone:
-		case op == "delete" && i < len(all)-1 && (run == nil || run.of != m):
+		case op == "delete" && i < len(all)-1:
 			ok(st.DeleteTimer(ctx, bot, m.id))
 			m.gone = true
 			drop(m)
