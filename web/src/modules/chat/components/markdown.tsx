@@ -1,6 +1,7 @@
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 import Markdown from "react-markdown";
+import { Icon } from "@/components/icons";
 import { GitHubLogo, SlackLogo } from "@/components/logos";
 import { tableParts } from "@/components/markdown-view";
 
@@ -63,7 +64,14 @@ export function BotText({ text }: { text: string }) {
           a: ({ node: _, ...props }) => {
             if (props.href === undefined) return props.children;
             const Logo = siteLogo(props.href);
-            return Logo ? (
+            return /^mailto:/i.test(props.href) ? (
+              <a
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-3 hover:text-ink-2"
+                {...props}
+              />
+            ) : (
               <a
                 target="_blank"
                 rel="noreferrer"
@@ -71,17 +79,10 @@ export function BotText({ text }: { text: string }) {
                 {...props}
               >
                 <span className="mr-1 inline-block align-[-2px]">
-                  <Logo size={14} />
+                  {Logo ? <Logo size={14} /> : <Icon name="globe" size={14} />}
                 </span>
                 {props.children}
               </a>
-            ) : (
-              <a
-                target="_blank"
-                rel="noreferrer"
-                className="underline underline-offset-3 hover:text-ink-2"
-                {...props}
-              />
             );
           },
         }}

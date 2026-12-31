@@ -1244,7 +1244,7 @@ test("bots.38 a long name with no space is cut in the island and never widens th
   }
 });
 
-test("chat.79 a Slack or GitHub link has that logo and medium weight in place of the underline", async ({
+test("chat.79 a website link has its logo or a globe in place of the underline; a mail link does not", async ({
   page,
   reef,
 }) => {
@@ -1257,8 +1257,10 @@ test("chat.79 a Slack or GitHub link has that logo and medium weight in place of
   await expect(slack).toHaveCSS("font-weight", "500");
   await expect(slack).toHaveCSS("text-decoration-line", "none");
   const other = log(page).getByRole("link", { name: "the docs" });
-  await expect(other.locator("svg")).toHaveCount(0);
-  await expect(other).toHaveCSS("text-decoration-line", "underline");
+  await expect(other.locator("svg")).toHaveCount(1);
+  await expect(other.locator("svg")).toHaveAttribute("viewBox", "0 0 24 24");
+  await expect(other).toHaveCSS("font-weight", "500");
+  await expect(other).toHaveCSS("text-decoration-line", "none");
   const github = log(page).getByRole("link", { name: "the pull request" });
   await expect(github).toHaveAttribute("href", "https://github.com/acme/payments-api/pull/41");
   await expect(github).toHaveAttribute("target", "_blank");
@@ -1267,9 +1269,14 @@ test("chat.79 a Slack or GitHub link has that logo and medium weight in place of
   await expect(github).toHaveCSS("font-weight", "500");
   await expect(github).toHaveCSS("text-decoration-line", "none");
   const lookalike = log(page).getByRole("link", { name: "the mirror" });
-  await expect(lookalike.locator("svg")).toHaveCount(0);
-  await expect(lookalike).toHaveCSS("text-decoration-line", "underline");
-  await page.screenshot({ path: "test-results/slack-link.png" });
+  await expect(lookalike.locator("svg")).toHaveCount(1);
+  await expect(lookalike.locator("svg")).toHaveAttribute("viewBox", "0 0 24 24");
+  await expect(lookalike).toHaveCSS("font-weight", "500");
+  await expect(lookalike).toHaveCSS("text-decoration-line", "none");
+  const mail = log(page).getByRole("link", { name: "mail Sam" });
+  await expect(mail.locator("svg")).toHaveCount(0);
+  await expect(mail).toHaveCSS("text-decoration-line", "underline");
+  await page.screenshot({ path: "test-results/site-links.png" });
 });
 
 test("chat.80 a chat at its end stays there when it narrows, and the message box is as wide as the messages", async ({

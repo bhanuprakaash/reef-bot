@@ -117,7 +117,7 @@ func uiFixtures() map[string]uiFixture {
 		},
 		"chat.79": {seed: said("Who needs me?", "Sam asked in [the deploy thread](https://acme.slack.com/archives/C1/p1), and "+
 			"[the docs](https://notslack.com/slack.com/) changed. Review [the pull request](https://github.com/acme/payments-api/pull/41), "+
-			"not [the mirror](https://notgithub.com/github.com/).")},
+			"not [the mirror](https://notgithub.com/github.com/). Or [mail Sam](mailto:sam@example.com).")},
 		"chat.35": {seed: said("**plain** from me", "Here is **bold**, *italic* and `inline code`.\n"+
 			"See [the docs](https://example.com/docs), [plain http](http://example.com/plain), [mail Sam](mailto:sam@example.com), [this](javascript:alert(1)) or [that](example.com).\n\n"+
 			"Hard  \nbreak\n\n"+
