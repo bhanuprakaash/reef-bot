@@ -61,7 +61,13 @@ func (r *Runner) reportRule(j store.Job) string {
 	return _reportRule + files
 }
 
-// restarted is what a job is told when reefd restarted while it worked.
+// followedUp is what a follow-up's session is told: the owner's last words and the report rule.
+func (r *Runner) followedUp(j store.Job) string {
+	return j.FollowUps[len(j.FollowUps)-1] + "\n\n" + r.reportRule(j)
+}
+
+// restarted is what a job is told when reefd restarted while it worked, unless recover sends a
+// follow-up's words again.
 func (r *Runner) restarted(j store.Job) string {
 	return "The server restarted while you were working. Continue where you left off. " + r.reportRule(j)
 }

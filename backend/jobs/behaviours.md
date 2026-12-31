@@ -21,6 +21,7 @@ lives with the evals, not here.
 - `jobs.7` `start` with a full path to a git repo saves it in the repos table, named for its folder; a later `start` with that name finds it.
 - `jobs.8` An unknown name is refused, the result listing the known names; a path that isn't a git repo is refused, as is a bad ref; nothing starts and no repo is saved.
 - `jobs.9` With two saved repos of one name, the name is refused and the path is asked for.
+- `jobs.125` `start` with a path beginning `~/` starts the job in that repo and saves its full path; a `~/` path that isn't a git repo is refused with the same answer as its full path.
 - `jobs.10` `start`'s description is fixed text, the same whatever repos are saved.
 
 ## Who may code
@@ -45,6 +46,7 @@ lives with the evals, not here.
 
 - `jobs.17` ~~A reefd restart while a job runs resumes its same session (its log says it was interrupted), or starts again from its brief if it never got a session, and the job goes on to its end.~~ Retired: a restart resumes a job at the phase it was in; replaced by `jobs.70`.
 - `jobs.70` A reefd restart while a job's session works resumes its same session (its log says it was interrupted), or starts again from its brief when the model had not replied yet; while a code job is verifying it runs only the verifier again, and while it is pushing only the push, with no model call of the job's own; the job goes on to its end, and a PR made before the restart is the one it ends with.
+- `jobs.124` A follow-up that a reefd restart cuts off before its first tool call gets the owner's words again; one cut off after it made a tool call is told to go on where it left off, however many restarts cut it off.
 - `jobs.110` Past its session, an old `claude` at a restart doesn't stop a push; whatever ends the job, its report and verdict stay, and a failure names the branch that holds the work.
 - `jobs.71` The owner committing on `main` and running `git fetch` in the repo while a code job runs doesn't fail the job: it finishes and its branch is pushed.
 - `jobs.72` ~~A code job's `git update-ref refs/heads/main HEAD` is refused, also in the session a reefd restart resumes: `main` stays at its sha and the job goes on to `done`.~~ Retired: the job's `main` is its clone's own, and it may move it; replaced by `jobs.93`.

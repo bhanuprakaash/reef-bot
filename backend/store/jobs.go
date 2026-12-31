@@ -324,7 +324,8 @@ func (s *Store) QueueFollowUp(ctx context.Context, bot int64, id, words string, 
 	return j, err
 }
 
-// RunJob puts an interrupted job back to running.
+// RunJob puts an interrupted job back to running. Its last activity stays, as it says whether the run
+// made a tool call before it was cut off.
 func (s *Store) RunJob(ctx context.Context, id string) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return markRunning(ctx, tx, id) })
 }
@@ -333,7 +334,7 @@ func markRunning(ctx context.Context, tx *sql.Tx, id string) error {
 	now := nowMs()
 	_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'running', error = NULL, ended_at = NULL,
 		started_at = CASE WHEN state = 'queued' THEN ? ELSE started_at END,
-		last_activity = NULL, last_event_at = ?, updated_at = ? WHERE id = ?`, now, now, now, id)
+		last_event_at = ?, updated_at = ? WHERE id = ?`, now, now, now, id)
 	if err != nil {
 		return fmt.Errorf("start job: %w", err)
 	}
