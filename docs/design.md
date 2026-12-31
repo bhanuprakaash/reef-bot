@@ -116,9 +116,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 
 - **A brief reaches the owner only at commit,** with its bookmarks and ledger in one transaction.
   A routine that was deleted, or paused and not run with Run now, while its run worked posts nothing
-  and writes nothing, and a failure, a wait (a limit, a server error, no internet) or a restart that
-  ends its run gives the routine no outcome and does not put its fire back. A routine's id is reused,
-  so a delete marks the fire of its open run. Follow-ups are not checked: their row stays.
+  and writes nothing; however that run ends, the routine gets no outcome and its fire is not put
+  back. Follow-ups are not checked: their row stays after they fire.
 - **A run never closes an open item unseen:** each is a brief status line, `Closed: <summary>`, even
   in a quiet run. The bot's next message is told those lines, but not a brief's other status lines.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
@@ -329,8 +328,9 @@ carry instructions.
   or its tries; a chat run or card click gets an engine slot before a waiting timer run, and one
   bot's rate limit keeps every bot's timer runs from starting until its reset and a short random
   spread after.
-- **Timers fire in one reefd-wide loop, every 10 seconds,** so no working or queued timer run delays
-  a fire. A fire cut off 3 times since it last waited offline tells the owner; a tidy tells nothing.
+- **Timers fire in one reefd-wide loop, every 10 seconds,** so a timer run that works or waits for an
+  engine slot never delays a fire. A fire cut off 3 times since it last waited offline tells the
+  owner; a tidy tells nothing.
 - **Every run has a time limit,** counted from the engine's first message after a 2-minute wait
   for it: 10 minutes for a chat run, 30 for a timer run. At the limit the run fails "took too long"
   and its messages are not retried. The git calls of a tool call into reefd, and of the artifacts' hook,
