@@ -171,6 +171,8 @@ type Run struct {
 	// SlackURL is the Slack workspace's address, for message links: "" when the run has no Slack or
 	// its sign-in holds none.
 	SlackURL string
+	// SlackUser is the owner's Slack user id, "" when the run has no Slack or the sign-in kept none.
+	SlackUser string
 }
 
 // ForRun returns what a run of a bot with these connections turned on adds. A connection with no

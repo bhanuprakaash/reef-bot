@@ -120,6 +120,25 @@ test("cards.50 a send card shows Slack's name for its id, the bot's word when it
   await expect(lena).toHaveText(/^Sent to Lena Ortiz · \d{1,2}:\d{2}$/);
 });
 
+test("cards.78 a send card to the owner's own id says You, and warns only when the bot gave another person's name", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  await expect(card(page)).toHaveCount(3);
+  const [mine, other, unseen] = [0, 1, 2].map((n) => card(page).nth(n));
+  const warning = /The bot wrote|isn’t checked/;
+  await expect(mine).toContainText("You · U_BHANU");
+  await expect(mine.getByText(warning)).toHaveCount(0);
+  await expect(other).toContainText("You · U_BHANU");
+  await expect(other.getByText("The bot wrote “Priya Shah”")).toBeVisible();
+  await expect(unseen).toContainText("Sam · U_NEW");
+  await expect(
+    unseen.getByText("Slack hasn’t shown Reef a name for this id, so the name isn’t checked"),
+  ).toBeVisible();
+});
+
 test("cards.56 a job card shows the ref, checks and limits its brief has", async ({
   page,
   reef,

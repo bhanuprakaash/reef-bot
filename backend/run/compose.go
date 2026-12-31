@@ -44,6 +44,7 @@ type toolset struct {
 	slackURL   string                     // the Slack workspace's address, "" when the run has none
 	statuses   map[string]string          // each connection's status, as <known> tells it
 	tokens     map[string]string          // the token each connection's server got
+	slackUser  string                     // the owner's Slack user id, "" when not known
 	staged     *briefs.Staged             // what the run has told notify_owner; nil in a chat run
 	reads      *briefs.Reads              // what the run read of its sources; nil in a chat run
 	lands      *jobs.Landings             // where the code jobs the run started leave their work
@@ -96,7 +97,7 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t.mcp, t.disallowed, t.statuses = conn.MCPServers, conn.Disallowed, wk.conn.Statuses()
 	wk.setWorked(t.statuses)
 	t.github, t.signedOut, t.tokens = conn.GitHub, conn.SignedOut, conn.Tokens
-	t.slackURL = conn.SlackURL
+	t.slackURL, t.slackUser = conn.SlackURL, conn.SlackUser
 	if _, ok := t.mcp[connections.Slack]; ok {
 		t.servers = append(t.servers, cards.Servers()...)
 	}
@@ -133,7 +134,7 @@ func (wk *Worker) spec(ctx context.Context, b *bot, c store.Claim, pl prompt.Pla
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Resume: pl.Resume, Servers: t.servers, MCPServers: t.mcp, DisallowedTools: t.disallowed,
 		Tools:    t.builtin,
-		Gate:     wk.gate(ctx, b, c, t.servers, t.github, t.builtin, outside, read),
+		Gate:     wk.gate(ctx, b, c, t.servers, t.github, t.builtin, t.slackUser, outside, read),
 		CallTool: wk.callTool(ctx, b, c, pl, t, outside, read),
 		Hooks: []protocol.HookMatcher{
 			{Event: "PostToolUse", Matcher: _outsideReads},
@@ -354,7 +355,7 @@ func (wk *Worker) artifactCall(ctx context.Context, b *bot, c store.Claim, tool,
 // other tools, also one whose change is saved at once, and the run's built-in tools (builtin)
 // allowed, those for artifacts only inside the bot's folder, anything else denied.
 func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []protocol.Server,
-	github, builtin []string, outside *store.Reads,
+	github, builtin []string, slackUser string, outside *store.Reads,
 	read *routinesRead) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		if res, ok := connections.Gate(p, github); ok {
@@ -370,7 +371,7 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 			read.all = true
 		}
 		// A retried run's call whose card is already applied goes through, to be answered as it was.
-		if res, card, ok := wk.ownCard(ctx, b, c, p, *outside, read, false); ok &&
+		if res, card, ok := wk.ownCard(ctx, b, c, p, slackUser, *outside, read, false); ok &&
 			(!card.Applied || card.State == api.CardPending) {
 			b.changed()
 			return res
@@ -391,7 +392,7 @@ func (wk *Worker) gate(ctx context.Context, b *bot, c store.Claim, servers []pro
 // then a change the policy saves at once gets its card too, for saveOwn to apply. card is the card
 // made or found.
 func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol.CanUseToolParams,
-	outside store.Reads, read *routinesRead,
+	slackUser string, outside store.Reads, read *routinesRead,
 	running bool) (res protocol.CanUseToolResult, card store.Card, ok bool) {
 	write := context.WithoutCancel(ctx)
 	var a Action
@@ -473,7 +474,7 @@ func (wk *Worker) ownCard(ctx context.Context, b *bot, c store.Claim, p protocol
 	}
 	switch p.ToolName {
 	case cards.SendTool:
-		res, err = cards.Propose(write, wk.store, c.RunID, c.Owner, p, func(text string) cards.Draft {
+		res, err = cards.Propose(write, wk.store, c.RunID, c.Owner, slackUser, p, func(text string) cards.Draft {
 			id, hash := wk.memory.DraftFor(b.id, text)
 			return cards.Draft{ID: id, Hash: hash}
 		})
@@ -521,7 +522,7 @@ func (wk *Worker) saveOwn(ctx context.Context, b *bot, c store.Claim, p protocol
 		return res, false
 	}
 	said, card, ok := wk.ownCard(ctx, b, c, protocol.CanUseToolParams{ToolName: name, Input: p.Input},
-		outside, read, true)
+		"", outside, read, true)
 	switch {
 	case !ok && name == skills.SetSkill: // a skill saved as it already is makes no card
 		return toolText("Saved.", false), true
@@ -1125,7 +1126,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Servers:      servers,
-		Gate:         wk.gate(ctx, b, c, servers, nil, nil, &outside, &routinesRead{names: map[string]bool{}}),
+		Gate:         wk.gate(ctx, b, c, servers, nil, nil, "", &outside, &routinesRead{names: map[string]bool{}}),
 		MaxBudgetUSD: _tidyUSD,
 		Message: func(raw json.RawMessage) {
 			first(raw)
