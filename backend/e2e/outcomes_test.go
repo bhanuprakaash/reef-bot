@@ -144,12 +144,14 @@ func TestRateLimitedRoutine(t *testing.T) {
 		}
 	})
 
-	// The wait would outlast the test: reefd is quit, the fire is 10 minutes old, and it starts again.
+	// The wait would outlast the test. A restart ends reefd's own hold on every timer run, then the
+	// fire's ends too, 10 minutes old, and a new routine has the bot look at it.
 	s.r.quit(t)
-	fired := time.Now().Add(-10 * time.Minute)
-	backdate(t, s.home, r.ID, fired, time.Minute)
 	s.r = start(t, s.home, s.fake, append(_retryEnv,
 		"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
+	fired := time.Now().Add(-10 * time.Minute)
+	backdate(t, s.home, r.ID, fired, time.Minute)
+	s.r.newRoutine(t, api.NewRoutine{Name: "Other", Schedule: dailyAt(thisMinute().Add(-time.Hour)), Prompt: "Read."})
 
 	t.Run("briefs.28 a routine a rate limit put back to wait over 5 minutes says so, not that the Mac slept", func(t *testing.T) {
 		got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))

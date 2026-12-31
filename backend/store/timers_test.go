@@ -391,15 +391,32 @@ func TestOpen_restartedFire(t *testing.T) {
 	s = open(t, home)
 	tell()
 	fire(now.Add(31 * time.Minute))
+	// A limit still holds this one as Reef opens again.
+	wait.Until = time.Now().Add(time.Hour)
+	if err := s.Defer(t.Context(), claim(), wait); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, home)
+	if _, err := s.db.ExecContext(t.Context(), "UPDATE events SET not_before = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	tell()
+	fire(now.Add(62 * time.Minute))
 	tell()
 
 	chat, err := s.Chat(t.Context(), bot, 10)
-	if err != nil || len(chat.Messages) != 2 {
-		t.Fatalf("messages %+v, %v; want two briefs", chat.Messages, err)
+	if err != nil || len(chat.Messages) != 3 {
+		t.Fatalf("messages %+v, %v; want three briefs", chat.Messages, err)
 	}
-	got := []bool{chat.Messages[0].Brief.Restarted, chat.Messages[1].Brief.Restarted}
-	if want := []bool{true, false}; !slices.Equal(got, want) {
-		t.Errorf("briefs.28 restarted = %v for the fire that waited at close and the one made after open, want %v",
+	var got []bool
+	for _, m := range chat.Messages {
+		got = append(got, m.Brief.Restarted)
+	}
+	if want := []bool{true, false, false}; !slices.Equal(got, want) {
+		t.Errorf("briefs.28 restarted = %v for a fire ready to run as Reef closed, one a limit held and one made after, want %v",
 			got, want)
 	}
 }

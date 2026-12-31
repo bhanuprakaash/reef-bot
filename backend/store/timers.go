@@ -71,7 +71,7 @@ type Timer struct {
 // Fire is what a due timer says to its bot, as the payload of its `timer` event and as a timer run
 // takes it.
 type Fire struct {
-	// Restarted is whether reefd started again while this fire had yet to end a run.
+	// Restarted is whether reefd started again while this fire was ready to run or ran.
 	Restarted bool `json:"restarted"`
 
 	Timer  int64     `json:"timer"`
