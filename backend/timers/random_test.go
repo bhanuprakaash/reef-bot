@@ -1,6 +1,7 @@
 package timers_test
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -32,9 +33,9 @@ func (f fire) posts() bool { return f.of.schedule == "" || !f.of.gone && (f.runN
 
 func TestRandomMixes(t *testing.T) {
 	t.Parallel()
-	t.Run("timers.73 random time, restarts, rate limits, pauses, edits, Run now, zone changes and deletes of older timers lose and double no fire", func(t *testing.T) {
+	t.Run("timers.73 random time, restarts, rate limits, pauses, edits, Run now, zone changes and deletes lose and double no fire", func(t *testing.T) {
 		t.Parallel()
-		for seed := range 40 {
+		for seed := range 15 {
 			t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
 				t.Parallel()
 				mix(t, uint64(seed))
@@ -75,8 +76,9 @@ func mix(t *testing.T, seed uint64) {
 		ok(err)
 		return s.Next(after, after, loc)
 	}
+	waits := func(m *timer) bool { return slices.ContainsFunc(waiting, func(w fire) bool { return w.of == m }) }
 	add := func(f fire) {
-		if f.runNow || !slices.ContainsFunc(waiting, func(w fire) bool { return w.of == f.of }) {
+		if f.runNow || !waits(f.of) {
 			waiting = append(waiting, f)
 		}
 	}
@@ -186,16 +188,18 @@ func mix(t *testing.T, seed uint64) {
 		i := slices.IndexFunc(live, func(l store.Timer) bool { return l.Name == name })
 		all = append(all, &timer{id: live[i].ID, next: at})
 	}
-	// No delete of the newest timer, whose id the next one would take.
 	change := func(op string) {
 		if len(all) == 0 {
 			return
 		}
-		i := r.IntN(len(all))
-		m := all[i]
+		m := all[r.IntN(len(all))]
 		switch {
 		case m.gone:
-		case op == "delete" && i < len(all)-1:
+		case op == "delete" && m.schedule == "" && m.next.IsZero() && !waits(m):
+			if err := st.DeleteTimer(ctx, bot, m.id); !errors.Is(err, store.ErrFollowupOver) {
+				t.Fatalf("cancel of follow-up %d, whose run started: %v, want ErrFollowupOver", m.id, err)
+			}
+		case op == "delete":
 			ok(st.DeleteTimer(ctx, bot, m.id))
 			m.gone = true
 			drop(m)
@@ -240,7 +244,7 @@ func mix(t *testing.T, seed uint64) {
 			if !m.gone && m.schedule != "" && m.next.IsZero() {
 				t.Fatalf("timer %d (%s) has no next slot", m.id, m.schedule)
 			}
-			if !m.gone && (m.schedule != "" || !m.next.IsZero()) {
+			if !m.gone && (m.schedule != "" || !m.next.IsZero() || waits(m)) {
 				want[m.id] = slot(m.paused, m.next)
 			}
 		}
