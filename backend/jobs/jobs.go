@@ -304,6 +304,10 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 		return fail("Can't send this to the job: this run has no message from the owner. Propose it in " +
 			"your message; if the owner says yes, that message starts the next run and you can do it then.")
 	}
+	var open string
+	if j, ok, err := r.st.Job(ctx, bot, id); err == nil && ok && j.Kind == KindCode {
+		open = openIn(ctx, j.Repo, j.Branch) // before mu is held, as Stop never waits for git
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	j, ok, err := r.st.Job(ctx, bot, id)
@@ -339,6 +343,9 @@ func (r *Runner) FollowUp(ctx context.Context, bot int64, access Access, owner [
 	case j.Kind == KindCode && !r.holdsWorktree(id):
 		return fail(fmt.Sprintf("Job %s's worktree is gone (removed after its job ended), so it can't "+
 			"continue. Start a new job.", id))
+	case open != "":
+		return fail(fmt.Sprintf("Job %s's branch %s is open in %s, so its new commits could not come in there. "+
+			"Once that folder is on another branch, ask again.", id, j.Branch, open))
 	case r.gone[bot]:
 		return fail("This bot is being deleted.")
 	case r.ctx == nil || r.ctx.Err() != nil:
@@ -436,7 +443,7 @@ func (r *Runner) StopBot(ctx context.Context, bot int64) ([]store.Job, error) {
 func (r *Runner) RemoveFiles(ctx context.Context, js []store.Job) error {
 	var errs []error
 	for _, j := range js {
-		if err := r.removeFolder(ctx, j); err != nil {
+		if err := r.removeFolder(ctx, j, false); err != nil {
 			errs = append(errs, err)
 		}
 		if err := os.Remove(filepath.Join(r.home, "jobs", j.ID+".log")); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -455,13 +462,17 @@ func (r *Runner) Released(bot int64) {
 }
 
 // removeFolder removes the job's folder, its branch brought into the owner's repo first. A done job's
-// is there already, and the owner may have deleted it since.
-func (r *Runner) removeFolder(ctx context.Context, j store.Job) error {
+// is there already, and the owner may have deleted it since. keepOpen leaves a folder whose work can't
+// come in because the owner has the branch checked out; a deleted bot has no later night to bring it in.
+func (r *Runner) removeFolder(ctx context.Context, j store.Job, keepOpen bool) error {
 	dir := r.worktree(j.ID)
 	if fi, err := os.Lstat(filepath.Join(dir, ".git")); err == nil && fi.IsDir() && j.State != store.JobDone {
 		// The repo may be gone, or the owner changed the branch: the folder goes all the same.
 		if err := bring(ctx, j.Repo, dir, j.Branch); err != nil {
 			r.log.Warn("job branch not brought into its repo", "job", j.ID, "err", err)
+			if keepOpen && errors.Is(err, errOpen) {
+				return nil
+			}
 		}
 	}
 	return os.RemoveAll(dir)
@@ -502,7 +513,7 @@ func (r *Runner) Tidy(ctx context.Context, bot int64, now time.Time) error {
 				return err
 			}
 		}
-		if err := r.removeFolder(ctx, j); err != nil {
+		if err := r.removeFolder(ctx, j, true); err != nil {
 			return err
 		}
 	}

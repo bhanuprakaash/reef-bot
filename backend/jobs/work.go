@@ -318,7 +318,8 @@ func (r *Runner) researchSpec(j store.Job, b Brief, model string, usd float64, w
 // that) or reefd is quitting (the job stays running for the next start to resume). A job its bot's
 // switches no longer allow before its session ends failed with why, running nothing; after it, the
 // job is verified as usual and not pushed. A code job gets its clone as it leaves the queue, and its
-// branch comes into the owner's repo however its session ends, short of a quit. One that was past its
+// branch comes into the owner's repo however its session ends, short of a quit. Commits kept back
+// from an earlier run come in before a follow-up's session, or it would find them missing. One that was past its
 // session when reefd stopped runs only the rest: the verifier, or the push.
 func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resume string) {
 	write := context.WithoutCancel(ctx)
@@ -387,6 +388,10 @@ func (r *Runner) work(ctx context.Context, j store.Job, s *session, words, resum
 		} else if fi, err := os.Lstat(filepath.Join(r.worktree(j.ID), ".git")); err != nil || !fi.IsDir() {
 			// A folder an older Reef made, or one the job broke.
 			why = "the job's folder has no repo of its own, so it can't go on. Start a new job."
+		} else if j.RunNo > 1 {
+			if err := bring(write, j.Repo, r.worktree(j.ID), j.Branch); err != nil {
+				r.logLine(j.ID, err.Error()) // the bring after the session decides
+			}
 		}
 		if why != "" {
 			fail(why)

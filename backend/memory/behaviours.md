@@ -21,6 +21,7 @@ lives with the evals, not here.
 - `memory.28` The snapshot lists a bot's own memory files with what each holds and its line count; `GET /api/bots/{bot}/memory?file=` reads one, and any other name (`me.md`, `people.md`, a path outside, a missing file) is a 400.
 - `memory.38` A save, an edit or a `me.md` card whose new text holds a password or key is refused: nothing is written, no card is made, and the refusal doesn't repeat it.
 - `memory.41` The bot's skills, follow-ups, routines, personas and artifacts refuse a password or key, as memory does: nothing is written and no card is made. One the text already held passes, and the owner's own edits are not checked.
+- `memory.44` A Zoom link with its passcode in it (`?pwd=`) is saved, in memory and in what `memory.41` lists; a password beside it, or in another site's link, is refused.
 
 ## Nightly tidy
 

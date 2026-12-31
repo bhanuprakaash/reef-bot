@@ -120,8 +120,20 @@ func clone(ctx context.Context, repo, dir, branch, base string) error {
 	return os.WriteFile(filepath.Join(gitDir, "commondir"), []byte(".\n"), 0o600)
 }
 
+var (
+	errOpen  = errors.New("is open")
+	_refused = regexp.MustCompile(`refusing to fetch into branch '[^']*' checked out at '(.+)'`)
+)
+
+// openIn is the folder that has the repo's branch checked out, "" for none.
+func openIn(ctx context.Context, repo, branch string) string {
+	at, _ := git(ctx, repo, "for-each-ref", "--format=%(worktreepath)", "refs/heads/"+branch)
+	return strings.TrimSpace(at)
+}
+
 // bring brings the job's branch from its folder into the owner's repo. A branch that something but
-// Reef moved since is left as it is: the owner can check it out and commit on it.
+// Reef moved since is left as it is: the owner can check it out and commit on it. One the owner has
+// checked out can't move under their files, so new commits for it are errOpen.
 //
 // A fetch from the folder would follow alternates and links the job left there to objects its sandbox
 // may not read, also ones made after any check. So bring reads the branch and copies the object files
@@ -160,6 +172,9 @@ func bring(ctx context.Context, repo, dir, branch string) error {
 	if err != nil {
 		return fmt.Errorf("read %s in the job's folder: %w", ref, err)
 	}
+	if now, err := git(ctx, repo, "rev-parse", "--verify", "-q", ref); err == nil && strings.TrimSpace(now) == sha {
+		return nil
+	}
 	tmp, err := os.MkdirTemp("", "reef-bring-*")
 	if err != nil {
 		return err
@@ -177,10 +192,18 @@ func bring(ctx context.Context, repo, dir, branch string) error {
 		"update-ref", ref, sha); err != nil {
 		return err
 	}
-	_, err = run(ctx, []string{"GIT_REFLOG_ACTION=reef"}, "git", "-C", repo, "-c", "core.logAllRefUpdates=true",
+	_, err = run(ctx, []string{"GIT_REFLOG_ACTION=reef", "LC_ALL=C"}, "git", "-C", repo, "-c", "core.logAllRefUpdates=true",
 		"fetch", "-q", "--no-tags", "--no-write-fetch-head",
 		"--no-prune", // the owner's fetch.prune would apply here too
 		"--no-recurse-submodules", tmp, "+"+ref+":"+ref)
+	// Git's own refusal, as it also knows a branch that a rebase or bisect holds, which openIn misses. LC_ALL
+	// keeps it in English.
+	if err != nil {
+		if m := _refused.FindStringSubmatch(err.Error()); m != nil {
+			return fmt.Errorf("%s %w in %s, so the job's new commits could not come in there; they are kept in %s. "+
+				"Once %s is on another branch, ask again", branch, errOpen, m[1], dir, m[1])
+		}
+	}
 	return err
 }
 

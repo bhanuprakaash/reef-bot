@@ -397,6 +397,23 @@ func TestBotWritesNoSecret(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.44 a Zoom link with its passcode is saved in memory, a routine, a follow-up and an artifact", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		_, written, _ := inDays(2)
+		link := "Standup: https://us02web.zoom.us/j/81234567890?uname=Sam&pwd=abcDEF123ghiJKL456.1"
+		note := filepath.Join(d.r.artifactsDir(), "meetings.md")
+		snap := d.ask(t, "keep the standup link", remember("me.md", link), setRoutine("Standup", "weekdays 09:25", link, ""),
+			scheduleCall("standup", written, link), writeFileCall(note, link+"\n"))
+		equal(t, "the artifact", readFile(t, note), link+"\n")
+		if got := readFile(t, filepath.Join(d.home, "memory", "me.md")); !strings.Contains(got, link) {
+			t.Errorf("me.md %q, want the link", got)
+		}
+		if len(snap.Timers) != 2 || snap.Timers[0].Prompt != link || snap.Timers[1].Prompt != link {
+			t.Errorf("timers %+v, want the routine and the follow-up", snap.Timers)
+		}
+	})
+
 	t.Run("memory.41 an edit that keeps a password the text already holds passes, and one that adds it again is refused", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
