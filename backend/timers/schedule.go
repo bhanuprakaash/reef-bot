@@ -77,8 +77,10 @@ func (s Schedule) Next(after, from time.Time, loc *time.Location) time.Time {
 	y, m, d := after.In(loc).Date()
 	for i := range 9 {
 		t := time.Date(y, m, d+i, s.hour, s.minute, 0, 0, loc)
-		if !t.After(after) || (s.weekdays && (t.Weekday() == time.Saturday || t.Weekday() == time.Sunday)) ||
-			(s.weekly && t.Weekday() != s.day) {
+		// Not t's weekday: a time skipped at midnight can come out on the day before.
+		day := time.Date(y, m, d+i, 12, 0, 0, 0, loc).Weekday()
+		if !t.After(after) || (s.weekdays && (day == time.Saturday || day == time.Sunday)) ||
+			(s.weekly && day != s.day) {
 			continue
 		}
 		return t
