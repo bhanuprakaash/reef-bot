@@ -29,7 +29,7 @@ func TestLines(t *testing.T) {
 			[]string{"Late: ran at 21:00, the Mac was asleep at 19:30"}},
 		{"briefs.28 a run that started over 5 minutes after the fire says the queue or a rate limit",
 			store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due.Add(time.Minute), Started: due.Add(11*time.Minute + time.Second)},
-			"Asia/Tokyo", []string{"Late: ran at 9:11, due at 9:00, behind other runs or a rate limit"}},
+			"Asia/Tokyo", []string{"Late: ran at 9:11, due at 9:00, behind other runs, a rate limit or no internet"}},
 		{"briefs.28 a run that started 5 minutes after the fire is not late",
 			store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due, Started: due.Add(5 * time.Minute)},
 			"Asia/Tokyo", []string{}},

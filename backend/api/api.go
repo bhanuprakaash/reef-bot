@@ -354,8 +354,8 @@ type Timer struct {
 	LastOutcomeAt *int64 `json:"last_outcome_at"`
 	// Running is whether a fire of it is about to run or running, from its slot or Run now.
 	Running bool `json:"running"`
-	// RetryAt is when a fire that a rate limit or a Claude server error put back runs again, in unix
-	// ms; null with none waiting.
+	// RetryAt is when a fire that a rate limit, a Claude server error or no internet put back runs
+	// again, in unix ms; null with none waiting.
 	RetryAt *int64 `json:"retry_at"`
 }
 

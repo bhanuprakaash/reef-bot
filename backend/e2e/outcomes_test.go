@@ -15,7 +15,7 @@ import (
 // queueLine is the line of a routine that was due at due and whose run started late, in the bot's zone.
 func queueLine(started, due time.Time) string {
 	started, due = started.In(zone()), due.In(zone())
-	return fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs or a rate limit",
+	return fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs, a rate limit or no internet",
 		started.Hour(), started.Minute(), due.Hour(), due.Minute())
 }
 

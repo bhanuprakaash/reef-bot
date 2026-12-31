@@ -59,8 +59,9 @@ type Timer struct {
 	// LastOutcome is how its latest fire ended, "" before it first fires, and LastOutcomeAt when.
 	LastOutcome   string
 	LastOutcomeAt time.Time
-	// Queued is a fire about to run, and Running one that runs. One a rate limit or a server error put
-	// back to wait is neither, and RetryAt is when that one runs again: zero with none waiting.
+	// Queued is a fire about to run, and Running one that runs. One a rate limit, a server error or no
+	// internet put back to wait is neither, and RetryAt is when that one runs again: zero with none
+	// waiting.
 	Queued  bool
 	Running bool
 	RetryAt time.Time
@@ -76,6 +77,8 @@ type Fire struct {
 	Skills []string  `json:"skills"`
 	Due    time.Time `json:"due"`   // the slot it was due
 	Fired  time.Time `json:"fired"` // when reefd fired it
+	// Schedule is the routine's when its run is claimed, "" for any other timer.
+	Schedule string `json:"-"`
 }
 
 // Brief is the brief of this fire's run: what the run said, when its slot was due and when it fired.

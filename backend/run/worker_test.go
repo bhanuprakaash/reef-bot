@@ -82,3 +82,54 @@ func TestEnd_rateLimit(t *testing.T) {
 	}
 	release()
 }
+
+func TestEnd_noInternet(t *testing.T) {
+	t.Parallel()
+	// claude 2.1's own words.
+	for _, tt := range []struct {
+		message string
+		offline bool
+	}{
+		{"API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)", true},
+		{"API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)", true},
+		{"API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)", true},
+		{"API Error: No internet route — check your connection or VPN (ENETUNREACH)", true},
+		{"API Error: No internet route — check your connection or VPN (ENETDOWN)", true},
+		{"API Error: No internet route — check your connection or VPN (EHOSTUNREACH)", true},
+		{"API Error: No internet route — check your connection or VPN (EHOSTDOWN)", true},
+		{"API Error: Connection dropped (ECONNRESET). Check the gateway set in ANTHROPIC_BASE_URL, then try again.", false},
+		{"API Error: 500 status code (no body). This is a server-side issue, usually temporary — try again in a moment.", false},
+		{"Request timed out. If the API is slow to answer, or a proxy or gateway holds responses, set API_TIMEOUT_MS above 8000.", false},
+	} {
+		t.Run("timers.70 "+tt.message, func(t *testing.T) {
+			t.Parallel()
+			wk, id := worker(t)
+			wk.waits = []time.Duration{0}
+			r, err := wk.store.CreateRoutine(t.Context(), id,
+				store.NewRoutine{Name: "Standup", Schedule: "daily 09:00", Prompt: "Read."})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := wk.store.RunNow(t.Context(), id, r.ID, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			// One server-error wait, so a second server error ends the fire.
+			for range 2 {
+				c, err := wk.store.Claim(t.Context(), id, store.KindTimer)
+				if err != nil || c.RunID == 0 {
+					t.Fatalf("Claim = %+v, %v, want the fire", c, err)
+				}
+				if err := wk.end(t.Context(), c, &engine.APIError{Kind: "server_error", Message: tt.message}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c, err := wk.store.Claim(t.Context(), id, store.KindTimer)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if waits := c.RunID != 0 && c.Waits == 0; waits != tt.offline {
+				t.Errorf("after two tries the fire waits with no server-error wait used: %t, want %t", waits, tt.offline)
+			}
+		})
+	}
+}

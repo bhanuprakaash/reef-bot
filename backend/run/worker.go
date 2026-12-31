@@ -19,6 +19,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -71,6 +72,10 @@ var (
 	_codings = []string{api.CodingOff, api.CodingExplore, api.CodingCode}
 
 	_serverErrors = []string{"server_error", "overloaded"}
+	// _noInternet ends claude's text for an API it never reached. A dropped connection or a timeout
+	// may be the servers' own fault, so neither is here.
+	_noInternet = regexp.MustCompile(
+		`\((ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN)\)$`)
 )
 
 const (
@@ -82,6 +87,7 @@ const (
 	_resetFallback = 60 * time.Second
 	_outageLine    = "Claude's servers kept failing; try again later."
 	_chatLimit     = 10 * time.Minute
+	_offlineLine   = "there was no internet; it runs again at its next time."
 )
 
 // Worker runs every bot's events.
@@ -139,7 +145,7 @@ type bot struct {
 
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
-// waits, then fails. A run still working limit (a chat run at most _chatLimit) after the engine's
+// waits, then fails; see end for a timer run with no internet. A run still working limit (a chat run at most _chatLimit) after the engine's
 // first message, or with no message in engine.StartLimit, is ended; the wait for an engine slot is
 // no part of that. home is where GitHub's sign-in is kept. ck says whether a run may start claude
 // at all.
@@ -738,6 +744,13 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			wk.pool.cool(until)
 			wk.redraw()
 			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
+		case c.Timer != nil && _noInternet.MatchString(reason):
+			// A follow-up has no schedule, so it waits however long it takes.
+			if s, err := timers.Parse(c.Timer.Schedule); err != nil || !s.Late(c.Timer.Due, now) {
+				return wk.store.Defer(ctx, c.RunID,
+					store.Wait{Until: now.Add(wk.waits[0]), Reason: reason, Offline: true})
+			}
+			reason = _offlineLine
 		case slices.Contains(_serverErrors, apiErr.Kind) && c.Waits < len(wk.waits):
 			return wk.store.Defer(ctx, c.RunID, store.Wait{
 				Until: now.Add(wk.waits[c.Waits]), Reason: reason, ServerError: true})

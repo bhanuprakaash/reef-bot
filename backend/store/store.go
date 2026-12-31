@@ -258,11 +258,13 @@ const _asTold = `concat_ws(char(10) || char(10),
 	NULLIF(reply, ''))`
 
 // Wait puts a run's events back to pending until Until. The run's try is given back; ServerError
-// adds one to the events' server-error waits.
+// adds one to the events' server-error waits. With neither it nor Offline set, a routine's last
+// outcome becomes waiting, which the owner reads as Claude's limit.
 type Wait struct {
 	Until       time.Time
 	Reason      string // the run's error
 	ServerError bool
+	Offline     bool
 }
 
 // Message is one line of the chat: an owner's event or a bot's outbox row.
@@ -1059,8 +1061,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			// with it, so one with no row is a fire an earlier version put back; it runs as it fired.
 			var skills string
 			if err == nil {
-				err = tx.QueryRowContext(ctx, "SELECT prompt, skills FROM timers WHERE id = ?", c.Timer.Timer).
-					Scan(&c.Timer.Prompt, &skills)
+				err = tx.QueryRowContext(ctx, "SELECT prompt, skills, schedule FROM timers WHERE id = ?",
+					c.Timer.Timer).Scan(&c.Timer.Prompt, &skills, &c.Timer.Schedule)
 				if errors.Is(err, sql.ErrNoRows) {
 					err = nil
 				} else if err == nil {
@@ -1491,7 +1493,7 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 		if err != nil || !posts {
 			return err
 		}
-		if !w.ServerError {
+		if !w.ServerError && !w.Offline {
 			if err := setOutcome(ctx, tx, runID, _waiting); err != nil {
 				return err
 			}

@@ -159,7 +159,7 @@ func Lines(b store.Brief, zone string) []string {
 			fired.Hour(), fired.Minute(), due.Hour(), due.Minute()))
 	case routine && b.Started.Sub(b.Fired) > _late:
 		due, started := local(b.Due), local(b.Started)
-		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs or a rate limit",
+		lines = append(lines, fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs, a rate limit or no internet",
 			started.Hour(), started.Minute(), due.Hour(), due.Minute()))
 	}
 	if len(b.Failed) > 0 {
