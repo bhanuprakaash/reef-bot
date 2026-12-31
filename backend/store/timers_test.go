@@ -627,7 +627,7 @@ func TestTimers_running(t *testing.T) {
 
 func TestDefer_offline(t *testing.T) {
 	t.Parallel()
-	t.Run("timers.70 quits during tries over a long outage lose no follow-up, and a fire they cut off no longer counts as waiting for the internet", func(t *testing.T) {
+	t.Run("timers.70 quits during tries over a long outage lose no follow-up, and a fire waits for the internet until its run reaches Claude", func(t *testing.T) {
 		t.Parallel()
 		home := t.TempDir()
 		s := open(t, home)
@@ -661,8 +661,8 @@ func TestDefer_offline(t *testing.T) {
 			}
 			return c
 		}
-		for range 4 {
-			c := claim(false)
+		for i := range 4 {
+			c := claim(i > 0)
 			wait := Wait{Until: time.Now().Add(-time.Second), Reason: "offline", Offline: true}
 			if err := s.Defer(ctx, c.RunID, wait); err != nil {
 				t.Fatal(err)
@@ -673,6 +673,13 @@ func TestDefer_offline(t *testing.T) {
 			}
 			s = open(t, home)
 		}
+		if err := s.BackOnline(ctx, claim(true).RunID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		s = open(t, home)
 		claim(false)
 	})
 }

@@ -263,7 +263,7 @@ const _asTold = `concat_ws(char(10) || char(10),
 // one that ended in a wait did not, and quits in a long outage would add up to it. ServerError adds
 // one to the events' server-error waits. With neither it nor Offline set, a routine's last outcome
 // becomes waiting, which the owner reads as Claude's limit. Offline is recorded on a timer event
-// until Claim takes it (see Fire).
+// until its next wait or BackOnline.
 type Wait struct {
 	Until       time.Time
 	Reason      string // the run's error
@@ -1105,8 +1105,8 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			return fmt.Errorf("start run: %w", err)
 		}
 		for _, e := range events {
-			_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = ?, attempts = attempts + 1,
-				payload = json_remove(payload, '$.offline') WHERE id = ?`, runID, e.ID)
+			_, err = tx.ExecContext(ctx,
+				"UPDATE events SET run_id = ?, attempts = attempts + 1 WHERE id = ?", runID, e.ID)
 			if err != nil {
 				return fmt.Errorf("take events: %w", err)
 			}

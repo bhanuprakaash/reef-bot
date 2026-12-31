@@ -293,6 +293,10 @@ func TestTimerOffline(t *testing.T) {
 		if m := briefs(online)[1]; m.Brief.Name != "call-bank" || m.Text != "Call the bank now." || m.Brief.Error != "" {
 			t.Errorf("message %+v, brief %+v, want call-bank's", m, m.Brief)
 		}
+		if n := number(t, s.home, `SELECT count(*) FROM events WHERE payload->>'kind' = 'followup'
+			AND payload->>'offline'`); n != 0 {
+			t.Error("the follow-up that ran is still marked as waiting for the internet")
+		}
 	})
 
 	t.Run("timers.71 a routine with no internet waits, saying nothing of a limit, until half its interval late", func(t *testing.T) {
@@ -313,17 +317,14 @@ func TestTimerOfflineRestart(t *testing.T) {
 	routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: dailyAt(slot), Prompt: "Read Slack."})
 	s.r.quit(t)
 	setNext(t, s.home, routine.ID, slot)
-	// A wait too long to end before the quit: a fire cut off mid-try is recovered as not waiting.
-	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9",
-		"REEF_RETRY_WAITS=1h")...)
+	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9")...)
 	s.r.watch(t).until(t, "the routine waits", func(snap api.Snapshot) bool {
 		return len(snap.Timers) == 1 && !snap.Timers[0].Running && snap.Timers[0].RetryAt != nil
 	})
 	s.r.quit(t)
 	// As if Reef had stayed quit until the slot was 13 hours old.
-	if _, err := openDB(t, s.home).Exec(`UPDATE events SET not_before = 0,
-		payload = json_set(payload, '$.due', ?) WHERE source = 'timer'`,
-		time.Now().Add(-13*time.Hour).Format(time.RFC3339Nano)); err != nil {
+	if _, err := openDB(t, s.home).Exec(`UPDATE events SET payload = json_set(payload, '$.due', ?)
+		WHERE source = 'timer'`, time.Now().Add(-13*time.Hour).Format(time.RFC3339Nano)); err != nil {
 		t.Fatal(err)
 	}
 	s.r = start(t, s.home, s.fake, _retryEnv...)

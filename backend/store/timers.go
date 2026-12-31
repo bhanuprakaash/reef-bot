@@ -79,8 +79,8 @@ type Fire struct {
 	Skills []string  `json:"skills"`
 	Due    time.Time `json:"due"`   // the slot it was due
 	Fired  time.Time `json:"fired"` // when reefd fired it
-	// Offline is whether the fire was last put back to wait for the internet, as its run sees it:
-	// Claim clears it in the event, so a fire that a quit then cuts off is recovered without it.
+	// Offline is whether the fire was last put back to wait for the internet, with no word from Claude
+	// since (see BackOnline).
 	Offline bool `json:"offline"`
 	// Schedule is the timer's when its run is claimed, "" for a follow-up.
 	Schedule string `json:"-"`
@@ -759,6 +759,17 @@ func waitsOffline(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) 
 		return false, fmt.Errorf("read queued fires: %w", err)
 	}
 	return offline, nil
+}
+
+// BackOnline ends the timer run's wait for the internet: if a quit now cuts the run off, its fire is
+// recovered as any other, and doesn't end for a lack of internet it no longer has.
+func (s *Store) BackOnline(ctx context.Context, runID int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE events SET payload = json_remove(payload, '$.offline')
+		WHERE source = 'timer' AND run_id = ?`, runID)
+	if err != nil {
+		return fmt.Errorf("end wait for the internet: %w", err)
+	}
+	return nil
 }
 
 // _dropped is the error of the run dropQueued ends a fire on. Undo tells by it a fire that never ran.

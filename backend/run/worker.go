@@ -633,8 +633,9 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	if err == nil {
 		spec := wk.spec(runCtx, b, c, pl, tools, &outside, names)
 		spec.Message = first
+		online := sync.OnceFunc(func() { wk.backOnline(ctx, b, c) })
 		res, err = engine.Run(runCtx, wk.engineFor(c), spec,
-			func(u engine.Update) { b.update(c.RunID, u, names) })
+			func(u engine.Update) { online(); b.update(c.RunID, u, names) })
 		wk.addCost(ctx, b, c.RunID, res.CostUSD-pl.Spent)
 		wk.addUsage(ctx, b, c.RunID, res, pl.Turn)
 	}
@@ -678,6 +679,17 @@ func (wk *Worker) finish(ctx, runCtx context.Context, b *bot, c store.Claim, err
 		return nil // a Stop landed after the engine finished: the stop stands
 	}
 	return err
+}
+
+// backOnline is told of the run's first tool call, the first sure sign that it reached Claude. A
+// store error is logged, as the run's outcome matters more.
+func (wk *Worker) backOnline(ctx context.Context, b *bot, c store.Claim) {
+	if c.Timer == nil || !c.Timer.Offline {
+		return
+	}
+	if err := wk.store.BackOnline(context.WithoutCancel(ctx), c.RunID); err != nil {
+		wk.log.Warn("run still marked offline", "bot", b.id, "run", c.RunID, "err", err)
+	}
 }
 
 // addCost records what part of a run cost; a store error is logged, as the run's outcome matters
