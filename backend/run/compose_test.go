@@ -3,17 +3,21 @@ package run
 import (
 	"encoding/json"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"reefbot/api"
 	"reefbot/artifacts"
 	"reefbot/cards"
 	"reefbot/connections"
+	"reefbot/internal/fakegithub"
+	"reefbot/internal/fakeslack"
 	"reefbot/jobs"
 	"reefbot/prompt"
 	"reefbot/protocol"
@@ -181,6 +185,78 @@ func TestSpec_everyOutsideRead(t *testing.T) {
 			})
 		}
 	})
+}
+
+// It turns on every connection in Settings' list, so a new one is covered once it is there. Not
+// parallel: the sign-ins reach the fakes through the environment.
+func TestSpec_everyMCPServer(t *testing.T) {
+	t.Run("every MCP server a run can get is a connection whose tools are outside reads", func(t *testing.T) {
+		t.Setenv("REEF_SLACK_URL", fakeslack.New(t, fakeslack.Config{}).URL())
+		t.Setenv("REEF_GITHUB_URL", fakegithub.New(t, fakegithub.Config{}).URL())
+		wk, id := worker(t)
+		signInAll(t, wk)
+
+		c := store.Claim{Bot: id, Coding: api.CodingCode, Web: true, Timer: &store.Fire{Kind: api.TimerRoutine},
+			Connections: []string{connections.GitHub + ":code"}}
+		for _, conn := range wk.conn.List() {
+			c.Connections = append(c.Connections, conn.Name)
+		}
+		tools, err := wk.tools(t.Context(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var outside store.Reads
+		servers := wk.spec(t.Context(), &bot{id: id}, c, prompt.Plan{}, tools, &outside, nil).MCPServers
+		if len(servers) < len(wk.conn.List()) {
+			t.Fatalf("the run has %d MCP servers, want one for each of %+v", len(servers), wk.conn.List())
+		}
+		for name := range servers {
+			got := read(t, wk, id, "PostToolUse", "mcp__"+name+"__x", map[string]string{})
+			if want := (store.Reads{name}); !slices.Equal(got, want) {
+				t.Errorf("a %s tool: reads %v, want %v", name, got, want)
+			}
+		}
+	})
+}
+
+// signInAll gives wk Reef's connections, signed in to the fakes.
+func signInAll(t *testing.T, wk *Worker) {
+	t.Helper()
+	home := t.TempDir()
+	wk.conn, wk.worked = connections.New(home, slog.New(slog.DiscardHandler)), map[string]bool{}
+	t.Cleanup(func() {
+		wk.conn.Close()
+		_, _ = connections.DeleteSlack(home), connections.DeleteGitHub(home)
+	})
+
+	started, err := wk.conn.SignInSlack("127.0.0.1:1", "1111111111.2222222222")
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Get(started.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	back, err := res.Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wk.conn.CompleteSlack(t.Context(), back.Query().Get("state"), back.Query().Get("code"), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := wk.conn.SignInGitHub(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if rec, err := connections.ReadGitHub(home); rec.AccessToken != "" {
+			return
+		} else if time.Now().After(deadline) {
+			t.Fatalf("no GitHub sign-in: %v", err)
+		}
+	}
 }
 
 func TestSpotlight_unknownShape(t *testing.T) {

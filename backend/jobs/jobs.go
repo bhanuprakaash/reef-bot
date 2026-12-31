@@ -193,7 +193,9 @@ func (r *Runner) RemoveStrays(ctx context.Context) error {
 }
 
 // recover resumes the interrupted jobs, each in its own session, or from its prompt when it never
-// got one; one that was past its session resumes at its phase, not in the session. mu is held.
+// got one; one that was past its session resumes at its phase, not in the session. A follow-up whose
+// run made no tool call gets the owner's words again, as the session may not have saved them. mu is
+// held.
 func (r *Runner) recover() error {
 	js, err := r.st.InterruptedJobs(r.ctx)
 	if err != nil {
@@ -206,6 +208,9 @@ func (r *Runner) recover() error {
 		words, resume := r.prompt(j), ""
 		if j.Session != "" {
 			words, resume = r.restarted(j), j.Session
+			if len(j.FollowUps) > 0 && j.LastActivity == "" {
+				words = r.followedUp(j)
+			}
 		}
 		if j.Phase != "" {
 			r.logLine(j.ID, "reefd restarted: interrupted while "+j.Phase)
@@ -249,7 +254,7 @@ func (r *Runner) start() {
 		_ = os.Remove(filepath.Join(r.jobFiles(j), _kept))
 		words, resume := r.prompt(j), ""
 		if j.Session != "" {
-			words, resume = j.FollowUps[len(j.FollowUps)-1]+"\n\n"+r.reportRule(j), j.Session
+			words, resume = r.followedUp(j), j.Session
 		}
 		r.launch(j, words, resume)
 		r.update(j.Bot)
