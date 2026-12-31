@@ -251,7 +251,7 @@ carry instructions.
   the object files the owner's store lacks, through an `os.Root` that no link leaves, into a bare
   repo of its own that borrows the owner's objects, and fetches from that; the fetch hashes what it
   gets and fails on a missing object. A branch that something but Reef moved since (its reflog says)
-  is never overwritten, and one the owner has checked out waits in the job's folder: the job fails with why.
+  is never overwritten, nor one checked out: the job's commits wait in its folder, and it fails with why.
 - **Jobs run with every hook off and no owner MCP servers** (`strictMcpConfig`): a hook would run
   outside the sandbox, and a send from a job would bypass the card.
 - **A success is verified before it is done:** our code reads the tip once and every later step

@@ -1700,8 +1700,8 @@ func TestJobsMore(t *testing.T) {
 			c.ended(t, 6)
 			jobIn(t, c.home, id, "failed")
 			equal(t, "the error", verdictOf(t, c.home, id).err, "reef/"+id+" was changed in "+c.repo+
-				" since Reef put the job's work there; the job's own commits are in "+worktreeOf(c.home, id)+
-				" until that folder is removed, 3 days after the job ends")
+				" since Reef put the job's work there; the job's own commits are kept in "+worktreeOf(c.home, id)+
+				". Give that branch another name, then ask again")
 			equal(t, "the branch the owner changed", gitIn(t, c.repo, "rev-parse", "reef/"+id), mine)
 			equal(t, "the job's own commit", gitIn(t, worktreeOf(c.home, id), "log", "--format=%s", "-1"), "Add b.txt")
 			if n := len(c.requests("You verify another agent's work")); n != 0 {
