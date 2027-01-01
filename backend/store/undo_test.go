@@ -538,3 +538,105 @@ func TestUndoTimer_followup(t *testing.T) {
 		})
 	}
 }
+
+func TestUndoTimer_openRun(t *testing.T) {
+	t.Parallel()
+	// made is a routine with its own creation time, which tells apart the routines that share an id.
+	made := func(t *testing.T, h *undoHome, name string, created int64) int64 {
+		t.Helper()
+		r, err := h.s.CreateRoutine(t.Context(), h.bot, NewRoutine{
+			Name: name, Schedule: "daily 09:00", Prompt: "Poll Slack.", Next: _nine})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.exec(t, "UPDATE timers SET created_at = ? WHERE id = ?", created, r.ID)
+		return r.ID
+	}
+	run := func(t *testing.T, h *undoHome, id int64) int64 {
+		t.Helper()
+		if err := h.s.RunNow(t.Context(), h.bot, id, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		c, err := h.s.Claim(t.Context(), h.bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = run %d, %v", c.RunID, err)
+		}
+		return c.RunID
+	}
+	remove := func(t *testing.T, h *undoHome, id int64) (before string) {
+		t.Helper()
+		before = h.image(t, id)
+		h.remove(t, id)
+		return before
+	}
+	// undo does not restart the store, as h.undo does: that would end the open run.
+	undo := func(t *testing.T, h *undoHome, before string) {
+		t.Helper()
+		h.tx(t, func(ctx context.Context, tx *sql.Tx) error {
+			why, err := undoTimer(ctx, tx, h.bot, before, "", _morning, nil)
+			if why != "" {
+				t.Fatalf("refused: %s", why)
+			}
+			return err
+		})
+	}
+	for _, tt := range []struct {
+		name string
+		// play returns the open run, and the name of the routine its last Undo put back.
+		play   func(t *testing.T, h *undoHome) (runID int64, back string)
+		briefs int
+	}{
+		{"a run still going posts once an Undo puts its routine back", func(t *testing.T, h *undoHome) (int64, string) {
+			id := made(t, h, "Poll", 500)
+			open := run(t, h, id)
+			undo(t, h, remove(t, h, id))
+			return open, "Poll"
+		}, 1},
+		{"a run stays silent when its routine comes back under a new id", func(t *testing.T, h *undoHome) (int64, string) {
+			id := made(t, h, "Poll", 500)
+			open := run(t, h, id)
+			before := remove(t, h, id)
+			made(t, h, "Digest", 600)
+			undo(t, h, before)
+			return open, "Poll"
+		}, 0},
+		{"a deleted routine's run stays silent when a later owner of its id is put back", func(t *testing.T, h *undoHome) (int64, string) {
+			id := made(t, h, "Poll", 500)
+			open := run(t, h, id)
+			h.remove(t, id)
+			undo(t, h, remove(t, h, made(t, h, "Digest", 600)))
+			return open, "Digest"
+		}, 0},
+		{"a deleted routine's run stays silent when an earlier owner of its id is put back", func(t *testing.T, h *undoHome) (int64, string) {
+			before := remove(t, h, made(t, h, "Poll", 500))
+			id := made(t, h, "Digest", 600)
+			open := run(t, h, id)
+			h.remove(t, id)
+			undo(t, h, before)
+			return open, "Poll"
+		}, 0},
+	} {
+		t.Run("briefs.36 "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			h := newUndoHome(t)
+			runID, back := tt.play(t, h)
+			if err := h.s.CommitTimer(t.Context(), runID, "", &Said{Reply: "News."}, Wrote{}, Meta{}); err != nil {
+				t.Fatal(err)
+			}
+			var briefs int
+			err := h.s.db.QueryRowContext(t.Context(), "SELECT count(*) FROM outbox WHERE run_id = ?", runID).
+				Scan(&briefs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := h.s.Routine(t.Context(), h.bot, back)
+			if err != nil {
+				t.Fatal(err)
+			}
+			outcome := map[int]string{0: "", 1: "told"}[tt.briefs]
+			if briefs != tt.briefs || got.LastOutcome != outcome {
+				t.Errorf("%d briefs, outcome %q; want %d, %q", briefs, got.LastOutcome, tt.briefs, outcome)
+			}
+		})
+	}
+}
