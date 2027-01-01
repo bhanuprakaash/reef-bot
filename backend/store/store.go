@@ -349,7 +349,7 @@ type Chat struct {
 	Notices   []Notice
 	Questions []Question
 	Cards     []Card
-	// Timers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
+	// Timers are the bot's routines by name, then its follow-ups whose run hasn't ended, soonest first.
 	Timers []Timer
 	// Jobs are the bot's queued and running jobs and its 25 newest, newest first; JobCount is how
 	// many jobs it has.
@@ -580,8 +580,8 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 
 // recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
 // to pending (run_id NULL); the rest stay on it and so read as failed, and a routine's or follow-up's
-// fire left so tells the owner, unless its routine was deleted or paused since (see routinePosts).
-// A fire of such a routine stays on its run too and is never put back. Card events, held job ends and
+// fire left so tells the owner, unless its timer was deleted or paused since (see routinePosts).
+// A fire of such a timer stays on its run too and is never put back. Card events, held job ends and
 // held starts always go back. Every fire then ready to run, put back or never taken, is marked
 // restarted; one that a limit still holds is not, as the limit is what it waits for. Running it twice
 // changes nothing the second time.
@@ -648,7 +648,7 @@ func openFires(ctx context.Context, tx *sql.Tx, minAttempts int) ([]int64, error
 	return runs, nil
 }
 
-// stoppedFires are the open runs of a routine that can't post (see routinePosts), as a JSON array.
+// stoppedFires are the open runs of a timer that can't post (see routinePosts), as a JSON array.
 func stoppedFires(ctx context.Context, tx *sql.Tx) (string, error) {
 	open, err := openFires(ctx, tx, 0)
 	if err != nil {
@@ -1233,7 +1233,7 @@ func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said 
 	})
 }
 
-// setOutcome records how the run's timer fire ended; a run with no timer event, or a routine's that
+// setOutcome records how the run's timer fire ended; a run with no timer event, or a timer's that
 // can't post (see routinePosts), changes nothing.
 func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) error {
 	posts, err := routinePosts(ctx, tx, runID)
@@ -1280,7 +1280,7 @@ func routinePosts(ctx context.Context, tx *sql.Tx, runID int64) (bool, error) {
 
 // addBrief stores the run's outbox row; the timer, the slot and the fire time come from its event,
 // and the start from the run.
-// A system timer's run leaves none, however it ended; nor does a routine's that can't post.
+// A system timer's run leaves none, however it ended; nor does one of a timer that can't post.
 func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said Said, m Meta) error {
 	posts, err := routinePosts(ctx, tx, runID)
 	if err != nil || !posts {
@@ -1497,7 +1497,7 @@ func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 }
 
 // Defer ends the run without a reply and puts its events back to pending, to be claimed again at
-// w.Until; the fire of a routine that was deleted or paused while it ran stays on the run (see
+// w.Until; the fire of a timer that was deleted or paused while it ran stays on the run (see
 // routinePosts). ErrRunEnded when it already ended.
 func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {

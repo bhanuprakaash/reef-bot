@@ -221,7 +221,7 @@ func cancel(ctx context.Context, st *store.Store, botID int64, c store.Claim, in
 }
 
 // Block is the `<timers>` block of a session's first message, with its leading newline: the bot's
-// routine names, so it changes the right one, and its follow-ups that haven't run, so it sets none
+// routine names, so it changes the right one, and its follow-ups whose run hasn't ended, so it sets none
 // twice. "" when there are none.
 func Block(ts []store.Timer, zone string) string {
 	loc := location(zone)

@@ -513,7 +513,7 @@ func botTimers(ctx context.Context, tx *sql.Tx, botID int64) ([]Timer, error) {
 		next_run_at`, botID)
 }
 
-// Timers returns the bot's routines by name, then its follow-ups that haven't run, soonest first.
+// Timers returns the bot's routines by name, then its follow-ups whose run hasn't ended, soonest first.
 func (s *Store) Timers(ctx context.Context, botID int64) (out []Timer, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
 		out, err = botTimers(ctx, tx, botID)
