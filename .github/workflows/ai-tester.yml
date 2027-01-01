@@ -1,0 +1,88 @@
+# An AI uses the finished app's window for half an hour and notes what is wrong with it. Run workflow,
+# then approve the ai-tester environment, which holds the owner's Claude token. The bots and the AI use
+# about $2.55 of it at API prices, and are stopped near $5. The notes are on the run's page.
+name: ai-tester
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs every dependency's build code, so it gets no token.
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: make app
+      - run: tar -czf Reef.Bot.app.tar.gz -C desktop/src-tauri/target/release/bundle/macos "Reef Bot.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: Reef.Bot.app.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+  # Each action is pinned to a commit: a moved tag would run beside the token.
+  tester:
+    needs: build
+    runs-on: macos-latest
+    environment: ai-tester
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      # Older ones than 2.1.354 take the bots' sonnet for 5.5.
+      - run: npm install -g @anthropic-ai/claude-code@2.1.358 && claude --version
+      - run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: app
+      - run: mkdir -p out desktop/src-tauri/target/release/bundle/macos && tar -xzf Reef.Bot.app.tar.gz -C desktop/src-tauri/target/release/bundle/macos
+      - name: use the app
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          REEF_TEST_RESULTS: ${{ github.workspace }}/out
+          REEF_APP: ${{ github.workspace }}/desktop/src-tauri/target/release/bundle/macos/Reef Bot.app
+        run: |
+          export REEF_REEFD="$REEF_APP/Contents/MacOS/reefd" REEF_ENGINE="$REEF_APP/Contents/MacOS/reef-engine"
+          cd backend && go test -tags window,eval -count=1 -timeout=45m -v -run '^TestTester$' ./e2e
+      # Anyone can read a run's files. This finds the token's own text, not the token in a picture.
+      - name: no file holds the token's text
+        if: always()
+        id: clean
+        env:
+          TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::no token"; exit 1; }
+          found=0; grep -rqaF -- "$TOKEN" out || found=$?
+          [ "$found" = 1 ] || { echo "::error::a file holds the token or can't be read, so no file is kept"; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always() && steps.clean.outcome == 'success'
+        id: files
+        with:
+          name: ai-tester
+          path: out
+          retention-days: 7
+      - if: always() && steps.files.outcome == 'success'
+        run: |
+          {
+            echo "[The video, pictures and steps](${{ steps.files.outputs.artifact-url }}). Each note has its time in the video."
+            if [ -f out/notes.md ]; then cat out/notes.md; else echo "No notes."; fi
+          } >> "$GITHUB_STEP_SUMMARY"

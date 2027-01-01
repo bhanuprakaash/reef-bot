@@ -105,6 +105,9 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 - **The finished app is tested each night on `main` and before a release**
   (`.github/workflows/mac-app.yml`), not on PRs: run that workflow on your branch when you change
   `desktop/`, how the app is built, or `window_test.go`. Its page links a video of the window flows.
+- **An AI uses the finished app before a release, when the owner starts it**
+  (`.github/workflows/ai-tester.yml`): about $2.55 at API prices, after the owner approves the
+  `ai-tester` environment. It notes what looks wrong. Check each note before you call it a fault.
 - **A branch can't weaken its own judge:** `scripts/guard` fails a branch that touches a file it
   lists. On a PR, `.github/workflows/guard.yml` runs it and waits for the owner's approval of that
   commit. Locally `make check` stops at such a change; CI runs the rest. A thread hands the owner a
