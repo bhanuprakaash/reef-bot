@@ -866,13 +866,18 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			if t.staged != nil {
 				return t.staged.Call(c.Owner, p)
 			}
-			res, closed, err := briefs.Close(context.WithoutCancel(ctx), wk.store, b.id, c.Timezone, p.Input)
+			if len(ownerEvents(c)) == 0 {
+				return protocol.CallToolResult{IsError: true, Content: []protocol.TextContent{{Type: "text",
+					Text: "only " + c.Owner + "'s own message can close an item, and this run has none"}}}
+			}
+			res, listed, err := briefs.Close(context.WithoutCancel(ctx), wk.store, c, p.Input)
 			if err != nil {
 				wk.log.Warn("item not closed", "bot", b.id, "run", c.RunID, "err", err)
 			}
-			if closed != "" {
-				wk.notice(ctx, b, c.RunID, p.Tool, closed)
+			if listed {
+				*outside = outside.With(store.ReadChat)
 			}
+			b.changed()
 			return res
 		}
 		if p.Server == timers.Server {

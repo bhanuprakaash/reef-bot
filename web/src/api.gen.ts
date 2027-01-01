@@ -494,7 +494,8 @@ export interface UpdateRoutine {
   skills?: string[];
 }
 /**
- * Notice is one memory, progress, persona or artifact save, a follow-up the bot cancelled, or a
+ * Notice is one memory, progress, persona or artifact save, a follow-up the bot cancelled, an item the
+ * owner said is done, or a
  * routine's skill that is gone or broken: a quiet line after the owner message its run answered (a
  * job's file: after the message that tells the bot the job ended), in the order the saves were made.
  * It is stored, so a reload shows it.

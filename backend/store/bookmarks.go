@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -170,7 +172,15 @@ func (w Wrote) write(ctx context.Context, tx *sql.Tx, runID int64) error {
 			return fmt.Errorf("move bookmark: %w", err)
 		}
 	}
+	told, err := closedSince(ctx, tx, botID, started)
+	if err != nil {
+		return err
+	}
 	for _, i := range w.Items {
+		// The run read its ledger before the owner closed this in the chat, so its word is the older.
+		if slices.ContainsFunc(told, func(id string) bool { return id == i.ID || SameSlackItem(id, i.ID) }) {
+			continue
+		}
 		id, err := sameOpenItem(ctx, tx, botID, i.ID)
 		if err != nil {
 			return err
@@ -187,14 +197,51 @@ func (w Wrote) write(ctx context.Context, tx *sql.Tx, runID int64) error {
 	return nil
 }
 
-// CloseItem resolves the bot's item at once; its summary becomes the line that says why.
-func (s *Store) CloseItem(ctx context.Context, botID int64, i Item) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE ledger SET status = 'resolved', summary = ? WHERE bot_id = ? AND id = ?",
-		i.Summary, botID, i.ID)
+// CloseItem resolves the bot's open item at once, for the chat run, and leaves its summary, which says
+// why, as a notice. It is false, with nothing written, when the item is no longer open. last_reported
+// becomes the time of the close, for closedSince.
+func (s *Store) CloseItem(ctx context.Context, runID, botID int64, i Item) (closed bool, err error) {
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE ledger SET status = 'resolved', summary = ?, last_reported = ?
+			WHERE bot_id = ? AND id = ? AND status = 'open'`, i.Summary, nowMs(), botID, i.ID)
+		if err != nil {
+			return fmt.Errorf("close item: %w", err)
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		closed = true
+		return addNotice(ctx, tx, runID, "resolve_item", i.Summary)
+	})
+	return closed && err == nil, err
+}
+
+// ClosedFor is the lines of the items the chat closed for the messages the run holds, by this run or
+// by one before it that was put back.
+func (s *Store) ClosedFor(ctx context.Context, runID int64) ([]string, error) {
+	var list string
+	err := s.read.QueryRowContext(ctx, `SELECT json_group_array(file ORDER BY id) FROM notices
+		WHERE tool = 'resolve_item' AND after_event IN (SELECT id FROM events WHERE run_id = ?)`, runID).Scan(&list)
 	if err != nil {
-		return fmt.Errorf("close item: %w", err)
+		return nil, fmt.Errorf("list the chat's closed items: %w", err)
 	}
-	return nil
+	var lines []string
+	_ = json.Unmarshal([]byte(list), &lines)
+	return lines, nil
+}
+
+// closedSince is the ids of the bot's items resolved after since: for a timer run, by the chat while
+// it ran, as a bot has one timer run at a time.
+func closedSince(ctx context.Context, tx *sql.Tx, botID, since int64) ([]string, error) {
+	var list string
+	err := tx.QueryRowContext(ctx, `SELECT json_group_array(id) FROM ledger
+		WHERE bot_id = ? AND status = 'resolved' AND last_reported >= ?`, botID, since).Scan(&list)
+	if err != nil {
+		return nil, fmt.Errorf("list closed items: %w", err)
+	}
+	var ids []string
+	_ = json.Unmarshal([]byte(list), &ids)
+	return ids, nil
 }
 
 // openItems is the ids of every open item of the run's bot, oldest first, as a JSON array.

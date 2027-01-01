@@ -468,7 +468,7 @@ func TestChatCloses(t *testing.T) {
 		want := []string{
 			"say in `closed` what it was and why it's closed: nothing was closed",
 			`Closed. The owner sees "Closed: Invoice for Lena. You said it's sent." in the chat.`,
-			"no item is open: there is nothing to close",
+			"no open item " + lena + ": use an id from <ledger>\nClosed already for this message: Invoice for Lena. You said it's sent.",
 		}
 		if !slices.Equal(got[1:], want) {
 			t.Errorf("resolve_item answered %q, want %q", got[1:], want)
@@ -479,6 +479,12 @@ func TestChatCloses(t *testing.T) {
 		n := d.r.watch(t).until(t, "the first snapshot", first).Notices
 		if len(n) != 1 || n[0].Tool != "resolve_item" || n[0].File != "Invoice for Lena. You said it's sent." {
 			t.Errorf("notices %+v, want the closed line", n)
+		}
+	})
+	t.Run("briefs.40 listing the open items in the chat counts as a read of chat", func(t *testing.T) {
+		got := column(t, d.home, "SELECT coalesce(reads, '') FROM runs ORDER BY id")
+		if want := []string{"", `["chat"]`}; len(got) != 2 || strings.Contains(got[0], "chat") || got[1] != want[1] {
+			t.Errorf("the runs read %q, want %q", got, want)
 		}
 	})
 }

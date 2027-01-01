@@ -203,7 +203,7 @@ const (
 	ReadExplore  = "explore"  // an explore job's report or log, read with jobs
 	ReadArtifact = "artifact" // a file a job made, in the bot's artifacts
 	ReadWeb      = "web"      // a WebSearch
-	ReadChat     = "chat"     // earlier messages of the chat that are Exchange.Outside
+	ReadChat     = "chat"     // earlier messages of the chat that are Exchange.Outside, or the open items
 )
 
 // ReadKinds are the sources in the order Reads keeps them.
@@ -331,7 +331,8 @@ type Said struct {
 	Quiet bool
 }
 
-// Notice is a memory or progress save, shown after the owner message its run answered.
+// Notice is a memory or progress save, or an item the chat closed, shown after the owner message its
+// run answered.
 type Notice struct {
 	ID    int64
 	After string // the ID of that message
@@ -1552,10 +1553,15 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 	})
 }
 
-// AddNotice records that the run's tool saved file. The run must still hold its events: the notice
-// belongs after the newest of its messages, or after the brief of a timer run.
+// AddNotice records that the run's tool saved file, or the line of a tool that saves none. The run must
+// still hold its events: the notice belongs after the newest of its messages, or after the brief of a
+// timer run.
 func (s *Store) AddNotice(ctx context.Context, runID int64, tool, file string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO notices
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return addNotice(ctx, tx, runID, tool, file) })
+}
+
+func addNotice(ctx context.Context, tx *sql.Tx, runID int64, tool, file string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO notices
 		(run_id, after_event, tool, file, created_at)
 		VALUES (?, (SELECT max(id) FROM events WHERE run_id = ? AND source IN ('chat', 'timer', 'job', 'start')), ?, ?, ?)`,
 		runID, runID, tool, file, nowMs())

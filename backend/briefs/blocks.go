@@ -76,8 +76,8 @@ func Bookmarks(sources []string, marks map[string]time.Time, started time.Time, 
 // own work.
 const _ledgerBytes = 8 << 10
 
-// Ledger is the <ledger> block of a routine run's first message, with its leading newline: the bot's
-// open items in the order given, each with when it was asked, or first reported, and last reported,
+// Ledger is the <ledger> block of a routine run's first message, with its leading newline, and what a
+// chat's resolve_item lists: the bot's open items in the order given, each with when it was asked, or first reported, and last reported,
 // in the bot's zone. It holds as many as fit in 8 KB, then says how many it left out. "" when none
 // is open.
 func Ledger(open []store.Reported, zone string) string {

@@ -1,6 +1,6 @@
 // Package briefs is what a timer run tells the owner: the notify_owner tool, whose text is the only
 // prose of the run that reaches them, the brief status lines Reef adds to a brief, and the words of a
-// routine that couldn't run.
+// routine that couldn't run. It also closes what a brief reported, from a routine's run or the chat.
 package briefs
 
 import (
@@ -108,62 +108,77 @@ func ChatServers(owner string) []protocol.Server {
 	}}}}
 }
 
-// Close answers a chat run's call of resolve_item. closed is the line of the item it closed, "" when
-// it closed none.
-func Close(ctx context.Context, st *store.Store, botID int64, zone string,
-	input json.RawMessage) (res protocol.CallToolResult, closed string, err error) {
-	open, err := st.OpenItems(ctx, botID)
+// Close answers a chat run's call of resolve_item. listed is whether the answer tells of items, whose
+// words came from outside.
+func Close(ctx context.Context, st *store.Store, c store.Claim, input json.RawMessage) (res protocol.CallToolResult,
+	listed bool, err error) {
+	open, err := st.OpenItems(ctx, c.Bot)
 	if err != nil {
-		return answer("the open items can't be read", true), "", err
+		return answer("the open items can't be read", true), false, err
 	}
-	if len(open) == 0 {
-		return answer("no item is open: there is nothing to close", false), "", nil
+	call := parseClosing(input)
+	// A run put back after an error works the same message again, and may have closed the item before.
+	done, err := st.ClosedFor(ctx, c.RunID)
+	if err != nil {
+		return answer("the closed items can't be read", true), false, err
 	}
-	item, refused := NewStaged(open).resolved(input)
+	already := ""
+	if len(done) > 0 {
+		already = "\nClosed already for this message: " + strings.Join(done, " / ")
+	}
+	if call.ID == "" {
+		list := strings.TrimSpace(Ledger(open, c.Timezone))
+		return answer(cmp.Or(list, "no item is open: there is nothing to close")+already, false), list+already != "", nil
+	}
+	item, refused := call.item(NewStaged(open).open)
+	if refused != "" {
+		return answer(refused+already, true), already != "", nil
+	}
+	closed, err := st.CloseItem(ctx, c.RunID, c.Bot, item)
 	switch {
-	case item.ID == "" && refused == "":
-		return answer(strings.TrimSpace(Ledger(open, zone)), false), "", nil
-	case refused != "":
-		return answer(refused, true), "", nil
+	case err != nil:
+		return answer("not closed: it couldn't be saved", true), false, err
+	case !closed:
+		return answer(item.ID+" is closed already", false), false, nil
 	}
-	if err := st.CloseItem(ctx, botID, item); err != nil {
-		return answer("not closed: it couldn't be saved", true), "", err
-	}
-	return answer("Closed. The owner sees \"Closed: "+item.Summary+"\" in the chat.", false), item.Summary, nil
+	return answer(`Closed. The owner sees "Closed: `+item.Summary+`" in the chat.`, false), false, nil
 }
 
-// resolved is the open item a call of resolve_item closes, its summary the line the owner reads. It is
-// empty when the call names none, and refused says why the call can't close one.
-func (s *Staged) resolved(input json.RawMessage) (item store.Item, refused string) {
-	var in struct {
-		ID     string `json:"id"`
-		Closed string `json:"closed"`
-	}
-	_ = json.Unmarshal(input, &in)
-	if in.ID == "" {
-		return store.Item{}, ""
-	}
-	i := slices.Index(s.open, in.ID)
+// closing is a call of resolve_item.
+type closing struct {
+	ID     string `json:"id"`
+	Closed string `json:"closed"`
+}
+
+func parseClosing(input json.RawMessage) (c closing) {
+	_ = json.Unmarshal(input, &c)
+	return c
+}
+
+// item is the one of the open ids the call closes, its summary the line the owner reads, or why it
+// can't.
+func (c closing) item(open []string) (item store.Item, refused string) {
+	i := slices.Index(open, c.ID)
 	if i < 0 {
-		i = slices.IndexFunc(s.open, func(id string) bool { return store.SameSlackItem(id, in.ID) })
+		i = slices.IndexFunc(open, func(id string) bool { return store.SameSlackItem(id, c.ID) })
 	}
-	line := strings.Join(strings.Fields(in.Closed), " ")
+	line := strings.Join(strings.Fields(c.Closed), " ")
 	switch {
 	case i < 0:
-		return store.Item{}, "no open item " + in.ID + ": use an id from <ledger>"
+		return store.Item{}, "no open item " + c.ID + ": use an id from <ledger>"
 	case line == "":
 		return store.Item{}, "say in `closed` what it was and why it's closed: nothing was closed"
 	}
-	return store.Item{ID: s.open[i], Summary: line, Status: "resolved"}, ""
+	return store.Item{ID: open[i], Summary: line, Status: "resolved"}, ""
 }
 
 // Call answers the model's call of an owner tool: notify_owner stages the text and the items,
 // resolve_item stages the close of an open item.
 func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallToolResult {
 	if p.Tool == "resolve_item" {
-		item, refused := s.resolved(p.Input)
-		if item.ID == "" {
-			return answer(cmp.Or(refused, "`id` is missing: use an id from <ledger>"), true)
+		item, refused := parseClosing(p.Input).item(s.open)
+		if refused != "" {
+			return answer(refused, true)
 		}
 		s.Items = append(s.Items, item)
 		return answer(item.ID+" is marked resolved when this run ends.", false)
