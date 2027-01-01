@@ -19,6 +19,7 @@ lives with the evals, not here.
 - `timers.33` A new time zone for a bot moves its unpaused `daily` and `weekdays` routines to their next slot in that zone; `every Nm` routines, paused routines and follow-ups keep theirs.
 - `timers.72` Every weekly slot has a next one, also in the week a clock change skips its time at midnight (Havana, Santiago, the Azores).
 - `timers.73` Random mixes of time passing, restarts, rate limits, pauses, edits, Run now, zone changes and deletes lose and double no fire or brief, and leave each timer at its next slot.
+- `timers.74` A routine that gives up slot after slot with no internet says so once, until a run of any bot reaches Claude; a Run now is always answered, also when the next slot took its place. Each slot still shows as failed in the side panel.
 
 ## Mac asleep
 
