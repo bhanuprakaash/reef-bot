@@ -70,21 +70,23 @@ lives with the evals, not here.
 - `timers.49` A routine whose skill is gone or broken runs without it: its run starts with the notice "<routine> uses <skill>, which is gone or broken", which the chat shows as a notice too, and the routine keeps the name, so restoring the folder fixes it.
 - `timers.50` While routine A's run is held running, routine B that falls due gets its timer event within 15 s of its slot.
 - `timers.51` Deleting a bot while its timers come due leaves reefd running, and other bots' timers still fire.
-- `timers.52` A routine's or follow-up's fire that a crash or quit cut off 3 times leaves "Couldn't run: interrupted" in the chat, once; a tidy cut off 3 times leaves nothing.
+- `timers.52` A routine's or follow-up's fire that a crash or quit cut off 3 times, with no wait for the internet between, leaves "Couldn't run: interrupted" in the chat, once; a tidy cut off 3 times leaves nothing.
 - `timers.53` A routine edited while its fire waits unclaimed runs the edited prompt and skills.
 - `timers.54` Each routine's last outcome (`told`, `quiet`, `skipped`, `failed` or `waiting`) and its time are stored where it happens and listed with the routine by the API: `waiting` when a rate limit puts its fire back, `skipped` when its slot is too late to run.
-- `timers.55` A routine paused or deleted while its fire runs: a failure, rate limit, server error or restart that ends that run doesn't put the fire back and gives the routine no outcome; a Run now fire of a paused routine is put back.
+- `timers.55` A routine paused or deleted while its fire runs: a failure, rate limit, server error, lack of internet or restart that ends that run doesn't put the fire back and gives the routine no outcome; a Run now fire of a paused routine is put back.
 - `timers.56` A follow-up card clicked after its time fails "Not done — its time has passed" and stores no follow-up.
-- `timers.57` A routine is `running` from Run now or its slot until that run ends, and not while a rate limit or a Claude server error holds its fire back; `retry_at` then says when it runs again.
+- `timers.57` A routine is `running` from Run now or its slot until that run ends, and not while a rate limit, a Claude server error or no internet holds its fire back; `retry_at` then says when it runs again.
 - `timers.58` After Run now the dialog says the routine is running and how it ended (told, nothing to tell, failed or waiting for the limit), and the side panel's row says Running meanwhile.
 - `timers.59` In the routine dialog a minute or an interval that is not one of the choices (18:07, every 45 min) leaves them all off; picking one sets it.
 - `timers.60` The routine dialog keeps its size and place when it says why it couldn't save or how a run went.
 - `timers.61` A routine given a name another of the bot's routines has is refused, saying to choose another name.
-- `timers.62` While a routine waits to run again after a Claude server error, its dialog says when it tries again, not that it is running.
+- `timers.62` While a routine waits to run again after a Claude server error or for the internet, its dialog says when it tries again, not that it is running.
 - `timers.63` Reading a bot's timers, as every chat read does, doesn't slow down with its past runs: events are looked up by run.
 - `timers.64` While a Claude rate limit holds routines back, Run now on another one says when it tries again, not that it is running; a run already going still shows as running.
 - `timers.65` A `set_routine` that replaces an existing routine's instructions makes no card when its run was not shown that routine's: it is answered once with them as they are, so what the owner didn't ask to change stays word for word. After that answer, or `list_timers`, new instructions make a card.
 - `timers.66` A follow-up the bot cancels with `cancel_followup` leaves the notice "Cancelled follow-up: <name>" in the chat, which opens nothing; a call that cancels none (it already ran, an unknown id, a routine) leaves no notice.
 - `timers.67` After an outside read, or in a run with no owner's message, `set_routine` makes a routine card and writes nothing; the card shows a new routine, old → new, paused, removed or renamed.
-- `timers.68` `cancel_followup` cancels a follow-up that is due and still waits to run (behind another timer run, a rate limit or a server error): it never posts; once its run has started it answers that it already ran, and the API refuses to cancel it (409).
+- `timers.68` `cancel_followup` cancels a follow-up that is due and still waits to run (behind another timer run, a rate limit, a server error or no internet): it never posts; once its run has started it answers that it already ran, and the API refuses to cancel it (409).
 - `timers.69` A follow-up that is due stays listed until its run starts, in `list_timers` and `<timers>` as "due, waiting its turn".
+- `timers.70` A follow-up that can't reach the internet, or loses it as the Mac sleeps, waits and runs once it can, however long that takes, using none of its tries or server-error waits; a server error or a dropped connection still uses them.
+- `timers.71` A routine that can't reach the internet waits the same way, saying nothing of a limit, until it is more than half its interval past its slot or Run now, even across a quit; then it says "Couldn't run: there was no internet; it runs again at its next time." A next slot that comes due while it still waits takes its place.

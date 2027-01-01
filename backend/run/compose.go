@@ -905,8 +905,10 @@ func (wk *Worker) said(ctx context.Context, b *bot, c store.Claim) (string, erro
 	if err != nil {
 		return "", err
 	}
-	for _, name := range gone {
-		wk.notice(ctx, b, c.RunID, "skill_gone", timers.Gone(*c.Timer, name))
+	if !c.Timer.Offline { // the try before the wait left the notice, and an outage has hundreds of tries
+		for _, name := range gone {
+			wk.notice(ctx, b, c.RunID, "skill_gone", timers.Gone(*c.Timer, name))
+		}
 	}
 	return timers.Prompt(c.Owner, *c.Timer, loaded, gone), nil
 }

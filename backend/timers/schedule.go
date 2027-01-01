@@ -57,7 +57,7 @@ func Parse(s string) (Schedule, error) {
 }
 
 // Interval is the length of one slot: a day for daily and weekdays, a week for a weekday, N minutes
-// for every Nm. A routine more than half of it late is skipped.
+// for every Nm.
 func (s Schedule) Interval() time.Duration {
 	if s.every > 0 {
 		return s.every
@@ -67,6 +67,10 @@ func (s Schedule) Interval() time.Duration {
 	}
 	return 24 * time.Hour
 }
+
+// Late is whether now is too long after the slot at due for a routine to still run it: more than
+// half an interval.
+func (s Schedule) Late(due, now time.Time) bool { return now.Sub(due) > s.Interval()/2 }
 
 // Next is the first slot strictly after after, in loc. `every Nm` counts on from from, its last
 // slot.
@@ -89,12 +93,12 @@ func (s Schedule) Next(after, from time.Time, loc *time.Location) time.Time {
 }
 
 // Due decides a routine whose next slot has come at now: no backfill, so slot is the latest slot
-// missed; fire is false when that slot is more than half an interval late, which skips it; next
-// is the routine's next slot after now.
+// missed; fire is false when that slot is Late, which skips it; next is the routine's next slot
+// after now.
 func (s Schedule) Due(due, now time.Time, loc *time.Location) (slot time.Time, fire bool, next time.Time) {
 	slot = due
 	for n := s.Next(slot, slot, loc); !n.After(now); n = s.Next(slot, slot, loc) {
 		slot = n
 	}
-	return slot, now.Sub(slot) <= s.Interval()/2, s.Next(now, slot, loc)
+	return slot, !s.Late(slot, now), s.Next(now, slot, loc)
 }

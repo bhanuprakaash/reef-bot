@@ -2,12 +2,14 @@ package e2e
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
 // _retryEnv makes claude give up on the first API error, so reefd's waits are the only retries, and
@@ -246,6 +248,96 @@ func TestRetries(t *testing.T) {
 			ID: "m1", From: api.FromOwner, Text: "hello", Status: api.StatusFailed,
 			Error: "Claude's servers kept failing; try again later.",
 		}})
+	})
+}
+
+func TestTimerOffline(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, fakeslack.Config{})
+	slot := thisMinute().Add(-time.Hour)
+	routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: dailyAt(slot), Prompt: "Read Slack."})
+	followup := addFollowup(t, s.home, s.r.bot, "call-bank", "Call the bank.", time.Now().Add(time.Hour))
+	s.r.quit(t)
+	setNext(t, s.home, routine.ID, slot)
+	setNext(t, s.home, followup, time.Now().Add(-time.Minute))
+	// Nothing listens there, as with no internet.
+	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9")...)
+	feed := s.r.watch(t)
+	runsEnded(t, s.home, 2)
+	held := feed.until(t, "the routine waits", func(snap api.Snapshot) bool {
+		return len(snap.Timers) == 1 && !snap.Timers[0].Running && snap.Timers[0].RetryAt != nil
+	})
+	outbox := column(t, s.home, "SELECT count(*) FROM outbox")
+	// overdue moves the slot of the timer's waiting fire back, as if it had waited since.
+	overdue := func(timer int64, by time.Duration) {
+		if _, err := openDB(t, s.home).Exec(`UPDATE events SET payload = json_set(payload, '$.due', ?)
+			WHERE source = 'timer' AND payload->>'timer' = ?`,
+			time.Now().Add(-by).Format(time.RFC3339Nano), timer); err != nil {
+			t.Fatal(err)
+		}
+	}
+	overdue(followup, 72*time.Hour)
+	overdue(routine.ID, 13*time.Hour)
+	ended := feed.until(t, "the routine gives up", hasBriefs(1))
+	runsEnded(t, s.home, int(number(t, s.home, "SELECT count(*) FROM runs WHERE ended_at IS NOT NULL"))+1)
+	after := column(t, s.home, "SELECT count(*) FROM outbox")
+	s.r.quit(t)
+	s.tell(nil, "Call the bank now.")
+	s.r = start(t, s.home, s.fake, _retryEnv...)
+	online := s.r.watch(t).until(t, "the follow-up posts", hasBriefs(2))
+
+	t.Run("timers.70 a follow-up with no internet waits, however late, and posts once it is back", func(t *testing.T) {
+		if !slices.Equal(after, []string{"1"}) {
+			t.Errorf("outbox rows %v after 3 days offline, want only the routine's", after)
+		}
+		if m := briefs(online)[1]; m.Brief.Name != "call-bank" || m.Text != "Call the bank now." || m.Brief.Error != "" {
+			t.Errorf("message %+v, brief %+v, want call-bank's", m, m.Brief)
+		}
+		if n := number(t, s.home, `SELECT count(*) FROM events WHERE payload->>'kind' = 'followup'
+			AND payload->>'offline'`); n != 0 {
+			t.Error("the follow-up that ran is still marked as waiting for the internet")
+		}
+	})
+
+	t.Run("timers.71 a routine with no internet waits, saying nothing of a limit, until half its interval late", func(t *testing.T) {
+		if got := held.Timers[0]; !slices.Equal(outbox, []string{"0"}) || got.LastOutcome != "" {
+			t.Errorf("while it waits: outbox rows %v, last outcome %q, want none", outbox, got.LastOutcome)
+		}
+		want := "Couldn't run: there was no internet; it runs again at its next time."
+		if m := briefs(ended)[0]; m.Brief.Error != want || ended.Timers[0].LastOutcome != "failed" {
+			t.Errorf("brief %+v, routine %+v, want %q and failed", m.Brief, ended.Timers[0], want)
+		}
+	})
+}
+
+func TestTimerOfflineRestart(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, fakeslack.Config{})
+	slot := thisMinute().Add(-time.Hour)
+	routine := s.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: dailyAt(slot), Prompt: "Read Slack."})
+	s.r.quit(t)
+	setNext(t, s.home, routine.ID, slot)
+	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9")...)
+	s.r.watch(t).until(t, "the routine waits", func(snap api.Snapshot) bool {
+		return len(snap.Timers) == 1 && !snap.Timers[0].Running && snap.Timers[0].RetryAt != nil
+	})
+	s.r.quit(t)
+	// As if Reef had stayed quit until the slot was 13 hours old.
+	if _, err := openDB(t, s.home).Exec(`UPDATE events SET payload = json_set(payload, '$.due', ?)
+		WHERE source = 'timer'`, time.Now().Add(-13*time.Hour).Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	s.r = start(t, s.home, s.fake, _retryEnv...)
+	ended := s.r.watch(t).until(t, "the routine ends", hasBriefs(1))
+
+	t.Run("timers.71 a routine that waited for the internet across a restart gives up once half its interval late, without running", func(t *testing.T) {
+		want := "Couldn't run: there was no internet; it runs again at its next time."
+		if m := briefs(ended)[0]; m.Brief.Error != want {
+			t.Errorf("brief %+v, want %q", m.Brief, want)
+		}
+		if n := len(s.fake.RequestTimes()); n != 0 {
+			t.Errorf("%d model requests, want none", n)
+		}
 	})
 }
 

@@ -467,8 +467,8 @@ export interface Timer {
    */
   running: boolean;
   /**
-   * RetryAt is when a fire that a rate limit or a Claude server error put back runs again, in unix
-   * ms; null with none waiting.
+   * RetryAt is when a fire that a rate limit, a Claude server error or no internet put back runs
+   * again, in unix ms; null with none waiting.
    */
   retry_at?: number /* int64 */;
 }

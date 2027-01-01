@@ -19,6 +19,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -73,6 +74,11 @@ var (
 	_codings = []string{api.CodingOff, api.CodingExplore, api.CodingCode}
 
 	_serverErrors = []string{"server_error", "overloaded"}
+	// _noInternet is in claude's text for an API it never reached. A dropped connection or a timeout
+	// may be the servers' own fault, so neither is here.
+	_noInternet = regexp.MustCompile(
+		`\((ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|ENETDOWN|EHOSTUNREACH|EHOSTDOWN|FailedToOpenSocket)\)$|` +
+			`^API Error: Unable to connect to API\. Check your internet connection$`)
 )
 
 const (
@@ -84,6 +90,11 @@ const (
 	_resetFallback = 60 * time.Second
 	_outageLine    = "Claude's servers kept failing; try again later."
 	_chatLimit     = 10 * time.Minute
+	_offlineLine   = "there was no internet; it runs again at its next time."
+	// _lostAsleep is claude's text for a connection that the Mac's sleep dropped. Only a follow-up
+	// waits for the internet on it: a routine that woke late would give up, though the internet is
+	// fine.
+	_lostAsleep = "Connection lost while your computer was asleep"
 )
 
 // Worker runs every bot's events.
@@ -141,10 +152,10 @@ type bot struct {
 
 // New loads the bots. The store has already recovered runs a previous reefd left open; New ends the
 // cards it left answered as unsure. A run that ends in a server error runs again after each of
-// waits, then fails. A run still working limit (a chat run at most _chatLimit) after the engine's
-// first message, or with no message in engine.StartLimit, is ended; the wait for an engine slot is
-// no part of that. home is where GitHub's sign-in is kept. ck says whether a run may start claude
-// at all.
+// waits, then fails; see end for a timer run with no internet. A run still working limit (a chat run
+// at most _chatLimit) after the engine's first message, or with no message in engine.StartLimit, is
+// ended; the wait for an engine slot is no part of that. home is where GitHub's sign-in is kept. ck
+// says whether a run may start claude at all.
 func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.Duration,
 	limit time.Duration, home string, mem *memory.Memory, sk *skills.Skills, art *artifacts.Artifacts,
 	jr *jobs.Runner, ck *claude.Checker, log *slog.Logger) (*Worker, error) {
@@ -583,7 +594,11 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	b.started(c.RunID, c.Timer == nil, stop)
 	defer b.ended(c.RunID) // after the store write below, so watchers see the run end and its outcome together
 
-	if why := wk.claude.Blocked(runCtx); why != "" {
+	why := _offlineLine
+	if c.Timer == nil || !c.Timer.Offline || !tooLate(c.Timer, time.Now()) {
+		why = wk.claude.Blocked(runCtx)
+	}
+	if why != "" {
 		return wk.finish(ctx, runCtx, b, c, errors.New(why), nil)
 	}
 	if tidying(c) {
@@ -618,8 +633,9 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 	if err == nil {
 		spec := wk.spec(runCtx, b, c, pl, tools, &outside, names)
 		spec.Message = first
+		online := sync.OnceFunc(func() { wk.backOnline(ctx, b, c) })
 		res, err = engine.Run(runCtx, wk.engineFor(c), spec,
-			func(u engine.Update) { b.update(c.RunID, u, names) })
+			func(u engine.Update) { online(); b.update(c.RunID, u, names) })
 		wk.addCost(ctx, b, c.RunID, res.CostUSD-pl.Spent)
 		wk.addUsage(ctx, b, c.RunID, res, pl.Turn)
 	}
@@ -663,6 +679,17 @@ func (wk *Worker) finish(ctx, runCtx context.Context, b *bot, c store.Claim, err
 		return nil // a Stop landed after the engine finished: the stop stands
 	}
 	return err
+}
+
+// backOnline is told of the run's first tool call, the first sure sign that it reached Claude. A
+// store error is logged, as the run's outcome matters more.
+func (wk *Worker) backOnline(ctx context.Context, b *bot, c store.Claim) {
+	if c.Timer == nil || !c.Timer.Offline {
+		return
+	}
+	if err := wk.store.BackOnline(context.WithoutCancel(ctx), c.RunID); err != nil {
+		wk.log.Warn("run still marked offline", "bot", b.id, "run", c.RunID, "err", err)
+	}
 }
 
 // addCost records what part of a run cost; a store error is logged, as the run's outcome matters
@@ -740,6 +767,13 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			wk.pool.cool(until)
 			wk.redraw()
 			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
+		case c.Timer != nil && (_noInternet.MatchString(reason) ||
+			c.Timer.Kind == api.TimerFollowup && strings.Contains(reason, _lostAsleep)):
+			if !tooLate(c.Timer, now) {
+				return wk.store.Defer(ctx, c.RunID,
+					store.Wait{Until: now.Add(wk.waits[0]), Reason: reason, Offline: true})
+			}
+			reason = _offlineLine
 		case slices.Contains(_serverErrors, apiErr.Kind) && c.Waits < len(wk.waits):
 			return wk.store.Defer(ctx, c.RunID, store.Wait{
 				Until: now.Add(wk.waits[c.Waits]), Reason: reason, ServerError: true})
@@ -748,6 +782,13 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 		}
 	}
 	return wk.fail(ctx, c, reason)
+}
+
+// tooLate is whether a timer run with no internet is past waiting for it. A follow-up has no
+// schedule, so it waits however long it takes.
+func tooLate(f *store.Fire, now time.Time) bool {
+	s, err := timers.Parse(f.Schedule)
+	return err == nil && s.Late(f.Due, now)
 }
 
 // redraw tells every bot's watchers to look again: a cooldown holds back the routines of them all.
