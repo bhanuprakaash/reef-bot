@@ -19,22 +19,26 @@ import (
 
 	"reefbot/api"
 	"reefbot/artifacts"
+	"reefbot/backup"
 	"reefbot/connections"
 	"reefbot/run"
 	"reefbot/store"
 )
 
 type server struct {
-	wk    *run.Worker
-	store *store.Store
-	home  string
-	log   *slog.Logger
+	wk      *run.Worker
+	store   *store.Store
+	home    string
+	backups *backup.Backups
+	stopApp func() // ends reefd, which the app then starts again
+	log     *slog.Logger
 }
 
 // Handler serves /api (see package api for the routes) for the data under home. Auth is reefd's:
 // it wraps this handler.
-func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) http.Handler {
-	s := &server{wk: wk, store: st, home: home, log: log}
+func Handler(wk *run.Worker, st *store.Store, home string, backups *backup.Backups, stopApp func(),
+	log *slog.Logger) http.Handler {
+	s := &server{wk: wk, store: st, home: home, backups: backups, stopApp: stopApp, log: log}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/bots", s.listBots)
 	mux.HandleFunc("POST /api/bots", s.createBot)
@@ -54,6 +58,8 @@ func Handler(wk *run.Worker, st *store.Store, home string, log *slog.Logger) htt
 	mux.HandleFunc("PUT /api/shared-memory/{name}", s.setSharedFile)
 	mux.HandleFunc("GET /api/usage", s.usage)
 	mux.HandleFunc("GET /api/busy", s.busy)
+	mux.HandleFunc("GET /api/backups", s.listBackups)
+	mux.HandleFunc("POST /api/backups/{name}/restore", s.restoreBackup)
 	mux.HandleFunc("GET /api/connections", s.connections)
 	mux.HandleFunc("POST /api/connections/slack/sign-in", s.signInSlack)
 	mux.HandleFunc("DELETE /api/connections/slack", s.signOutSlack)
@@ -309,6 +315,38 @@ func (s *server) busy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, api.Busy{Runs: runs, Jobs: jobs})
+}
+
+// listBackups answers with the copies there are and why today's failed.
+func (s *server) listBackups(w http.ResponseWriter, _ *http.Request) {
+	copies, err := s.backups.List()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	res := api.Backups{Copies: []api.Backup{}, Failed: s.backups.Failed()}
+	for _, c := range copies {
+		res.Copies = append(res.Copies,
+			api.Backup{Name: c.Name, Made: c.Made.UnixMilli(), BeforeRestore: c.BeforeRestore})
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// restoreBackup stages a copy and stops reefd, whose next start puts it in place. The answer is sent
+// first: a stopping server lets a request in progress end.
+func (s *server) restoreBackup(w http.ResponseWriter, r *http.Request) {
+	err := s.backups.Restore(r.Context(), r.PathValue("name"))
+	switch {
+	case errors.Is(err, backup.ErrNoCopy):
+		writeJSON(w, http.StatusNotFound, api.Error{Error: "That backup is gone."})
+	case err != nil:
+		s.log.Warn("restore a backup", "err", err)
+		writeJSON(w, http.StatusConflict,
+			api.Error{Error: backup.Said(err, "Reef couldn't restore that backup. Its log says why.")})
+	default:
+		w.WriteHeader(http.StatusAccepted)
+		s.stopApp()
+	}
 }
 
 // connections answers with the owner's connections.

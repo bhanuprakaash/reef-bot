@@ -38,6 +38,10 @@ generated from it.
 	                               bot a fresh home starts with, Reef; 400 Error on a blank name,
 	                               404 Error, with no name set, when the home has no bot; 409 Error
 	                               once the name is set
+	GET  /api/backups              Backups: the copies of the data folder that can be restored
+	POST /api/backups/{name}/restore  stages that copy and stops reefd, whose next start puts it in
+	                               place -> 202; 404 Error for a name not in the list; 409 Error,
+	                               with nothing changed, when it can't be staged
 	GET  /api/connections          []Connection, Slack then GitHub, as they stand
 	POST /api/connections/slack/sign-in  SlackSignIn, or no body: starts Slack's browser sign-in ->
 	                               200 Connection, signing-in with its URL, which on a Mac opens in
@@ -1148,6 +1152,22 @@ export const ConnectionSigningIn = "signing-in";
  */
 export interface Home {
   path: string; // "~/.reef": under the owner's home, written from "~"
+}
+/**
+ * Backups are the copies of the data folder, newest first. Failed is the sentence for why the latest
+ * daily copy failed, "" when it did not.
+ */
+export interface Backups {
+  copies: Backup[];
+  failed: string;
+}
+/**
+ * Backup is one copy. BeforeRestore says it holds what a restore replaced; else it is a daily copy.
+ */
+export interface Backup {
+  name: string;
+  made: number /* int64 */; // unix ms
+  beforeRestore: boolean;
 }
 /**
  * Claude is the owner's Claude Code as reefd last checked it.

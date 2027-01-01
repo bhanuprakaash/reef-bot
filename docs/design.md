@@ -29,12 +29,10 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   It turns off `claude`'s reminder to update the user, for every engine: a chat run that ended on
   such an update lost its answer.
 - **`backend/store` owns every SQL statement.** `run/compose.go` is the one file in `run` that knows
-  the features (tools, `<known>`, the gate, hooks); gate and `<known>` order live there, with no
-  registry hiding them.
+  the features (tools, `<known>`, the gate, hooks); gate and `<known>` order live there, with no registry hiding them.
 - **Other packages reach a bot by storing an event and waking it,** never by adding code to `run`,
   which would otherwise grow with every feature. Import rules live in `scripts/rules`.
-- **Go structs in `backend/protocol` and `backend/api` are the wire contract;** `tygo` generates the
-  `.gen.ts` types.
+- **Go structs in `backend/protocol` and `backend/api` are the wire contract;** `tygo` generates the `.gen.ts` types.
 
 ## Storage
 
@@ -83,8 +81,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   its last model call is at most 35,000 input tokens past the session's first call (the weight of
   its prompt, kept from its first run) and at most 80,000 in all. Otherwise a new session.
 - **A new session reads the chat's last 5 exchanges; a new chat session reads 10 when the last chat
-  run ended under 15 minutes ago:** code builds the handoff; no model summarises it. A timer run
-  always gets 5.
+  run ended under 15 minutes ago:** code builds the handoff; no model summarises it. A timer run always gets 5.
 - **A resumed run is told the briefs it missed (`<since_last_turn>`).** A run stores, as
   `runs.brief_mark`, the highest `outbox.id` its prompt was built from, never the highest at commit,
   so a brief committed while its engine worked reaches the next run.
@@ -100,14 +97,12 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   `.old/` in the skill's folder, and a save that can't keep it fails.
 - **A resumed session gets `<known>` again when anything in it after memory's changed since the
   session saw it** (skills, routines, cards, Slack links and what the bot can't use), in the same
-  session. Jobs and artifacts are left out: their changes reach the bot through the
-  tool result or the wake line.
+  session. Jobs and artifacts are left out: their changes reach the bot through the tool result or the wake line.
 - **The reply lands whole, once, when its run commits;** nothing streams.
 - **When wording can't stop a model behaviour, code stops reading that text** (a run that called
   `ask` replies with its `answer`; a timer run's own words reach the owner only through
   `notify_owner`). A run that ends on `remember` or `edit_memory` can reply with the text it wrote beside that call
-  (`chat.84`). A run that started a code job gets a line on where the work goes when its reply has
-  none (`jobs.92`).
+  (`chat.84`). A run that started a code job gets a line on where the work goes when its reply has none (`jobs.92`).
 - **A failing tool tells the model the file name only;** the full error goes to the log.
 - **The core prompt is product text tuned by evals;** changing it runs the full eval set.
 
@@ -315,7 +310,7 @@ carry instructions.
 
 ## Lifecycle and failure
 
-- **Start-up:** lock the home, refuse a newer database, back up the database, migrate, recover.
+- **Start-up:** lock the home, finish a restore, refuse a newer database, back up the database, migrate, recover.
   The backup from before an update is kept until every step of it has applied. Recovery ends open
   runs `interrupted`, resumes running jobs, turns `answered` cards `unsure` and removes artifacts'
   `index.lock` files, stale under the home lock. A slot due by then replaces its routine's old fire.
@@ -344,7 +339,11 @@ carry instructions.
 ## Distribution
 
 - **Owner only, Apple Silicon, ad-hoc signed.** The owner starts and approves each release on GitHub.
-- **reefd copies the home each day and keeps 7.** It names what it leaves out, so a new folder is copied.
+- **reefd copies the home each day and keeps 7.** It names what it leaves out, so a new folder is copied. A copy leaves
+  1 GB free: a full disk ends reefd, whose next start would copy again.
+- **A restore is staged while reefd runs and swapped in by the next start,** before the database opens, by renames, so a
+  start finishes one cut off at any step. What it replaces stays 30 days, with the jobs' folders, which a start removes
+  when no job row names them. The staged copy's unfinished work is stopped, or it would spend money and push again.
 - **The updater's private key is only in the owner's hands and GitHub's `release` environment,** never in
   the repo or `~/.reef`: who holds it can update every install. No job that builds the app can read it,
   nor the owner's Claude token for the AI tester, which each run gets only once the owner approves it.

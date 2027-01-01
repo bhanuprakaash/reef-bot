@@ -1,0 +1,209 @@
+package backup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"reefbot/store"
+)
+
+// Folders in backups. A restore is staged as restoring-<unix ms>, and what it replaces is then kept
+// as before-restore-<unix ms>, both with the same time.
+const (
+	_restoring = "restoring-"
+	_before    = "before-restore-"
+	// _jobFolders holds, in a copy from before a restore, the folder of jobs' folders, which is beside
+	// the home.
+	_jobFolders = "job-folders"
+	_keepBefore = 30 * 24 * time.Hour
+)
+
+var (
+	// ErrNoCopy is returned by Restore for a name that is not in List.
+	ErrNoCopy = errors.New("no such copy")
+	errStaged = errors.New("a restore is already waiting for reefd to restart")
+)
+
+// Copy is one the owner can restore.
+type Copy struct {
+	Name          string
+	Made          time.Time
+	BeforeRestore bool // it holds what a restore replaced; else it is a daily copy
+	path          string
+}
+
+// List is the copies there are, newest first.
+func (b *Backups) List() ([]Copy, error) {
+	var copies []Copy
+	for _, dir := range []string{filepath.Join(b.home, "backups", "daily"), filepath.Join(b.home, "backups")} {
+		entries, err := os.ReadDir(dir)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("list copies: %w", err)
+		}
+		for _, e := range entries {
+			c := Copy{Name: e.Name(), path: filepath.Join(dir, e.Name())}
+			db, err := os.Stat(filepath.Join(c.path, "reef.db"))
+			if err != nil {
+				continue
+			}
+			if at, ok := stamped(c.Name, _before); ok {
+				c.Made, c.BeforeRestore = at, true
+			} else if _, err := time.Parse(time.DateOnly, c.Name); err == nil {
+				c.Made = db.ModTime()
+			} else {
+				continue
+			}
+			copies = append(copies, c)
+		}
+	}
+	slices.SortFunc(copies, func(a, b Copy) int { return b.Made.Compare(a.Made) })
+	return copies, nil
+}
+
+// stamped is the time in a folder's name, prefix and then unix ms.
+func stamped(name, prefix string) (time.Time, bool) {
+	s, ok := strings.CutPrefix(name, prefix)
+	ms, err := strconv.ParseInt(s, 10, 64)
+	return time.UnixMilli(ms), ok && err == nil
+}
+
+// Restore stages the copy of that name to replace the home's data when reefd next starts (Finish);
+// the caller then stops reefd. What the copy had left to do is stopped in the staged one. A failure
+// changes nothing.
+func (b *Backups) Restore(ctx context.Context, name string) error {
+	// The daily copy removes old copies, and a copy skips files that go as it reads them.
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	copies, err := b.List()
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(copies, func(c Copy) bool { return c.Name == name })
+	switch {
+	case i < 0:
+		return ErrNoCopy
+	case b.staged:
+		return errStaged
+	}
+	if err := b.room([]string{copies[i].path}); err != nil {
+		return err
+	}
+	staged := filepath.Join(b.home, "backups", _restoring+strconv.FormatInt(time.Now().UnixMilli(), 10))
+	tmp := staged + ".tmp"
+	defer func() { _ = os.RemoveAll(tmp) }()
+	if err := copyTree(ctx, copies[i].path, tmp); err != nil {
+		return fmt.Errorf("stage the copy: %w", err)
+	}
+	if err := store.StopUnfinished(ctx, filepath.Join(tmp, "reef.db")); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, staged); err != nil {
+		return fmt.Errorf("stage the copy: %w", err)
+	}
+	b.staged = true
+	return nil
+}
+
+// Finish puts a staged restore in place of the home's data, before the home is opened, and keeps
+// what it replaces as a copy. A start cut off part way through is finished by the next.
+func Finish(home string) error { return finish(home, os.Rename) }
+
+func finish(home string, rename func(from, to string) error) error {
+	lock, err := store.LockHome(home)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lock.Close() }()
+	dir := filepath.Join(home, "backups")
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("find a restore: %w", err)
+	}
+	for _, e := range entries {
+		name, half := strings.CutSuffix(e.Name(), ".tmp")
+		at, ok := stamped(name, _restoring)
+		switch {
+		case !ok:
+		case half: // the request that was staging it was cut off
+			err = os.RemoveAll(filepath.Join(dir, e.Name()))
+		default:
+			before := filepath.Join(dir, _before+strconv.FormatInt(at.UnixMilli(), 10))
+			err = swap(home, filepath.Join(dir, e.Name()), before, rename)
+		}
+		if err != nil {
+			return fmt.Errorf("restore a backup: %w", err)
+		}
+	}
+	return nil
+}
+
+// swap moves the home's data to before and the staged data into the home. Every move is a rename,
+// and before is named only once all of the home's data is in it, so running it again finishes it.
+func swap(home, staged, before string, rename func(from, to string) error) error {
+	worktrees := home + "-worktrees" // package jobs keeps the jobs' folders there
+	if _, err := os.Lstat(before); errors.Is(err, fs.ErrNotExist) {
+		tmp := before + ".tmp"
+		if err := os.MkdirAll(tmp, 0o700); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(home)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if !slices.Contains(_stays, e.Name()) {
+				if err := rename(filepath.Join(home, e.Name()), filepath.Join(tmp, e.Name())); err != nil {
+					return err
+				}
+			}
+		}
+		// A start removes a job's folder when no job of the database names it, so they go with it.
+		if err := rename(worktrees, filepath.Join(tmp, _jobFolders)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := rename(tmp, before); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(staged)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		to := filepath.Join(home, e.Name())
+		if e.Name() == _jobFolders {
+			to = worktrees
+		}
+		if err := rename(filepath.Join(staged, e.Name()), to); err != nil {
+			return err
+		}
+	}
+	return os.Remove(staged)
+}
+
+// removeExpired removes the copies from before a restore that are 30 days old.
+func (b *Backups) removeExpired(now time.Time) error {
+	dir := filepath.Join(b.home, "backups")
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("list copies: %w", err)
+	}
+	for _, e := range entries {
+		if at, ok := stamped(e.Name(), _before); ok && now.Sub(at) >= _keepBefore {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return fmt.Errorf("remove old copy: %w", err)
+			}
+		}
+	}
+	return nil
+}

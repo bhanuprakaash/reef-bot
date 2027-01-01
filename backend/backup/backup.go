@@ -1,4 +1,5 @@
-// Package backup keeps a daily copy of the home, as plain files in backups/daily/<date>.
+// Package backup keeps a daily copy of the home, as plain files in backups/daily/<date>, and
+// restores a copy.
 package backup
 
 import (
@@ -13,6 +14,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,16 +29,25 @@ const (
 	_spare = 1e9
 )
 
-// _leftOut are the home's entries a copy does without. Naming what is left out, not what is copied,
-// puts a folder added later in the copy. The database goes in through the store.
-var _leftOut = []string{"logs", "backups", "deleted", "work", "reef.lock", "reef.db", "reef.db-wal", "reef.db-shm"}
+var (
+	// _stays are the home's entries that are no part of its data: no copy has them, and a restore
+	// leaves them where they are. Naming them, not the data, puts a folder added later in the copy.
+	_stays = []string{"logs", "backups", "deleted", "work", "reef.lock"}
+	// _leftOut are those and the database, which goes in a daily copy through the store.
+	_leftOut = append(slices.Clip(_stays), "reef.db", "reef.db-wal", "reef.db-shm")
+)
 
-// Backups makes the daily copies of one home.
+// Backups makes the daily copies of one home and restores them.
 type Backups struct {
 	home string
 	st   *store.Store
 	log  *slog.Logger
 	free func(dir string) (uint64, error) // the bytes free on the disk dir is on
+
+	mu     sync.Mutex // held while copies are made, staged or removed
+	staged bool       // guarded by mu: a restore waits for reefd to restart
+
+	failed atomic.Value // the string Failed answers with
 }
 
 // New is the daily copies of home, whose database st holds open.
@@ -59,8 +71,38 @@ func (b *Backups) Run(ctx context.Context) {
 	}
 }
 
+// Failed is why the latest try at a daily copy failed, as the owner reads it; "" when it did not.
+func (b *Backups) Failed() string {
+	why, _ := b.failed.Load().(string)
+	return why
+}
+
+// Said is err as the owner reads it: a copy there is no room for says what it needs, and any other
+// failure is for the log, so the owner gets otherwise.
+func Said(err error, otherwise string) string {
+	if full, ok := errors.AsType[noRoomError](err); ok {
+		return full.Error()
+	}
+	return otherwise
+}
+
 // Daily makes the copy for the date of now, when there is none yet, then removes all but the newest 7.
+// It also removes the copies from before a restore that are 30 days old.
 func (b *Backups) Daily(ctx context.Context, now time.Time) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	err := errors.Join(b.removeExpired(now), b.copyDay(ctx, now))
+	switch {
+	case ctx.Err() != nil: // a quit is no failure
+	case err != nil:
+		b.failed.Store(Said(err, "Reef couldn't make today's copy. Its log says why."))
+	default:
+		b.failed.Store("")
+	}
+	return err
+}
+
+func (b *Backups) copyDay(ctx context.Context, now time.Time) error {
 	dir := filepath.Join(b.home, "backups", "daily")
 	day := filepath.Join(dir, now.Format(time.DateOnly))
 	if _, err := os.Lstat(day); !errors.Is(err, fs.ErrNotExist) {

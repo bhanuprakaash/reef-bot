@@ -104,6 +104,10 @@ func serve(ctx context.Context) (err error) {
 		cancel()
 	}()
 
+	// Before the database is opened: a restore swaps it.
+	if err := backup.Finish(*home); err != nil {
+		return err
+	}
 	st, err := store.Open(ctx, *home)
 	if err != nil {
 		return err
@@ -147,8 +151,10 @@ func serve(ctx context.Context) (err error) {
 		return fmt.Errorf("listen: %s is not a TCP address", ln.Addr())
 	}
 	bound := addr.Port
+	backups := backup.New(*home, st, log)
 	srv := &http.Server{
-		Handler:           guard(token, bound, server.Handler(w, st, *home, log), app(ui)),
+		// A restore cancels ctx: reefd exits cleanly, and the app starts it again.
+		Handler:           guard(token, bound, server.Handler(w, st, *home, backups, cancel, log), app(ui)),
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -157,7 +163,7 @@ func serve(ctx context.Context) (err error) {
 
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
-	wg.Go(func() { backup.New(*home, st, log).Run(ctx) })
+	wg.Go(func() { backups.Run(ctx) })
 	wg.Go(func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			errs <- err
