@@ -327,9 +327,8 @@ carry instructions.
   or its tries; a chat run or card click gets an engine slot before a waiting timer run, and a rate
   limit keeps the timer runs of every bot on that model from starting until Claude answers on it or a
   short random spread after its reset.
-- **Timers fire in one reefd-wide loop, every 10 seconds,** so a timer run that works or waits for an
-  engine slot never delays a fire. A fire cut off 3 times since it last waited offline tells the
-  owner; a tidy tells nothing.
+- **Timers fire in one reefd-wide loop, every 10 seconds,** so a timer run that works or waits for an engine
+  slot never delays a fire. A fire cut off 3 times since it last waited offline tells the owner; a tidy tells nothing.
 - **Every run has a time limit,** counted from the engine's first message after a 2-minute wait
   for it: 10 minutes for a chat run, 30 for a timer run. At the limit the run fails "took too long"
   and its messages are not retried. The git calls of a tool call into reefd, and of the artifacts' hook,
@@ -345,6 +344,7 @@ carry instructions.
 ## Distribution
 
 - **Owner only, Apple Silicon, ad-hoc signed.** The owner starts and approves each release on GitHub.
+- **reefd copies the home each day and keeps 7.** It names what it leaves out, so a new folder is copied.
 - **The updater's private key is only in the owner's hands and GitHub's `release` environment,** never in
   the repo or `~/.reef`: who holds it can update every install. No job that builds the app can read it,
   nor the owner's Claude token for the AI tester, which each run gets only once the owner approves it.

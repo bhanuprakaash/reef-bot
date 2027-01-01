@@ -1,0 +1,178 @@
+// Package backup keeps a daily copy of the home, as plain files in backups/daily/<date>.
+package backup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"reefbot/store"
+)
+
+const _keep = 7
+
+// _leftOut are the home's entries a copy does without. Naming what is left out, not what is copied,
+// puts a folder added later in the copy. The database goes in through the store.
+var _leftOut = []string{"logs", "backups", "deleted", "work", "reef.lock", "reef.db", "reef.db-wal", "reef.db-shm"}
+
+// Backups makes the daily copies of one home.
+type Backups struct {
+	home string
+	st   *store.Store
+	log  *slog.Logger
+}
+
+// New is the daily copies of home, whose database st holds open.
+func New(home string, st *store.Store, log *slog.Logger) *Backups {
+	return &Backups{home: home, st: st, log: log}
+}
+
+// Run makes the day's copy now if there is none, then looks again every hour until ctx is done.
+func (b *Backups) Run(ctx context.Context) {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		if err := b.Daily(ctx, time.Now()); err != nil && ctx.Err() == nil {
+			b.log.Warn("daily copy of the home", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// Daily makes the copy for the date of now, when there is none yet, then removes all but the newest 7.
+func (b *Backups) Daily(ctx context.Context, now time.Time) error {
+	dir := filepath.Join(b.home, "backups", "daily")
+	day := filepath.Join(dir, now.Format(time.DateOnly))
+	if _, err := os.Lstat(day); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create backup folder: %w", err)
+	}
+	// A crash leaves the .tmp of the day it was on.
+	if err := removeOld(dir, ".tmp", 0); err != nil {
+		return err
+	}
+	tmp := day + ".tmp"
+	// A failed copy goes at once: left on a full disk, it would fail reefd's own writes.
+	defer func() { _ = os.RemoveAll(tmp) }()
+	if err := b.copyTo(ctx, tmp); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, day); err != nil {
+		return fmt.Errorf("save copy: %w", err)
+	}
+	return removeOld(dir, "", _keep)
+}
+
+func (b *Backups) copyTo(ctx context.Context, dst string) error {
+	if err := os.Mkdir(dst, 0o700); err != nil {
+		return fmt.Errorf("create copy: %w", err)
+	}
+	if err := b.st.CopyTo(ctx, filepath.Join(dst, "reef.db")); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(b.home)
+	if err != nil {
+		return fmt.Errorf("list home: %w", err)
+	}
+	for _, e := range entries {
+		if slices.Contains(_leftOut, e.Name()) {
+			continue
+		}
+		if err := copyTree(ctx, filepath.Join(b.home, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+			return fmt.Errorf("copy %s: %w", e.Name(), err)
+		}
+	}
+	return nil
+}
+
+// copyTree copies src to dst. Links are copied as links; sockets and other odd files are left out, as
+// is what goes while it is copied, since reefd is at work in the home.
+func copyTree(ctx context.Context, src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err == nil {
+			err = copyEntry(ctx, path, dst+strings.TrimPrefix(path, src), d.Type())
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	})
+}
+
+func copyEntry(ctx context.Context, src, dst string, kind fs.FileMode) error {
+	switch kind {
+	case fs.ModeDir:
+		return os.Mkdir(dst, 0o700)
+	case fs.ModeSymlink:
+		to, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		return os.Symlink(to, dst)
+	case 0:
+		return copyFile(ctx, src, dst)
+	}
+	return nil
+}
+
+func copyFile(ctx context.Context, src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	// In pieces, so a quit ends it in the middle of a big file.
+	for err == nil {
+		if err = ctx.Err(); err == nil {
+			_, err = io.CopyN(out, in, 1<<20)
+		}
+	}
+	if errors.Is(err, io.EOF) {
+		err = out.Chmod(info.Mode().Perm())
+	}
+	return errors.Join(err, out.Close())
+}
+
+// removeOld removes the folders in dir named <date><suffix>, but the newest keep.
+func removeOld(dir, suffix string, keep int) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("list copies: %w", err)
+	}
+	var dated []string
+	for _, e := range entries {
+		date, ok := strings.CutSuffix(e.Name(), suffix)
+		if _, err := time.Parse(time.DateOnly, date); ok && err == nil && e.IsDir() {
+			dated = append(dated, e.Name())
+		}
+	}
+	// ReadDir sorts by name, which for these names is oldest first.
+	for _, name := range dated[:max(0, len(dated)-keep)] {
+		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+			return fmt.Errorf("remove old copy: %w", err)
+		}
+	}
+	return nil
+}

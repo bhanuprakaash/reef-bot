@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"reefbot/artifacts"
+	"reefbot/backup"
 	"reefbot/claude"
 	"reefbot/engine"
 	"reefbot/jobs"
@@ -156,6 +157,7 @@ func serve(ctx context.Context) (err error) {
 
 	errs := make(chan error, 2)
 	var wg sync.WaitGroup
+	wg.Go(func() { backup.New(*home, st, log).Run(ctx) })
 	wg.Go(func() {
 		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 			errs <- err
