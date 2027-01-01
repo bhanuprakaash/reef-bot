@@ -39,10 +39,11 @@ var (
 
 // Backups makes the daily copies of one home and restores them.
 type Backups struct {
-	home string
-	st   *store.Store
-	log  *slog.Logger
-	free func(dir string) (uint64, error) // the bytes free on the disk dir is on
+	home   string
+	st     *store.Store
+	log    *slog.Logger
+	free   func(dir string) (uint64, error) // the bytes free on the disk dir is on
+	remove func(path string) error          // removes a folder and what it holds
 
 	mu     sync.Mutex // held while copies are made, staged or removed
 	staged bool       // guarded by mu: a restore waits for reefd to restart
@@ -52,7 +53,7 @@ type Backups struct {
 
 // New is the daily copies of home, whose database st holds open.
 func New(home string, st *store.Store, log *slog.Logger) *Backups {
-	return &Backups{home: home, st: st, log: log, free: freeSpace}
+	return &Backups{home: home, st: st, log: log, free: freeSpace, remove: os.RemoveAll}
 }
 
 // Run makes the day's copy now if there is none, then looks again every hour until ctx is done.
@@ -112,7 +113,7 @@ func (b *Backups) copyDay(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("create backup folder: %w", err)
 	}
 	// A crash leaves the .tmp of the day it was on.
-	if err := removeOld(dir, ".tmp", 0); err != nil {
+	if err := b.removeOld(dir, ".tmp", 0); err != nil {
 		return err
 	}
 	tmp := day + ".tmp"
@@ -124,7 +125,7 @@ func (b *Backups) copyDay(ctx context.Context, now time.Time) error {
 	if err := os.Rename(tmp, day); err != nil {
 		return fmt.Errorf("save copy: %w", err)
 	}
-	return removeOld(dir, "", _keep)
+	return b.removeOld(dir, "", _keep)
 }
 
 func (b *Backups) copyTo(ctx context.Context, dst string) error {
@@ -152,7 +153,7 @@ func (b *Backups) copyTo(ctx context.Context, dst string) error {
 		return err
 	}
 	for _, name := range kept {
-		if err := copyTree(ctx, filepath.Join(b.home, name), filepath.Join(dst, name)); err != nil {
+		if err := copyTree(ctx, b.log, filepath.Join(b.home, name), filepath.Join(dst, name)); err != nil {
 			return fmt.Errorf("copy %s: %w", name, err)
 		}
 	}
@@ -178,7 +179,8 @@ func (b *Backups) room(paths []string) error {
 					need += uint64(info.Size())
 				}
 			}
-			if errors.Is(err, fs.ErrNotExist) {
+			// What the copy leaves out needs no room.
+			if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
 				return nil
 			}
 			return err
@@ -206,51 +208,62 @@ func freeSpace(dir string) (uint64, error) {
 }
 
 // copyTree copies src to dst. Links are copied as links; sockets and other odd files are left out, as
-// is what goes while it is copied, since reefd is at work in the home. A folder named objects goes
-// last: a bot commits to its artifacts meanwhile, and git writes an object before what names it.
-func copyTree(ctx context.Context, src, dst string) error {
+// is what leftOut passes over. A folder named objects goes last: a bot commits to its artifacts
+// meanwhile, and git writes an object before what names it.
+func copyTree(ctx context.Context, log *slog.Logger, src, dst string) error {
 	var objects []string
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err == nil && path != src && d.IsDir() && d.Name() == "objects" {
 			objects = append(objects, path)
 			return fs.SkipDir
 		}
-		if err == nil {
-			err = copyEntry(ctx, path, dst+strings.TrimPrefix(path, src), d.Type())
+		if err != nil {
+			return leftOut(log, path, err)
 		}
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return err
+		return copyEntry(ctx, log, path, dst+strings.TrimPrefix(path, src), d.Type())
 	})
 	for _, path := range objects {
 		if err == nil {
-			err = copyTree(ctx, path, dst+strings.TrimPrefix(path, src))
+			err = copyTree(ctx, log, path, dst+strings.TrimPrefix(path, src))
 		}
 	}
 	return err
 }
 
-func copyEntry(ctx context.Context, src, dst string, kind fs.FileMode) error {
+// leftOut is nil for a source that is gone, as reefd is at work in the home, or that may not be read:
+// the copy does without it. Only a failed read of the source comes here, so a copy that can't be
+// written fails.
+func leftOut(log *slog.Logger, path string, err error) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case errors.Is(err, fs.ErrPermission):
+		log.Warn("left out of the copy", "path", path, "err", err)
+		return nil
+	}
+	return err
+}
+
+func copyEntry(ctx context.Context, log *slog.Logger, src, dst string, kind fs.FileMode) error {
 	switch kind {
 	case fs.ModeDir:
 		return os.Mkdir(dst, 0o700)
 	case fs.ModeSymlink:
 		to, err := os.Readlink(src)
 		if err != nil {
-			return err
+			return leftOut(log, src, err)
 		}
 		return os.Symlink(to, dst)
 	case 0:
-		return copyFile(ctx, src, dst)
+		return copyFile(ctx, log, src, dst)
 	}
 	return nil
 }
 
-func copyFile(ctx context.Context, src, dst string) error {
+func copyFile(ctx context.Context, log *slog.Logger, src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
-		return err
+		return leftOut(log, src, err)
 	}
 	defer func() { _ = in.Close() }()
 	info, err := in.Stat()
@@ -274,7 +287,7 @@ func copyFile(ctx context.Context, src, dst string) error {
 }
 
 // removeOld removes the folders in dir named <date><suffix>, but the newest keep.
-func removeOld(dir, suffix string, keep int) error {
+func (b *Backups) removeOld(dir, suffix string, keep int) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("list copies: %w", err)
@@ -288,7 +301,16 @@ func removeOld(dir, suffix string, keep int) error {
 	}
 	// ReadDir sorts by name, which for these names is oldest first.
 	for _, name := range dated[:max(0, len(dated)-keep)] {
-		if err := os.RemoveAll(filepath.Join(dir, name)); err != nil {
+		path := filepath.Join(dir, name)
+		if suffix == "" {
+			// A removal cut off must not leave part of a copy that looks whole. Under .tmp, the next day's
+			// copy finishes it.
+			if err := os.Rename(path, path+".tmp"); err != nil {
+				return fmt.Errorf("remove old copy: %w", err)
+			}
+			path += ".tmp"
+		}
+		if err := b.remove(path); err != nil {
 			return fmt.Errorf("remove old copy: %w", err)
 		}
 	}

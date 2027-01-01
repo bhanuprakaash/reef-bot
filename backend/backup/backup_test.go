@@ -1,6 +1,7 @@
 package backup_test
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -394,6 +396,110 @@ func TestBackups(t *testing.T) {
 			}
 			b.SetFree(1_100_000_000)
 			daily(t, b, _noon)
+		}
+	})
+
+	t.Run("backup.21 what can't be read is left out, and a copy that can't be written fails", func(t *testing.T) {
+		t.Parallel()
+		home, st, _ := open(t)
+		var log bytes.Buffer
+		b := backup.New(home, st, slog.New(slog.NewTextHandler(&log, nil)))
+		notSaved := filepath.Join(home, "bots/1/not-saved")
+		file, folder := filepath.Join(notSaved, "locked"), filepath.Join(notSaved, "shut")
+		write(t, file, "x")
+		write(t, filepath.Join(folder, "in"), "x")
+		write(t, filepath.Join(home, "memory/me.md"), "# Me\n")
+		for _, path := range []string{file, folder} {
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+
+		var err error
+		bound(t, func() { err = b.Daily(t.Context(), _noon) })
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		day := filepath.Join(home, "backups/daily/2026-12-10")
+		read(t, filepath.Join(day, "memory/me.md"))
+		if got := names(t, filepath.Join(day, "bots/1/not-saved")); !slices.Equal(got, []string{"shut"}) {
+			t.Errorf("not-saved has %q, want the folder alone", got)
+		}
+		if got := names(t, filepath.Join(day, "bots/1/not-saved/shut")); len(got) != 0 {
+			t.Errorf("the shut folder has %q, want nothing", got)
+		}
+		for _, path := range []string{file, folder} {
+			if !strings.Contains(log.String(), "path="+path) {
+				t.Errorf("the log does not name %s: %s", path, log.String())
+			}
+		}
+
+		// The folder of the next day's copy is shut while the first file goes into it.
+		write(t, filepath.Join(home, "memory/you.md"), "# You\n")
+		into := filepath.Join(home, "backups/daily/2026-12-11.tmp/memory")
+		t.Cleanup(func() { _ = os.Chmod(into, 0o700) })
+		ctx := during{t.Context(), func() {
+			if _, err := os.Stat(filepath.Join(into, "me.md")); err == nil {
+				_ = os.Chmod(into, 0o500)
+			}
+		}}
+		bound(t, func() { err = b.Daily(ctx, _noon.AddDate(0, 0, 1)) })
+		if !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("a copy that can't be written ended with %v, want %v", err, fs.ErrPermission)
+		}
+	})
+
+	t.Run("backup.22 a file that goes while the copy is made is left out", func(t *testing.T) {
+		t.Parallel()
+		home, _, b := open(t)
+		write(t, filepath.Join(home, "memory/a"), "a")
+		write(t, filepath.Join(home, "memory/b"), "b")
+		copied := filepath.Join(home, "backups/daily/2026-12-10.tmp/memory")
+		ctx := during{t.Context(), func() {
+			// memory has been listed by the time its first file is copied.
+			if _, err := os.Stat(filepath.Join(copied, "a")); err == nil {
+				_ = os.Remove(filepath.Join(home, "memory/b"))
+			}
+		}}
+
+		if err := b.Daily(ctx, _noon); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := names(t, filepath.Join(home, "backups/daily/2026-12-10/memory")); !slices.Equal(got, []string{"a"}) {
+			t.Errorf("the copy's memory has %q, want a alone", got)
+		}
+	})
+
+	t.Run("backup.23 a removal cut off leaves no part of a copy under its date", func(t *testing.T) {
+		t.Parallel()
+		home, _, b := open(t)
+		dir := filepath.Join(home, "backups/daily")
+		for i := range 7 {
+			daily(t, b, _noon.AddDate(0, 0, i-7))
+		}
+		b.SetRemove(func(path string) error {
+			if err := os.Remove(filepath.Join(path, "reef.db")); err != nil {
+				t.Error(err)
+			}
+			return errors.New("cut")
+		})
+
+		_ = b.Daily(t.Context(), _noon)
+
+		want := []string{"2026-12-03.tmp", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08",
+			"2026-12-09", "2026-12-10"}
+		if got := names(t, dir); !slices.Equal(got, want) {
+			t.Fatalf("copies %q, want %q", got, want)
+		}
+		b.SetRemove(os.RemoveAll)
+		daily(t, b, _noon.AddDate(0, 0, 1))
+		want = []string{"2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10",
+			"2026-12-11"}
+		if got := names(t, dir); !slices.Equal(got, want) {
+			t.Errorf("copies %q, want %q", got, want)
 		}
 	})
 

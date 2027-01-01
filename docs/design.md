@@ -339,8 +339,9 @@ carry instructions.
 ## Distribution
 
 - **Owner only, Apple Silicon, ad-hoc signed.** The owner starts and approves each release on GitHub.
-- **reefd copies the home each day and keeps 7.** It names what it leaves out, so a new folder is copied. A copy leaves
-  1 GB free: a full disk ends reefd, whose next start would copy again.
+- **reefd copies the home each day and keeps 7,** as the backup from before an update holds the database alone: memory,
+  skills and artifacts had no copy. It names what it leaves out, so a new folder is copied. A copy leaves 1 GB free:
+  a full disk ends reefd, whose next start would copy again.
 - **A restore is staged while reefd runs and swapped in by the next start,** before the database opens, by renames, so a
   start finishes one cut off at any step. What it replaces stays 30 days, with the jobs' folders, which a start removes
   when no job row names them. The staged copy's unfinished work is stopped, or it would spend money and push again.

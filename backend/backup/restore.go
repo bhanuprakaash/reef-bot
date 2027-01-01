@@ -103,7 +103,7 @@ func (b *Backups) Restore(ctx context.Context, name string) error {
 	staged := filepath.Join(b.home, "backups", _restoring+strconv.FormatInt(time.Now().UnixMilli(), 10))
 	tmp := staged + ".tmp"
 	defer func() { _ = os.RemoveAll(tmp) }()
-	if err := copyTree(ctx, copies[i].path, tmp); err != nil {
+	if err := copyTree(ctx, b.log, copies[i].path, tmp); err != nil {
 		return fmt.Errorf("stage the copy: %w", err)
 	}
 	if err := store.StopUnfinished(ctx, filepath.Join(tmp, "reef.db")); err != nil {

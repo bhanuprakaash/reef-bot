@@ -22,3 +22,6 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `backup.18` The copies are listed newest first, daily and from before a restore, each with when it was made.
 - `backup.19` Copies from before a restore aren't among the 7 daily ones and are removed 30 days after they were made.
 - `backup.20` A daily copy that fails is told as a sentence until one succeeds.
+- `backup.21` A file or folder that can't be read is left out and its path logged, and the rest is copied; a copy that can't be written fails.
+- `backup.22` A file that goes while the copy is made is left out.
+- `backup.23` A removal of an old copy cut off leaves no part of it under its date, and the next day's copy finishes it.

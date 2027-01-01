@@ -7,3 +7,6 @@ func (b *Backups) SetFree(n uint64) {
 
 // FinishWith is Finish moving entries with rename, which a test uses to cut it off.
 var FinishWith = finish
+
+// SetRemove makes b remove a folder with remove, which a test uses to cut it off.
+func (b *Backups) SetRemove(remove func(string) error) { b.remove = remove }
