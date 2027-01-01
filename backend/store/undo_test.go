@@ -71,7 +71,7 @@ func (h *undoHome) image(t *testing.T, id int64) (out string) {
 }
 
 // undo restarts the store first: an Undo comes from what was kept, whenever the owner clicks it.
-// The next slot of every schedule here is _tomorrowNine.
+// The bot keeps its zone: the next slot of every schedule here is _nine, then _tomorrowNine.
 func (h *undoHome) undo(t *testing.T, before, after string, now time.Time) (why string) {
 	t.Helper()
 	h.restart(t)
@@ -79,6 +79,9 @@ func (h *undoHome) undo(t *testing.T, before, after string, now time.Time) (why 
 		why, err = undoTimer(ctx, tx, h.bot, before, after, now, func(schedule string) (time.Time, error) {
 			if schedule != "daily 09:00" {
 				return time.Time{}, errors.New("next slot asked of " + schedule)
+			}
+			if now.Before(_nine) {
+				return _nine, nil
 			}
 			return _tomorrowNine, nil
 		})
@@ -244,6 +247,46 @@ func TestUndoTimer_routine(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("timers.33 an Undo after a new zone puts a wall-time routine on its next slot there, and every Nm on the slot it had", func(t *testing.T) {
+		t.Parallel()
+		// What the new zone makes the next slot of a wall time.
+		moved := _nine.Add(5 * time.Hour)
+		for _, tt := range []struct {
+			schedule string
+			want     time.Time
+		}{{"daily 09:00", moved}, {"weekdays 09:00", moved}, {"fridays 09:00", moved}, {"every 30m", _nine}} {
+			for _, change := range []func(*undoHome, *testing.T, int64){
+				(*undoHome).remove,
+				func(h *undoHome, t *testing.T, id int64) { h.patch(t, id, RoutinePatch{Paused: ptr(true)}) },
+			} {
+				h := newUndoHome(t)
+				r, err := h.s.CreateRoutine(t.Context(), h.bot, NewRoutine{
+					Name: "Poll", Schedule: tt.schedule, Prompt: "Poll Slack.", Next: _nine})
+				if err != nil {
+					t.Fatal(err)
+				}
+				before := h.image(t, r.ID)
+				change(h, t, r.ID)
+				after := h.image(t, r.ID)
+				h.tx(t, func(ctx context.Context, tx *sql.Tx) error {
+					why, err := undoTimer(ctx, tx, h.bot, before, after, _morning,
+						func(string) (time.Time, error) { return moved, nil })
+					if why != "" {
+						t.Fatalf("refused: %s", why)
+					}
+					return err
+				})
+				got, err := h.s.Routine(t.Context(), h.bot, "Poll")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !got.Next.Equal(tt.want) {
+					t.Errorf("%s: next slot %d, want %d", tt.schedule, got.Next.UnixMilli(), tt.want.UnixMilli())
+				}
+			}
+		}
+	})
 
 	t.Run("home.14 undoing an added routine leaves no row of it", func(t *testing.T) {
 		t.Parallel()
@@ -481,6 +524,31 @@ func TestUndoTimer_followup(t *testing.T) {
 		}
 	})
 
+	t.Run("home.19 undoing a follow-up while it runs deletes its row, and it posts nothing", func(t *testing.T) {
+		t.Parallel()
+		h := newUndoHome(t)
+		id := h.followup(t, time.Now())
+		after := h.image(t, id)
+		h.fire(t, time.Now())
+		c, err := h.s.Claim(t.Context(), h.bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = run %d, %v", c.RunID, err)
+		}
+		h.tx(t, func(ctx context.Context, tx *sql.Tx) error { // not h.undo, whose restart ends the run
+			why, err := undoTimer(ctx, tx, h.bot, "", after, time.Now(), nil)
+			if why != "" {
+				t.Errorf("refused: %s", why)
+			}
+			return err
+		})
+		if err := h.s.CommitTimer(t.Context(), c.RunID, "", &Said{Reply: "Hi."}, Wrote{}, Meta{}); err != nil {
+			t.Fatal(err)
+		}
+		if rows, sent := h.rows(t, "timers"), h.rows(t, "outbox"); len(rows) != 0 || len(sent) != 0 {
+			t.Errorf("timers %v, outbox %v, want none", rows, sent)
+		}
+	})
+
 	t.Run("home.19 a follow-up that gets the id of a deleted routine that fired has not run", func(t *testing.T) {
 		t.Parallel()
 		h := newUndoHome(t)
@@ -517,6 +585,17 @@ func TestUndoTimer_followup(t *testing.T) {
 		}, "it already ran"},
 		{"that was cancelled", func(t *testing.T, h *undoHome, id int64) { h.remove(t, id) },
 			"it was cancelled since"},
+		{"cancelled while it ran", func(t *testing.T, h *undoHome, id int64) {
+			h.fire(t, time.Now())
+			c, err := h.s.Claim(t.Context(), h.bot, KindTimer)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = run %d, %v", c.RunID, err)
+			}
+			h.remove(t, id)
+			if err := h.s.CommitTimer(t.Context(), c.RunID, "", nil, Wrote{}, Meta{}); err != nil {
+				t.Fatal(err)
+			}
+		}, "it was cancelled since"},
 		{"cancelled while its fire waited", func(t *testing.T, h *undoHome, id int64) {
 			h.fire(t, time.Now())
 			h.remove(t, id)
@@ -573,7 +652,8 @@ func TestUndoTimer_openRun(t *testing.T) {
 	undo := func(t *testing.T, h *undoHome, before string) {
 		t.Helper()
 		h.tx(t, func(ctx context.Context, tx *sql.Tx) error {
-			why, err := undoTimer(ctx, tx, h.bot, before, "", _morning, nil)
+			why, err := undoTimer(ctx, tx, h.bot, before, "", _morning,
+				func(string) (time.Time, error) { return _nine, nil })
 			if why != "" {
 				t.Fatalf("refused: %s", why)
 			}

@@ -1483,7 +1483,7 @@ func (wk *Worker) known(ctx context.Context, c store.Claim, slackURL string, sta
 			return "", "", err
 		}
 	}
-	seen := unusable + links + cards.Block(c.Owner, pending, time.Now()) + timers.Block(ts, c.Timezone) + mine
+	seen := unusable + links + cards.Block(c.Owner, pending, time.Now()) + timers.Block(timers.Others(ts, c), c.Timezone) + mine
 	return made + seen + coding, seen, nil
 }
 

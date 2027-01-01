@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"reefbot/api"
@@ -283,24 +284,25 @@ func insertImage(ctx context.Context, tx *sql.Tx, botID int64, was *timerImage, 
 	return "", nil
 }
 
-// dropFollowup deletes a follow-up that has not run. A cancel keeps the row; an undo leaves none.
+// dropFollowup deletes a follow-up whose run hasn't ended. A cancel keeps the row; an undo leaves none.
 func dropFollowup(ctx context.Context, tx *sql.Tx, t *timerImage) (why string, err error) {
 	var ran bool
 	// A delete frees the id for a later timer, so an event older than this one is another's.
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events e JOIN runs r ON r.id = e.run_id
-		WHERE e.source = 'timer' AND r.error IS NOT ? AND e.payload->>'timer' = ? AND e.created_at >= ?)`,
+		WHERE e.source = 'timer' AND r.ended_at IS NOT NULL AND r.error IS NOT ?
+		AND e.payload->>'deleted' IS NULL AND e.payload->>'timer' = ? AND e.created_at >= ?)`,
 		_dropped, t.ID, t.CreatedAt).Scan(&ran)
 	if err != nil {
 		return "", fmt.Errorf("find its run: %w", err)
 	}
-	queued, err := hasQueued(ctx, tx, t.ID)
+	left, err := fireLeft(ctx, tx, t.ID)
 	if err != nil {
 		return "", err
 	}
 	switch {
 	case ran:
 		return "it already ran", nil
-	case t.NextRunAt == nil && !queued:
+	case t.NextRunAt == nil && !left:
 		return "it was cancelled since", nil
 	}
 	if err := dropQueued(ctx, tx, t.ID); err != nil {
@@ -309,12 +311,14 @@ func dropFollowup(ctx context.Context, tx *sql.Tx, t *timerImage) (why string, e
 	if _, err := tx.ExecContext(ctx, "DELETE FROM timers WHERE id = ?", t.ID); err != nil {
 		return "", fmt.Errorf("delete follow-up: %w", err)
 	}
-	return "", nil
+	return "", markDeleted(ctx, tx, t.BotID, t.ID, t.CreatedAt)
 }
 
-// slot is the next slot to put back. One that has passed would fire at once, so it moves on.
+// slot is the next slot to put back. One that has passed would fire at once, and a wall time's may be
+// from a zone the bot has left, so both are worked out again; every Nm has no zone.
 func (t *timerImage) slot(now time.Time, next func(schedule string) (time.Time, error)) (*int64, error) {
-	if t.Paused || t.NextRunAt == nil || *t.NextRunAt > now.UnixMilli() {
+	if t.Paused || t.NextRunAt == nil ||
+		(*t.NextRunAt > now.UnixMilli() && strings.HasPrefix(t.Schedule, "every ")) {
 		return t.NextRunAt, nil
 	}
 	at, err := next(t.Schedule)

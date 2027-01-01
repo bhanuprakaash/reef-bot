@@ -115,9 +115,9 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 ## Routines and briefs
 
 - **A brief reaches the owner only at commit,** with its bookmarks and ledger in one transaction.
-  A routine that was deleted, or paused and not run with Run now, while its run worked posts nothing
-  and writes nothing; however that run ends, the routine gets no outcome and its fire is not put
-  back. Follow-ups are not checked: their row stays after they fire.
+  A routine deleted, or paused and not run with Run now, or a follow-up cancelled, while its run
+  worked posts no brief and writes no bookmark or ledger; however that run ends, it gets no outcome
+  and its fire is not put back.
 - **A run never closes an open item unseen:** each is a line, `Closed: <what and why>`, in the chat or in
   a brief, even a quiet run's. Of a brief's status lines, the bot's next message is told only those.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**

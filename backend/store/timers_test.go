@@ -702,6 +702,33 @@ func TestTimers_running(t *testing.T) {
 			t.Errorf("put back: %+v, %v, want it to run again at 1 ms", ts, err)
 		}
 	})
+
+	t.Run("timers.57 a routine that gets the id of one deleted while it ran is not running", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		n := NewRoutine{Name: "Poll", Schedule: "every 30m", Prompt: "Poll.", Next: time.Now().Add(time.Hour)}
+		old, err := s.CreateRoutine(ctx, bot, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RunNow(ctx, bot, old.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := s.Claim(ctx, bot, KindTimer); err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v", c, err)
+		}
+		if err := s.DeleteTimer(ctx, bot, old.ID); err != nil {
+			t.Fatal(err)
+		}
+		n.Name = "Digest"
+		made, err := s.CreateRoutine(ctx, bot, n)
+		if err != nil || made.ID != old.ID {
+			t.Fatalf("CreateRoutine = %+v, %v, want the deleted one's id %d", made, err, old.ID)
+		}
+		if made.Running || made.Queued || !made.RetryAt.IsZero() {
+			t.Errorf("%+v, want it not running, queued or waiting", made)
+		}
+	})
 }
 
 func TestDefer_offline(t *testing.T) {
@@ -765,7 +792,7 @@ func TestDefer_offline(t *testing.T) {
 
 func TestTimers_waitingFollowup(t *testing.T) {
 	t.Parallel()
-	t.Run("timers.69 a follow-up stays listed while its fire waits, and not once it runs or is cancelled", func(t *testing.T) {
+	t.Run("timers.69 a follow-up stays listed while its fire waits or runs, and not once it is cancelled", func(t *testing.T) {
 		s, bot := openBot(t)
 		ctx := t.Context()
 		var f Timer
@@ -793,7 +820,7 @@ func TestTimers_waitingFollowup(t *testing.T) {
 		if err != nil || c.RunID == 0 {
 			t.Fatalf("Claim = run %d, %v", c.RunID, err)
 		}
-		listed("running", 0)
+		listed("running", 1)
 		if err := s.Defer(ctx, c.RunID, Wait{Until: time.Now().Add(time.Hour), Reason: "rate limited"}); err != nil {
 			t.Fatal(err)
 		}
@@ -808,40 +835,61 @@ func TestTimers_waitingFollowup(t *testing.T) {
 	})
 }
 
-func TestDeleteTimer_runStarted(t *testing.T) {
+func TestDeleteTimer_running(t *testing.T) {
 	t.Parallel()
-	t.Run("timers.68 a follow-up whose fire was claimed is not cancelled, and its run goes on", func(t *testing.T) {
-		s, bot := openBot(t)
-		ctx := t.Context()
-		var f Timer
-		err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
-			f, err = insertFollowup(ctx, tx, bot, NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: time.Now()})
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = s.FireDue(ctx, bot, time.Now(), func(t Timer, _ string, _ time.Time) (Due, error) {
-			return Due{Slot: t.Next, Fire: true}, nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		c, err := s.Claim(ctx, bot, KindTimer)
-		if err != nil || c.RunID == 0 {
-			t.Fatalf("Claim = run %d, %v", c.RunID, err)
-		}
-		if err := s.DeleteTimer(ctx, bot, f.ID); !errors.Is(err, ErrFollowupOver) {
-			t.Errorf("DeleteTimer = %v, want ErrFollowupOver", err)
-		}
-		var open bool
-		err = s.db.QueryRowContext(ctx, "SELECT ended_at IS NULL AND error IS NULL FROM runs WHERE id = ?",
-			c.RunID).Scan(&open)
-		if err != nil || !open {
-			t.Errorf("run open = %v, %v, want it untouched", open, err)
-		}
-		if got, err := s.Timer(ctx, bot, f.ID); err != nil || !got.Running {
-			t.Errorf("follow-up %+v, %v, want it still running", got, err)
+	t.Run("timers.68 a follow-up cancelled while it runs posts nothing, is not listed, and is not put back", func(t *testing.T) {
+		for _, end := range []string{"offline", "a reply"} {
+			s, bot := openBot(t)
+			ctx := t.Context()
+			var f Timer
+			err := inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
+				f, err = insertFollowup(ctx, tx, bot, NewFollowup{Name: "check-ravi", Prompt: "Did Ravi reply?", At: time.Now()})
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.FireDue(ctx, bot, time.Now(), func(t Timer, _ string, _ time.Time) (Due, error) {
+				return Due{Slot: t.Next, Fire: true}, nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim := func() Claim {
+				t.Helper()
+				c, err := s.Claim(ctx, bot, KindTimer)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return c
+			}
+			if err := s.Defer(ctx, claim().RunID, Wait{Until: time.Now().Add(-time.Second), Reason: "offline", Offline: true}); err != nil {
+				t.Fatal(err)
+			}
+			c := claim()
+			if err := s.DeleteTimer(ctx, bot, f.ID); err != nil {
+				t.Fatalf("DeleteTimer = %v, want it cancelled", err)
+			}
+			if err := s.DeleteTimer(ctx, bot, f.ID); !errors.Is(err, ErrFollowupOver) {
+				t.Errorf("a second DeleteTimer = %v, want ErrFollowupOver", err)
+			}
+			if ts, err := s.Timers(ctx, bot); err != nil || len(ts) != 0 {
+				t.Errorf("listed %+v, %v, want none", ts, err)
+			}
+			if end == "offline" {
+				err = s.Defer(ctx, c.RunID, Wait{Until: time.Now().Add(-time.Second), Reason: "offline", Offline: true})
+			} else {
+				err = s.CommitTimer(ctx, c.RunID, "", &Said{Reply: "Call the bank."}, Wrote{}, Meta{})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if chat, err := s.Chat(ctx, bot, 10); err != nil || len(chat.Messages) != 0 {
+				t.Errorf("messages %+v, %v, want none", chat.Messages, err)
+			}
+			if c := claim(); c.RunID != 0 {
+				t.Errorf("run %d claimed, want nothing to run", c.RunID)
+			}
 		}
 	})
 }

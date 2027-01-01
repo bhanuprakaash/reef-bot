@@ -29,7 +29,7 @@ type fire struct {
 	tries  int
 }
 
-func (f fire) posts() bool { return f.of.schedule == "" || !f.of.gone && (f.runNow || !f.of.paused) }
+func (f fire) posts() bool { return !f.of.gone && (f.runNow || !f.of.paused) }
 
 func TestRandomMixes(t *testing.T) {
 	t.Parallel()
@@ -77,6 +77,7 @@ func mix(t *testing.T, seed uint64) {
 		return s.Next(after, after, loc)
 	}
 	waits := func(m *timer) bool { return slices.ContainsFunc(waiting, func(w fire) bool { return w.of == m }) }
+	left := func(m *timer) bool { return waits(m) || run != nil && run.of == m }
 	add := func(f fire) {
 		if f.runNow || !waits(f.of) {
 			waiting = append(waiting, f)
@@ -195,9 +196,9 @@ func mix(t *testing.T, seed uint64) {
 		m := all[r.IntN(len(all))]
 		switch {
 		case m.gone:
-		case op == "delete" && m.schedule == "" && m.next.IsZero() && !waits(m):
+		case op == "delete" && m.schedule == "" && m.next.IsZero() && !left(m):
 			if err := st.DeleteTimer(ctx, bot, m.id); !errors.Is(err, store.ErrFollowupOver) {
-				t.Fatalf("cancel of follow-up %d, whose run started: %v, want ErrFollowupOver", m.id, err)
+				t.Fatalf("cancel of follow-up %d, whose run ended: %v, want ErrFollowupOver", m.id, err)
 			}
 		case op == "delete":
 			ok(st.DeleteTimer(ctx, bot, m.id))
@@ -244,7 +245,7 @@ func mix(t *testing.T, seed uint64) {
 			if !m.gone && m.schedule != "" && m.next.IsZero() {
 				t.Fatalf("timer %d (%s) has no next slot", m.id, m.schedule)
 			}
-			if !m.gone && (m.schedule != "" || !m.next.IsZero() || waits(m)) {
+			if !m.gone && (m.schedule != "" || !m.next.IsZero() || left(m)) {
 				want[m.id] = slot(m.paused, m.next)
 			}
 		}

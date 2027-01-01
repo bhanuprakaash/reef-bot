@@ -336,7 +336,7 @@ const (
 	TimerFollowup = "followup" // a one-off run the bot set for itself
 )
 
-// Timer is a routine, or a follow-up that hasn't run yet, as Work lists it.
+// Timer is a routine, or a follow-up whose run hasn't ended, as Work lists it.
 type Timer struct {
 	ID   int64  `json:"id"`
 	Kind string `json:"kind"`
@@ -469,7 +469,7 @@ type Snapshot struct {
 	Questions []Question `json:"questions"`
 	Cards     []Card     `json:"cards"`
 	Running   *Running   `json:"running"`
-	// Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
+	// Timers are the bot's routines, by name, then its follow-ups whose run hasn't ended, soonest first.
 	Timers []Timer `json:"timers"`
 	// Jobs are the bot's queued and running jobs and its 25 newest, newest first. JobCount is how
 	// many jobs it has in all; View all jobs pages through GET /api/bots/{bot}/jobs.

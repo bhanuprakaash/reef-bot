@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ const (
 
 var _timerID = regexp.MustCompile(`^([fr])(\d+)$`)
 
-// _due stands for the time of a follow-up that came due and whose run hasn't started.
+// _due stands for the time of a follow-up that came due and whose run hasn't ended.
 const _due = "due, waiting its turn"
 
 // _skillsWords is the description of the `skills` parameter of both tools that take them, as JSON.
@@ -142,9 +143,9 @@ func Call(ctx context.Context, st *store.Store, botID int64, c store.Claim,
 	p protocol.CallToolParams) (res protocol.CallToolResult, cancelled string, err error) {
 	switch p.Tool {
 	case "list_timers":
-		res, err = list(ctx, st, botID, c.Timezone)
+		res, err = list(ctx, st, botID, c)
 	case "cancel_followup":
-		return cancel(ctx, st, botID, p.Input)
+		return cancel(ctx, st, botID, c, p.Input)
 	default:
 		res = fail("no tool " + p.Tool)
 	}
@@ -156,15 +157,23 @@ func Scheduled(id int64, at time.Time, zone string) string {
 	return fmt.Sprintf("set f%d for %s", id, prompt.Stamp(at, location(zone)))
 }
 
-func list(ctx context.Context, st *store.Store, botID int64, zone string) (protocol.CallToolResult, error) {
+// Others are ts without the follow-up whose run c is: to that run it is no longer ahead.
+func Others(ts []store.Timer, c store.Claim) []store.Timer {
+	return slices.DeleteFunc(ts, func(t store.Timer) bool { return t.Kind == api.TimerFollowup && own(t.ID, c) })
+}
+
+func own(id int64, c store.Claim) bool { return c.Timer != nil && c.Timer.Timer == id }
+
+func list(ctx context.Context, st *store.Store, botID int64, c store.Claim) (protocol.CallToolResult, error) {
 	ts, err := st.Timers(ctx, botID)
 	if err != nil {
 		return fail("could not list the timers"), err
 	}
+	ts = Others(ts, c)
 	if len(ts) == 0 {
 		return text("no routines or follow-ups"), nil
 	}
-	loc := location(zone)
+	loc := location(c.Timezone)
 	lines := make([]string, len(ts))
 	for i, t := range ts {
 		kind, next := "follow-up", ", next "+prompt.Stamp(t.Next, loc)
@@ -181,7 +190,7 @@ func list(ctx context.Context, st *store.Store, botID int64, zone string) (proto
 	return text(strings.Join(lines, "\n")), nil
 }
 
-func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMessage) (protocol.CallToolResult, string, error) {
+func cancel(ctx context.Context, st *store.Store, botID int64, c store.Claim, input json.RawMessage) (protocol.CallToolResult, string, error) {
 	var in struct {
 		ID string `json:"id"`
 	}
@@ -200,7 +209,10 @@ func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMes
 	case t.Kind == api.TimerRoutine:
 		return fail(in.ID + " is a routine; change or remove it with set_routine"), "", nil
 	}
-	err = st.DeleteTimer(ctx, botID, row)
+	err = store.ErrFollowupOver
+	if !own(row, c) {
+		err = st.DeleteTimer(ctx, botID, row)
+	}
 	switch {
 	case errors.Is(err, store.ErrFollowupOver):
 		return text(in.ID + " already ran or was cancelled"), "", nil
@@ -211,7 +223,7 @@ func cancel(ctx context.Context, st *store.Store, botID int64, input json.RawMes
 }
 
 // Block is the `<timers>` block of a session's first message, with its leading newline: the bot's
-// routine names, so it changes the right one, and its follow-ups that haven't run, so it sets none
+// routine names, so it changes the right one, and its follow-ups whose run hasn't ended, so it sets none
 // twice. "" when there are none.
 func Block(ts []store.Timer, zone string) string {
 	loc := location(zone)

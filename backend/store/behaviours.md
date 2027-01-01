@@ -19,5 +19,5 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `home.16` A routine put back by Undo whose slot passed meanwhile takes its next slot; a paused one with no slot gets none.
 - `home.17` Undoing a routine change is refused, with the reason, and writes nothing when the routine was changed or deleted since, or another routine has its name now.
 - `home.18` A removed routine whose id is taken comes back under a new id, with its bookmarks.
-- `home.19` Undoing a pending or queued follow-up leaves no row of it and no fire.
+- `home.19` Undoing a pending or queued follow-up leaves no row of it and no fire; one whose run still works leaves no row, and that run posts nothing.
 - `home.20` Undoing a follow-up that ran or was cancelled is refused, saying which, and writes nothing.
