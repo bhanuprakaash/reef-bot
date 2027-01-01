@@ -197,6 +197,10 @@ func New(ctx context.Context, st *store.Store, eng engine.Config, waits []time.D
 func (wk *Worker) Run(ctx context.Context) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	// Before a bot can claim a fire put back by the restart: a slot that passed meanwhile takes its place.
+	if err := wk.fireAll(ctx); err != nil {
+		cancel(err)
+	}
 	wk.mu.Lock()
 	wk.ctx, wk.abort = ctx, cancel
 	for _, b := range wk.bots {
@@ -223,6 +227,19 @@ func (wk *Worker) Run(ctx context.Context) error {
 	return nil
 }
 
+// fireAll fires every live bot's due timers.
+func (wk *Worker) fireAll(ctx context.Context) error {
+	wk.mu.Lock()
+	bots := slices.Collect(maps.Values(wk.bots))
+	wk.mu.Unlock()
+	for _, b := range bots {
+		if err := wk.fire(ctx, b); err != nil {
+			return fmt.Errorf("fire timers of bot %d: %w", b.id, err)
+		}
+	}
+	return nil
+}
+
 // fireDue fires every live bot's due timers at once and then every _poll, by the wall clock, so a
 // clock that jumped fires what is due. It is no part of a bot's loops: a run in progress or waiting
 // for an engine slot never delays it. A store write that fails ends Run.
@@ -230,16 +247,11 @@ func (wk *Worker) fireDue(ctx context.Context, abort context.CancelCauseFunc) {
 	tick := time.NewTicker(_poll)
 	defer tick.Stop()
 	for {
-		wk.mu.Lock()
-		bots := slices.Collect(maps.Values(wk.bots))
-		wk.mu.Unlock()
-		for _, b := range bots {
-			if err := wk.fire(ctx, b); err != nil {
-				if ctx.Err() == nil {
-					abort(fmt.Errorf("fire timers of bot %d: %w", b.id, err))
-				}
-				return
+		if err := wk.fireAll(ctx); err != nil {
+			if ctx.Err() == nil {
+				abort(err)
 			}
+			return
 		}
 		select {
 		case <-ctx.Done():

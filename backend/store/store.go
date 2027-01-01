@@ -582,7 +582,7 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 // recoverRuns ends every open run as 'interrupted'. Its events with attempts < _maxAttempts go back
 // to pending (run_id NULL); the rest stay on it and so read as failed, and a routine's or follow-up's
 // fire left so tells the owner, unless its timer was deleted or paused since (see routinePosts).
-// A fire of such a timer stays on its run too and is never put back. Card events, held job ends and
+// A fire that may not run again (see goesBack) stays on its run too. Card events, held job ends and
 // held starts always go back. Every fire then ready to run, put back or never taken, is marked
 // restarted; one that a limit still holds is not, as the limit is what it waits for. Running it twice
 // changes nothing the second time.
@@ -649,7 +649,7 @@ func openFires(ctx context.Context, tx *sql.Tx, minAttempts int) ([]int64, error
 	return runs, nil
 }
 
-// stoppedFires are the open runs of a timer that can't post (see routinePosts), as a JSON array.
+// stoppedFires are the open timer runs whose fire may not run again (see goesBack), as a JSON array.
 func stoppedFires(ctx context.Context, tx *sql.Tx) (string, error) {
 	open, err := openFires(ctx, tx, 0)
 	if err != nil {
@@ -657,12 +657,13 @@ func stoppedFires(ctx context.Context, tx *sql.Tx) (string, error) {
 	}
 	stopped := []int64{}
 	for _, id := range open {
-		if posts, err := routinePosts(ctx, tx, id); err != nil {
+		if back, err := goesBack(ctx, tx, id); err != nil {
 			return "", err
-		} else if !posts {
+		} else if !back {
 			stopped = append(stopped, id)
 		}
 	}
+
 	b, _ := json.Marshal(stopped)
 	return string(b), nil
 }
@@ -1244,6 +1245,24 @@ func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) er
 	return nil
 }
 
+// goesBack is whether the events of a timer run that was cut off may run again. Not when it may not
+// post (see routinePosts), nor when a later fire of its routine is queued, as after a sleep past the next
+// slot: it would post a second, older brief beside that one. A Run now goes back all the same.
+func goesBack(ctx context.Context, tx *sql.Tx, runID int64) (bool, error) {
+	if posts, err := routinePosts(ctx, tx, runID); err != nil || !posts {
+		return false, err
+	}
+	var overtaken bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events e JOIN events q
+		ON q.source = 'timer' AND q.run_id IS NULL AND q.id > e.id AND q.payload->>'timer' = e.payload->>'timer'
+		WHERE e.run_id = ? AND e.source = 'timer' AND e.payload->>'kind' = 'routine'
+		AND e.source_id NOT LIKE '%:now:%')`, runID).Scan(&overtaken)
+	if err != nil {
+		return false, fmt.Errorf("find a later fire: %w", err)
+	}
+	return !overtaken, nil
+}
+
 // routinePosts says whether the timer run may write: its timer must not be marked deleted (see
 // deleteTimer), and a routine must not be paused, unless the owner started the run with Run now; only
 // its event's source id, "<timer>:now:<ms>", says so. A run with no timer event may.
@@ -1514,15 +1533,14 @@ func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 }
 
 // Defer ends the run without a reply and puts its events back to pending, to be claimed again at
-// w.Until; the fire of a timer that was deleted or paused while it ran stays on the run (see
-// routinePosts). ErrRunEnded when it already ended.
+// w.Until, unless they may not run again (see goesBack). ErrRunEnded when it already ended.
 func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &w.Reason); err != nil {
 			return err
 		}
-		posts, err := routinePosts(ctx, tx, runID)
-		if err != nil || !posts {
+		back, err := goesBack(ctx, tx, runID)
+		if err != nil || !back {
 			return err
 		}
 		switch {

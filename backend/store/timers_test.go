@@ -117,6 +117,133 @@ func TestFireDue_queuedFire(t *testing.T) {
 		}
 	})
 
+	t.Run("timers.75 a run cut off after the next slot came due is not put back, and a Run now is", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name   string
+			cutOff func(t *testing.T, s *Store, home string, run int64) *Store
+		}{
+			{"a server error", func(t *testing.T, s *Store, _ string, run int64) *Store {
+				if err := s.Defer(t.Context(), run, Wait{Until: time.Now(), Reason: "server_error", ServerError: true}); err != nil {
+					t.Fatal(err)
+				}
+				return s
+			}},
+			{"a quit", func(t *testing.T, s *Store, home string, _ int64) *Store {
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				return open(t, home)
+			}},
+		} {
+			for _, runNow := range []bool{false, true} {
+				home := t.TempDir()
+				s := open(t, home)
+				bots, err := s.Bots(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				bot := bots[0].ID
+				r, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+					Name: "Poll", Schedule: "every 30m", Prompt: "Poll Slack.", Next: now.Add(-time.Minute)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := 1
+				if runNow {
+					want = 2
+					err = s.RunNow(t.Context(), bot, r.ID, now)
+				} else {
+					_, err = s.FireDue(t.Context(), bot, now, every30)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				c, err := s.Claim(t.Context(), bot, KindTimer)
+				if err != nil || c.RunID == 0 {
+					t.Fatalf("Claim = %+v, %v", c, err)
+				}
+				if _, err := s.FireDue(t.Context(), bot, now.Add(31*time.Minute), every30); err != nil {
+					t.Fatal(err)
+				}
+				s = tt.cutOff(t, s, home, c.RunID)
+				if n := queuedFires(t, s, bot); n != want {
+					t.Errorf("%s, Run now %v: %d fires queued, want %d", tt.name, runNow, n, want)
+				}
+				if runNow {
+					continue
+				}
+				if c, err = s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID == 0 || !c.Timer.Due.Equal(now.Add(29*time.Minute)) {
+					t.Errorf("%s: claimed %+v, %v, want the later slot", tt.name, c, err)
+				}
+			}
+		}
+	})
+
+	t.Run("timers.75 a slot that comes due while Reef is quit takes the place of a fire left from before, run or not", func(t *testing.T) {
+		t.Parallel()
+		for _, claimed := range []bool{true, false} {
+			home := t.TempDir()
+			s := open(t, home)
+			bots, err := s.Bots(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			bot := bots[0].ID
+			_, err = s.CreateRoutine(t.Context(), bot, NewRoutine{
+				Name: "Poll", Schedule: "every 30m", Prompt: "Poll Slack.", Next: now.Add(-time.Minute)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.FireDue(t.Context(), bot, now, every30); err != nil {
+				t.Fatal(err)
+			}
+			if claimed {
+				if c, err := s.Claim(t.Context(), bot, KindTimer); err != nil || c.RunID == 0 {
+					t.Fatalf("Claim = %+v, %v", c, err)
+				}
+			}
+			if err = s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			nextSlot(t, open(t, home), bot, now.Add(29*time.Minute))
+		}
+	})
+
+	t.Run("timers.75 a slot's fire goes back beside a Run now that was pressed before it", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		r, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+			Name: "Poll", Schedule: "every 30m", Prompt: "Poll Slack.", Next: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.RunNow(t.Context(), bot, r.ID, now.Add(-time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		first, err := s.Claim(t.Context(), bot, KindTimer)
+		if err != nil || first.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v", first, err)
+		}
+		if _, err = s.FireDue(t.Context(), bot, now, every30); err != nil {
+			t.Fatal(err)
+		}
+		// The slot's fire runs while the Run now waits for the internet.
+		if err = s.Defer(t.Context(), first.RunID, Wait{Until: time.Now().Add(time.Hour), Offline: true}); err != nil {
+			t.Fatal(err)
+		}
+		second, err := s.Claim(t.Context(), bot, KindTimer)
+		if err != nil || second.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v", second, err)
+		}
+		if err = s.Defer(t.Context(), second.RunID, Wait{Until: time.Now(), Offline: true}); err != nil {
+			t.Fatal(err)
+		}
+		if n := queuedFires(t, s, bot); n != 2 {
+			t.Errorf("%d fires queued, want the Run now and the slot's", n)
+		}
+	})
+
 	t.Run("timers.48 pausing a routine drops its queued fire", func(t *testing.T) {
 		t.Parallel()
 		s, bot, r := routine(t)

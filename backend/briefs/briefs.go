@@ -252,11 +252,11 @@ func Lines(b store.Brief, zone string) []string {
 	case routine && b.Fired.Sub(b.Due) > _late:
 		why := "; Reef wasn't running or the Mac was asleep"
 		if b.Started.Sub(b.Fired) > _late && !b.Restarted {
-			why += ", then waited behind other runs, a Claude limit or outage, or no internet"
+			why += ", then waited behind other runs, a Claude limit or outage, no internet or a sleeping Mac"
 		}
 		lines = append(lines, late(b.Started)+why)
 	case routine && b.Started.Sub(b.Fired) > _late:
-		why := ", behind other runs, a Claude limit or outage, or no internet"
+		why := ", behind other runs, a Claude limit or outage, no internet or a sleeping Mac"
 		if b.Restarted {
 			why = "; Reef was closed for part of that time"
 		}

@@ -26,6 +26,8 @@ type fire struct {
 	of     *timer
 	due    time.Time
 	runNow bool
+	n      int  // the order it was added in
+	old    bool // left from before a restart
 	tries  int
 }
 
@@ -78,7 +80,15 @@ func mix(t *testing.T, seed uint64) {
 	}
 	waits := func(m *timer) bool { return slices.ContainsFunc(waiting, func(w fire) bool { return w.of == m }) }
 	left := func(m *timer) bool { return waits(m) || run != nil && run.of == m }
+	// overtaken is a scheduled run cut off after a later fire of its routine was queued: it is not put back.
+	overtaken := func() bool {
+		return run.of.schedule != "" && !run.runNow &&
+			slices.ContainsFunc(waiting, func(w fire) bool { return w.of == run.of && w.n > run.n })
+	}
+	added := 0
 	add := func(f fire) {
+		added++
+		f.n = added
 		if f.runNow || !waits(f.of) {
 			waiting = append(waiting, f)
 		}
@@ -115,6 +125,10 @@ func mix(t *testing.T, seed uint64) {
 				}
 				m.next = s.Next(slot, slot, loc)
 				if now.Sub(slot) <= s.Interval()/2 {
+					// Fires left from before a restart give way to the slot.
+					if !slices.ContainsFunc(waiting, func(w fire) bool { return w.of == m && !w.old }) {
+						drop(m)
+					}
 					add(fire{of: m, due: slot})
 				}
 			}
@@ -146,7 +160,7 @@ func mix(t *testing.T, seed uint64) {
 	}
 	limit := func() {
 		ok(st.Defer(ctx, runID, store.Wait{Until: time.Unix(0, 0), Reason: "rate_limit"}))
-		if run.posts() {
+		if run.posts() && !overtaken() {
 			run.tries--
 			waiting = append(waiting, *run)
 		}
@@ -159,9 +173,14 @@ func mix(t *testing.T, seed uint64) {
 		switch {
 		case run == nil || !run.posts():
 		case run.tries < 3:
-			waiting = append(waiting, *run)
+			if !overtaken() {
+				waiting = append(waiting, *run)
+			}
 		default: // cut off 3 times: the owner is told
 			briefs++
+		}
+		for i := range waiting {
+			waiting[i].old = true
 		}
 		run = nil
 	}

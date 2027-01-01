@@ -15,7 +15,7 @@ import (
 // queueLine is the line of a routine that was due at due and whose run started late, in the bot's zone.
 func queueLine(started, due time.Time) string {
 	started, due = started.In(zone()), due.In(zone())
-	return fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs, a Claude limit or outage, or no internet",
+	return fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs, a Claude limit or outage, no internet or a sleeping Mac",
 		started.Hour(), started.Minute(), due.Hour(), due.Minute())
 }
 
@@ -91,7 +91,7 @@ func TestLateStart(t *testing.T) {
 		t.Parallel()
 		s, r, fired, m := queued(t, 10*time.Minute)
 		line := lateLine(fired.Add(-10*time.Minute), startedAt(t, s.home)) +
-			", then waited behind other runs, a Claude limit or outage, or no internet"
+			", then waited behind other runs, a Claude limit or outage, no internet or a sleeping Mac"
 		wantBrief(t, m, fired.Add(-time.Minute), "Two PRs wait.", api.Brief{Timer: r.ID, Kind: api.TimerRoutine,
 			Name: "Queued", Lines: []string{line}})
 	})
@@ -282,6 +282,66 @@ func TestInterruptedFires(t *testing.T) {
 		got := routine(r.as(routineBot).watch(t).until(t, "the list", first), "Poll")
 		if got == nil || got.LastOutcome != "failed" || got.LastOutcomeAt == nil || *got.LastOutcomeAt < fired.UnixMilli() {
 			t.Errorf("routine %+v, want last outcome failed, after %d", got, fired.UnixMilli())
+		}
+	})
+}
+
+func TestOvertakenRun(t *testing.T) {
+	t.Parallel()
+	// cutOff is a shelf whose routine's slot fired 5 minutes late into a run that is still open.
+	cutOff := func(t *testing.T) (*shelf, api.Timer, chan struct{}) {
+		s := newShelf(t, fakeslack.Config{}, _retryEnv...)
+		r := s.r.newRoutine(t, api.NewRoutine{
+			Name: "Morning", Schedule: dailyAt(thisMinute().Add(-time.Hour)), Prompt: "Read Slack."})
+		release := make(chan struct{})
+		s.fake.Queue(fakeapi.Reply{Text: "Reading Slack.", Pause: release, Fail: true})
+		s.r.quit(t)
+		setNext(t, s.home, r.ID, time.Now().Add(-5*time.Minute))
+		s.r = start(t, s.home, s.fake, _retryEnv...)
+		answering(t, s.fake, 1)
+		return s, r, release
+	}
+	oneBrief := func(t *testing.T, s *shelf) {
+		t.Helper()
+		got := s.r.watch(t).until(t, "the later slot's brief shows", hasBriefs(1))
+		if text := briefs(got)[0].Text; text != "Two PRs wait." {
+			t.Errorf("the brief says %q", text)
+		}
+		if n := number(t, s.home, "SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL"); n != 0 {
+			t.Errorf("%d fires still wait, want none", n)
+		}
+	}
+
+	t.Run("timers.75 a run a server error cuts off after the next slot came due leaves one brief", func(t *testing.T) {
+		t.Parallel()
+		s, r, release := cutOff(t)
+		setNext(t, s.home, r.ID, time.Now())
+		for end := time.Now().Add(30 * time.Second); number(t, s.home,
+			"SELECT count(*) FROM events WHERE source = 'timer' AND run_id IS NULL") == 0; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatal("waited 30 s for the next slot to fire")
+			}
+		}
+		// claude asks once more after the cut stream.
+		s.fake.Queue(fakeapi.Reply{Status: http.StatusInternalServerError})
+		s.tell(nil, "Two PRs wait.")
+		close(release)
+		oneBrief(t, s)
+	})
+
+	t.Run("timers.75 a run a quit cuts off leaves one brief when the next slot comes due before the restart", func(t *testing.T) {
+		t.Parallel()
+		s, r, _ := cutOff(t)
+		s.r.quit(t)
+		slot := time.Now()
+		setNext(t, s.home, r.ID, slot)
+		s.tell(nil, "Two PRs wait.")
+		s.r = start(t, s.home, s.fake, _retryEnv...)
+		oneBrief(t, s)
+		// The brief is the new slot's: had the old fire run again, that slot would post a second one.
+		if n := number(t, s.home, fmt.Sprintf(`SELECT count(*) FROM events e JOIN runs r ON r.id = e.run_id
+			WHERE e.source = 'timer' AND e.source_id <> '%d:%d' AND r.error IS NULL`, r.ID, slot.UnixMilli())); n != 0 {
+			t.Errorf("the run the quit cut off went again")
 		}
 	})
 }

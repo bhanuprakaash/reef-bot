@@ -317,8 +317,8 @@ carry instructions.
 
 - **Start-up:** lock the home, refuse a newer database, back up the database, migrate, recover.
   The backup from before an update is kept until every step of it has applied. Recovery ends open
-  runs `interrupted`, resumes running jobs and turns `answered` cards `unsure`. Recovery also
-  removes `index.lock` files in bots' artifacts repos: under the home lock they are stale.
+  runs `interrupted`, resumes running jobs, turns `answered` cards `unsure` and removes artifacts'
+  `index.lock` files, stale under the home lock. A slot due by then replaces its routine's old fire.
 - **Every engine runs in its own process group and kills it when stdin closes,** so a dead reefd
   never leaves `claude` spending tokens.
 - **Stop writes the run's end to the store first, then interrupts the engine,** so a crash between
@@ -337,7 +337,7 @@ carry instructions.
   seconds. A tool call's store writes finish, so none is left half done, and so does a code job's
   start once it has begun its clone (its git ends at the jobs' own 2-minute limit).
 - **Rate limits and server errors wait and run again,** as does a timer run with no internet (a
-  routine's up to half its interval past its slot), unless paused or deleted; no other failure does.
+  routine's for half its interval), unless paused, deleted or overtaken by its next slot; nothing else.
 - **Without a working `claude` of the minimum version, nothing starts an engine.**
 - **A dead reefd starts again, forever, with a backoff up to 60 s; the window shows why.**
 - **The first bot gets no routine:** it would read Slack before the owner chose a time.

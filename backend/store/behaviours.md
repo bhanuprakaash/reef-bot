@@ -15,7 +15,7 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `home.12` The chat and sidebar queries find each reply's sort key through the `events_run` index, not a scan of `events`.
 - `home.13` A save made during a chat or sidebar read never gets `SQLITE_BUSY`: those reads take no write lock.
 - `home.14` Undoing a routine that was added, changed, renamed, paused or removed leaves its row and bookmarks as they were before, every column, also after a restart.
-- `home.15` Undoing a routine change drops its queued fire and keeps its bookmarks and last outcome as they are now.
+- `home.15` Undoing a routine change keeps its bookmarks and last outcome as they are now, and a fire that waits, which then runs with the instructions, skills and schedule the undo put back; an undo that leaves the routine paused drops that fire.
 - `home.16` A routine put back by Undo whose slot passed meanwhile takes its next slot; a paused one with no slot gets none.
 - `home.17` Undoing a routine change is refused, with the reason, and writes nothing when the routine was changed or deleted since, or another routine has its name now.
 - `home.18` A removed routine whose id is taken comes back under a new id, with its bookmarks.
