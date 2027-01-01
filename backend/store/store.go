@@ -831,8 +831,8 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 	}
 	var b Bot
 	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
-		var was string
-		err := tx.QueryRowContext(ctx, "SELECT timezone FROM bots WHERE id = ?", id).Scan(&was)
+		var was, model string
+		err := tx.QueryRowContext(ctx, "SELECT timezone, model FROM bots WHERE id = ?", id).Scan(&was, &model)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNoBot
 		} else if err != nil {
@@ -872,6 +872,11 @@ func (s *Store) UpdateBot(ctx context.Context, id int64, p BotPatch, now time.Ti
 		}
 		if p.Timezone != nil && *p.Timezone != was {
 			if err := reslotRoutines(ctx, tx, id, *p.Timezone, now, reslot); err != nil {
+				return err
+			}
+		}
+		if p.Model != nil && *p.Model != model {
+			if _, err := endLimit(ctx, tx, "bot_id = ?", id); err != nil { // the limit was the old model's
 				return err
 			}
 		}
@@ -1560,16 +1565,53 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 				return err
 			}
 		}
+		var limited *int64 // when Claude's limit put it back; EndLimit ends that wait alone
+		if !w.Offline && !w.ServerError {
+			limited = new(nowMs())
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
 			attempts = CASE WHEN ? THEN 0 ELSE attempts - 1 END, waits = waits + ?,
-			payload = CASE source WHEN 'timer' THEN json_set(payload, '$.offline', json(?)) ELSE payload END
+			payload = CASE source WHEN 'timer'
+				THEN json_set(payload, '$.offline', json(?), '$.limited', ?) ELSE payload END
 			WHERE run_id = ?`,
-			w.Until.UnixMilli(), w.Offline, w.ServerError, strconv.FormatBool(w.Offline), runID)
+			w.Until.UnixMilli(), w.Offline, w.ServerError, strconv.FormatBool(w.Offline), limited, runID)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
 		}
 		return nil
 	})
+}
+
+// EndLimit lets the timer runs that a limit put back to wait before answered run at once, for every bot
+// on the model: Claude has answered it since. It reports whether any waited.
+func (s *Store) EndLimit(ctx context.Context, model string, answered time.Time) (bool, error) {
+	return endLimit(ctx, s.db, `payload->>'limited' < ? AND bot_id IN (SELECT id FROM bots WHERE model = ?)`,
+		answered.UnixMilli(), model)
+}
+
+// execer is a *sql.DB or a *sql.Tx.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func endLimit(ctx context.Context, db execer, where string, args ...any) (bool, error) {
+	res, err := db.ExecContext(ctx, `UPDATE events
+		SET not_before = NULL, payload = json_remove(payload, '$.limited')
+		WHERE source = 'timer' AND run_id IS NULL AND payload->>'limited' IS NOT NULL AND `+where, args...)
+	if err != nil {
+		return false, fmt.Errorf("end wait for a limit: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// Model is the model the bot runs on.
+func (s *Store) Model(ctx context.Context, botID int64) (string, error) {
+	var model string
+	if err := s.db.QueryRowContext(ctx, "SELECT model FROM bots WHERE id = ?", botID).Scan(&model); err != nil {
+		return "", fmt.Errorf("read model: %w", err)
+	}
+	return model, nil
 }
 
 // AddNotice records that the run's tool saved file, or the line of a tool that saves none. The run must

@@ -1180,6 +1180,9 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		},
 	}, func(engine.Update) {})
 	wk.addCost(ctx, b, c.RunID, res.CostUSD)
+	if err == nil {
+		wk.answered(ctx, c)
+	}
 	if err != nil && overBudget && ctx.Err() == nil {
 		wk.log.Warn("tidy pass reached its cost limit", "bot", b.id, "files", files, "cost", res.CostUSD)
 		return nil

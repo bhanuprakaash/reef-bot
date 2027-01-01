@@ -536,11 +536,15 @@ func (s *server) createRoutine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.wk.CreateRoutine(r.Context(), botID(r), req)
+	var out api.Timer
+	if err == nil {
+		out, err = s.wk.APITimer(r.Context(), t)
+	}
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, s.wk.APITimer(t))
+	writeJSON(w, http.StatusCreated, out)
 }
 
 // updateRoutine decodes api.UpdateRoutine -> 200 with the timer; run.ErrInvalid -> 400, run.ErrNoBot
@@ -552,11 +556,15 @@ func (s *server) updateRoutine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := s.wk.UpdateRoutine(r.Context(), botID(r), timerID(r), req)
+	var out api.Timer
+	if err == nil {
+		out, err = s.wk.APITimer(r.Context(), t)
+	}
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.wk.APITimer(t))
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) deleteTimer(w http.ResponseWriter, r *http.Request) {

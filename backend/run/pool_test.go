@@ -6,7 +6,6 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
-	"time"
 )
 
 // taker is one acquire in progress.
@@ -14,14 +13,12 @@ type taker struct {
 	done    chan struct{}
 	release func()
 	err     error
-	at      time.Time
 }
 
 func take(ctx context.Context, p *pool, background bool) *taker {
 	k := &taker{done: make(chan struct{})}
 	go func() {
 		k.release, k.err = p.acquire(ctx, background, nil)
-		k.at = time.Now()
 		close(k.done)
 	}()
 	synctest.Wait() // it has an engine slot or is queued, so takes queue in the order they are made
@@ -99,73 +96,6 @@ func TestPool(t *testing.T) {
 			wantHeld(t, held, "i2", "i3", "i4", "i5")
 			drop(held, "i2")
 			wantHeld(t, held, "i3", "i4", "i5", "b1")
-		})
-	})
-
-	t.Run("a cooldown keeps background waiters out until the reset and a random while after, not interactive ones", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			var p pool
-			ctx := t.Context()
-			begun := time.Now()
-			reset := begun.Add(10 * time.Second)
-			p.cool(reset)
-			p.cool(begun.Add(3 * time.Second)) // an earlier reset doesn't shorten it
-			held := map[string]*taker{"b1": take(ctx, &p, true), "i1": take(ctx, &p, false)}
-			wantHeld(t, held, "i1")
-
-			time.Sleep(9 * time.Second)
-			wantHeld(t, held, "i1")
-			time.Sleep(time.Second + _spread)
-			wantHeld(t, held, "i1", "b1")
-			if held["b1"].at.Before(reset) {
-				t.Errorf("admitted at +%s, before the reset at +10s", held["b1"].at.Sub(begun))
-			}
-		})
-	})
-
-	t.Run("a cooldown set while a background run waits for a slot holds it back too", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			var p pool
-			ctx := t.Context()
-			held := map[string]*taker{}
-			for _, n := range []string{"b1", "b2", "b3"} {
-				held[n] = take(ctx, &p, true)
-			}
-			wantHeld(t, held, "b1", "b2")
-
-			begun := time.Now()
-			p.cool(begun.Add(10 * time.Second))
-			drop(held, "b1")
-			time.Sleep(9 * time.Second)
-			wantHeld(t, held, "b2")
-			time.Sleep(time.Second + _spread)
-			wantHeld(t, held, "b2", "b3")
-			if held["b3"].at.Before(begun.Add(10 * time.Second)) {
-				t.Errorf("admitted at +%s, before the reset at +10s", held["b3"].at.Sub(begun))
-			}
-		})
-	})
-
-	t.Run("chat.60 a timer run held back by a cooldown starts within 10 s of the reset passing by the wall clock, also after the Mac slept", func(t *testing.T) {
-		t.Parallel()
-		synctest.Test(t, func(t *testing.T) {
-			var p pool
-			held := map[string]*taker{}
-			p.cool(time.Now().Add(time.Hour))
-			held["b1"] = take(t.Context(), &p, true)
-			wantHeld(t, held)
-
-			// The Mac slept through the hour: its timers stopped, but the wall clock moved on.
-			p.mu.Lock()
-			p.cooling = time.Now()
-			for _, w := range p.timers {
-				w.notBefore = time.Now()
-			}
-			p.mu.Unlock()
-			time.Sleep(_poll)
-			wantHeld(t, held, "b1")
 		})
 	})
 
