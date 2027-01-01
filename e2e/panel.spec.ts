@@ -17,6 +17,8 @@ import { expect, type Reef, test } from "./fixtures";
 //     hours ahead>,"prompt":"Did Ravi reply?"}, and call 2 the text "Follow-up's set.". Then "Job A",
 //     "Job B" and "Job C" make a Bash call and work until the session ends; "Job D" is queued behind
 //     them.
+//   timers.76: two tool calls mcp__timers__schedule_followup, "near" 2 days and "far" 21 days ahead,
+//     then the text "Both are set.".
 //   panel.7: no model; the fixture leaves a follow-up "check-priya" as a rate limit does, due and
 //     waiting an hour to run.
 test.use({ viewport: { width: 1280, height: 1000 } });
@@ -304,6 +306,24 @@ test("panel.7 Up next keeps a follow-up that is due and waits its turn, and its 
   await next.getByRole("button", { name: "More for check-priya" }).click();
   await next.getByRole("menuitem", { name: "Cancel follow-up" }).click();
   await expect(next).toContainText("Nothing scheduled.");
+});
+
+test("timers.76 a follow-up 6 days off or more shows its date, in its card's line and in Up next", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await send(page, "Check on both, in two days and in three weeks");
+  await expect(bot(page, "Both are set.")).toBeVisible();
+  await openPanel(page);
+  const next = section(page, "Up next");
+  const near = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}:\d{2}/;
+  const far = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}/;
+  for (const at of [near, far]) {
+    await expect(next.getByText(at)).toHaveCount(1);
+    await expect(page.locator("[data-card]").filter({ hasText: at })).toHaveCount(1);
+  }
+  await page.screenshot({ path: "test-results/followup-dates.png" });
 });
 
 test("panel.6 the side panel's top stays in place while what is under it scrolls", async ({
