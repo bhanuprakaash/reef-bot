@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Locator, Page } from "@playwright/test";
-import { expect, type Reef, test } from "./fixtures";
+import { expect, pressTab, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go scripts the flows. look.1's chat starts with the owner's "hello" and the bot's
 // "Hi." (backend/e2e/ui_fixtures_test.go).
@@ -134,7 +134,7 @@ test("dialog.2 a dialog opens with no ring on its controls, and Tab gives its fi
   await expect(dialog).toHaveCSS("outline-style", "none");
   const close = dialog.getByRole("button", { name: "Close" });
   await expect(close).toHaveCSS("outline-style", "none");
-  await page.keyboard.press("Tab");
+  await pressTab(page);
   await expect(close).toBeFocused();
   await expect(close).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Escape");
@@ -335,6 +335,10 @@ test("look.8 pressed, pointed-at and delete colours, icon sizes and the Usage ch
   const web = page.getByRole("switch", { name: "Web search" });
   await web.click();
   await expect(web).toBeChecked();
+  // WebKit keeps the old colour of what is pressed again while it still changes from the last press.
+  await web.evaluate((el) =>
+    Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
+  );
   await pressed(web, "rgb(212, 212, 212)");
   await page.getByRole("button", { name: "Delete Reef" }).click();
   const remove = page.getByRole("button", { name: "Delete", exact: true });

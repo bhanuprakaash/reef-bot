@@ -118,7 +118,7 @@ const sealedPage = `<!doctype html>
 const note = (k, v) => out.insertAdjacentHTML("beforeend", "<li>" + k + ": " + v + "</li>");
 note("chart", typeof Chart);
 note("origin", location.origin);
-try { document.cookie; note("cookie", "read"); } catch (e) { note("cookie", e.name); }
+try { note("cookie", document.cookie || "none"); } catch (e) { note("cookie", e.name); }
 try { parent.document; note("parent", "read"); } catch (e) { note("parent", e.name); }
 const violated = new Set();
 document.addEventListener("securitypolicyviolation", (e) => violated.add(e.effectiveDirective));

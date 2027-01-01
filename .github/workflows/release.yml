@@ -22,6 +22,8 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - name: the version is new, and ci is green on this commit of main
         env:
@@ -46,7 +48,10 @@ jobs:
       - name: build
         run: REEF_VERSION=$VERSION make app "TAURI_ARGS=--config '{\"version\":\"$VERSION\"}'"
       - name: pack
-        run: tar -czf Reef.Bot.app.tar.gz -C desktop/src-tauri/target/release/bundle/macos "Reef Bot.app"
+        id: pack
+        run: |
+          tar -czf Reef.Bot.app.tar.gz -C desktop/src-tauri/target/release/bundle/macos "Reef Bot.app"
+          echo "sha256=$(shasum -a 256 Reef.Bot.app.tar.gz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: app
@@ -54,8 +59,16 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  publish:
+  # The app that ships, not another build of it.
+  test:
     needs: build
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/mac-app-test.yml
+
+  publish:
+    needs: [build, test]
     runs-on: ubuntu-latest
     # Holds the updater's key. Its settings let in only main, and only once the owner approves.
     environment: release
@@ -75,6 +88,11 @@ jobs:
         with:
           name: app
           path: ${{ runner.temp }}/app
+      # The test job ran in between, and a job can replace an artifact of its run.
+      - name: it is the app that was built
+        env:
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: echo "$SHA256  $RUNNER_TEMP/app/Reef.Bot.app.tar.gz" | sha256sum -c -
       - name: sign
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

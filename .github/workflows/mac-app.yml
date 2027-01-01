@@ -1,0 +1,37 @@
+name: mac-app
+
+on:
+  schedule:
+    - cron: "37 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: make app
+      - run: tar -czf Reef.Bot.app.tar.gz -C desktop/src-tauri/target/release/bundle/macos "Reef Bot.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: Reef.Bot.app.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+  test:
+    needs: build
+    permissions:
+      contents: read
+      issues: write
+    uses: ./.github/workflows/mac-app-test.yml

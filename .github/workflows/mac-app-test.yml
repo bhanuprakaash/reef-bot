@@ -1,0 +1,66 @@
+# Tests the finished Mac app that the caller's run has as its artifact "app": every Playwright flow on
+# the reefd and engine inside it, in WebKit, and the app used through its own window.
+name: mac-app-test
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  issues: write # scripts/gotest files a flaky test
+
+jobs:
+  suite:
+    name: ${{ matrix.suite }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [e2e-app, e2e-window]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g @anthropic-ai/claude-code@2.1.345 && claude --version
+      - run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - run: mkdir -p desktop/src-tauri/target/release/bundle/macos && tar -xzf Reef.Bot.app.tar.gz -C desktop/src-tauri/target/release/bundle/macos
+      - run: make ${{ matrix.suite }} UI_TIMEOUT=45m
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.suite }}
+          path: .test-results/${{ matrix.suite }}/2*
+          include-hidden-files: true
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        id: video
+        if: always() && matrix.suite == 'e2e-window'
+        with:
+          name: video
+          path: |
+            .test-results/e2e-window/2*/window.mov
+            .test-results/e2e-window/2*/window.txt
+          include-hidden-files: true
+          retention-days: 7
+      - if: always() && matrix.suite == 'e2e-window'
+        run: |
+          {
+            echo "[Video of every flow in the app's window](${{ steps.video.outputs.artifact-url }}). Each starts at:"
+            echo '```'
+            cat .test-results/e2e-window/2*/window.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -24,7 +24,8 @@ import (
 
 // TestMain builds reefd and fails, never skips, when claude or the engine binary is missing.
 // REEF_ENGINE defaults to the binary make builds, so go test ./e2e works without make. reefd is
-// built to one path in the checkout, so a killed run leaves no copy behind.
+// built to one path in the checkout, so a killed run leaves no copy behind. REEF_REEFD names one to
+// test instead of building it: make e2e-app gives the one inside the Mac app.
 func TestMain(m *testing.M) {
 	if _, err := exec.LookPath("claude"); err != nil {
 		fmt.Println("e2e: claude is not on PATH")
@@ -45,6 +46,9 @@ func TestMain(m *testing.M) {
 	if err := fakeslack.ForgetLeftovers(); err != nil {
 		fmt.Println("e2e:", err)
 		os.Exit(1)
+	}
+	if _reefd = os.Getenv("REEF_REEFD"); _reefd != "" {
+		os.Exit(m.Run())
 	}
 	var err error
 	if _reefd, err = filepath.Abs("../../.dev/test/reefd"); err != nil {

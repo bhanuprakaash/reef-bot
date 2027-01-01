@@ -15,6 +15,35 @@ export type PopupItem = {
   checked?: boolean;
 };
 
+// useDismiss closes an open menu on a click elsewhere, the focus moving elsewhere or Escape. holder is
+// what keeps it open: the menu and its button. It listens on the document, as the Mac's WebKit doesn't
+// focus a button that is clicked, so a menu's own keys and blur never come.
+export function useDismiss(
+  open: boolean,
+  holder: () => Element | null | undefined,
+  onClose: () => void,
+) {
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      if (!holder()?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onClose();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("focusin", away);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("focusin", away);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open, holder, onClose]);
+}
+
 // The menu of a ⋯ button, a row's right-click or a list of choices: positioned by its parent, closed
 // by a choice, a click elsewhere, the focus moving elsewhere or Escape.
 export function PopupMenu({
@@ -44,25 +73,8 @@ export function PopupMenu({
     const above = el.parentElement?.getBoundingClientRect().top ?? 0;
     setUp(bottom > end && above > height);
   }, []);
-  useEffect(() => {
-    // The row that holds the menu keeps it: its button toggles it, a right-click keeps it open.
-    const away = (e: Event) => {
-      if (!box.current?.parentElement?.contains(e.target as Node)) onClose();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      onClose();
-    };
-    document.addEventListener("mousedown", away);
-    document.addEventListener("focusin", away);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("focusin", away);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [onClose]);
+  // The row that holds the menu keeps it: its button toggles it, a right-click keeps it open.
+  useDismiss(true, () => box.current?.parentElement, onClose);
   return (
     <div
       ref={box}

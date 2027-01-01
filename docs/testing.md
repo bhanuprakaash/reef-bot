@@ -90,16 +90,21 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 
 ## Flakes and CI
 
-- **`make e2e-affected` runs what the diff touches, in every suite;** a change to a shared e2e helper
-  selects every suite.
+- **`make e2e-affected` runs what the diff touches, in every suite but the finished app's two;** a change
+  to a shared e2e helper selects all of those.
 - **Read a run's records in `.test-results/<suite>/latest/`;** don't pipe test output through
   `grep`, `tail` or `head`.
 - **Flaky tests are fixed, deleted with a reason, or quarantined; never skipped or retried to get
   green.** A failure that passes on a rerun gets a `flaky` issue with its output and the load.
   `scripts/quarantine.txt` changes only by an owner-approved PR.
-- **CI runs every suite on each PR, on macOS only:** jobs need Seatbelt and the login keychain.
+- **CI runs every suite but the finished app's two on each PR, on macOS only:** jobs need Seatbelt
+  and the login keychain.
   No self-hosted runner on the owner's Mac: it would run PR code next to `~/.reef`.
-  When GitHub has no free Mac, `.github/workflows/rerun.yml` reruns a PR's cancelled jobs.
+  When GitHub has no free Mac, `.github/workflows/rerun.yml` reruns the cancelled jobs of a PR
+  or of the nightly run.
+- **The finished app is tested each night on `main` and before a release**
+  (`.github/workflows/mac-app.yml`), not on PRs: run that workflow on your branch when you change
+  `desktop/`, how the app is built, or `window_test.go`. Its page links a video of the window flows.
 - **A branch can't weaken its own judge:** `scripts/guard` fails a branch that touches a file it
   lists. On a PR, `.github/workflows/guard.yml` runs it and waits for the owner's approval of that
   commit. Locally `make check` stops at such a change; CI runs the rest. A thread hands the owner a

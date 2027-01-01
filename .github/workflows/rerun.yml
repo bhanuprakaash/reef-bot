@@ -1,12 +1,13 @@
-# Reruns a PR's ci when GitHub had no free Mac: it cancels a job that waited 15 minutes for a runner,
-# and auto-merge would then wait until someone presses rerun. Never reruns a run in which a job failed,
-# or was cancelled for another reason. It starts when ci ends and stays until the run got its Macs:
-# GitHub doesn't promise an event for a rerun this workflow started, and its schedules run hours late.
+# Reruns a PR's ci, or the nightly mac-app, when GitHub had no free Mac: it cancels a job that waited 15
+# minutes for a runner, and auto-merge would then wait until someone presses rerun. Never reruns a run in
+# which a job failed, or was cancelled for another reason. It starts when the run ends and stays until
+# the run got its Macs: GitHub doesn't promise an event for a rerun this workflow started, and its
+# schedules run hours late.
 name: rerun
 
 on:
   workflow_run:
-    workflows: [ci]
+    workflows: [ci, mac-app]
     types: [completed]
 
 permissions:
@@ -20,7 +21,7 @@ concurrency:
 
 jobs:
   rerun:
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion != 'success'
+    if: contains(fromJSON('["pull_request", "schedule"]'), github.event.workflow_run.event) && github.event.workflow_run.conclusion != 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -29,6 +30,7 @@ jobs:
           REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          EVENT: ${{ github.event.workflow_run.event }}
         run: |
           # A failed read is retried, then ends the job red: it must not look like "nothing to rerun".
           read_api() {
@@ -42,16 +44,19 @@ jobs:
           stop() { echo "no rerun: $1"; exit 0; }
           sleep 30 # GitHub may still be writing why it cancelled a job
           while true; do
-            jobs=$(read_api "repos/$REPO/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.conclusion != "success") | "\(.id) \(.conclusion)"')
+            # A job that waits for a cancelled one is skipped, and the rerun runs it.
+            jobs=$(read_api "repos/$REPO/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.conclusion)"')
             [ -n "$jobs" ] || stop "every job passed"
             while read -r id conclusion; do
               [ "$conclusion" = cancelled ] || stop "job $id ended as $conclusion"
               reason=$(read_api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message')
               grep -q 'not acquired by Runner' <<<"$reason" || stop "job $id was cancelled, but not for lack of a Mac"
             done <<<"$jobs"
-            # A rerun of an older commit would cancel the ci of the newest.
-            heads=$(read_api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].head.sha')
-            grep -qx "$SHA" <<<"$heads" || stop "no open PR is at this commit"
+            if [ "$EVENT" = pull_request ]; then
+              # A rerun of an older commit would cancel the ci of the newest.
+              heads=$(read_api "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].head.sha')
+              grep -qx "$SHA" <<<"$heads" || stop "no open PR is at this commit"
+            fi
             # Counted on the run, so a second job for it can't start over.
             attempt=$(read_api "repos/$REPO/actions/runs/$RUN" --jq .run_attempt)
             [ "$attempt" -le 10 ] || { echo "still no free Mac after 10 reruns"; exit 1; }

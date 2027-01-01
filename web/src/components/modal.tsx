@@ -30,6 +30,9 @@ export function Modal({
       }}
       tabIndex={-1}
       aria-label={label}
+      // A field saves as it loses the focus. WebKit takes the field away without a blur when Escape
+      // closes the dialog, and what was typed would be lost.
+      onCancel={() => (document.activeElement as HTMLElement).blur()}
       onClose={onClose}
       onPointerDown={(e) => {
         downOutside.current =

@@ -17,7 +17,8 @@ export default defineConfig({
     ["junit", { outputFile: `${dir}/junit.xml` }],
   ],
   use: {
-    browserName: "chromium",
+    // make e2e-app runs the flows in WebKit, the engine family of the app's window.
+    browserName: process.env.REEF_BROWSER === "webkit" ? "webkit" : "chromium",
     video: process.env.PW_VIDEO ? "on" : "off",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

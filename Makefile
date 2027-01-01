@@ -1,4 +1,4 @@
-.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard eval-gate test ui dev eval eval-affected e2e-ui e2e-sandbox e2e-jobs race stress app
+.PHONY: check gate hook e2e-affected gen gen-check fmt format lint typecheck behaviours designdoc rules guard eval-gate test ui dev eval eval-affected e2e-ui e2e-sandbox e2e-jobs race stress app e2e-app e2e-window
 
 BIN = node_modules/.bin
 GOFMT = $(shell cd backend && go env GOROOT)/bin/gofmt
@@ -18,7 +18,7 @@ hook: BIOME_FLAGS = --diagnostic-level=error
 hook: gen-check fmt lint typecheck behaviours designdoc rules guard
 	@REEF_HOOK=1 scripts/affected --quick
 
-# Before a PR: every suite's tests the change touches, all tags but eval (scripts/affected).
+# Before a PR: the tests the change touches, all tags but eval and window (scripts/affected).
 e2e-affected:
 	@scripts/affected
 
@@ -47,7 +47,7 @@ format: node_modules
 	$(BIN)/biome check --write .
 
 lint: node_modules
-	cd backend && go vet -tags ui,jobs,sandbox,eval ./... && go tool golangci-lint run --allow-serial-runners --build-tags ui,jobs,sandbox,eval ./...
+	cd backend && go vet -tags ui,jobs,sandbox,eval,window ./... && go tool golangci-lint run --allow-serial-runners --build-tags ui,jobs,sandbox,eval,window ./...
 	$(BIN)/biome lint $(BIOME_FLAGS) .
 
 typecheck: node_modules
@@ -190,3 +190,16 @@ app: $(UI) $(ENGINE)
 	cd backend && go build -o ../$(BINARIES)/reefd-$(TRIPLE) ./cmd/reefd
 	cp $(ENGINE) $(BINARIES)/reef-engine-$(TRIPLE)
 	cd desktop && bunx tauri build --bundles app $(TAURI_ARGS)
+
+APP = $(CURDIR)/desktop/src-tauri/target/release/bundle/macos/Reef Bot.app
+IN_APP = REEF_APP="$(APP)" REEF_REEFD="$(APP)/Contents/MacOS/reefd" REEF_ENGINE="$(APP)/Contents/MacOS/reef-engine"
+
+# Every Playwright flow on the reefd and engine inside the app that make app built, in WebKit.
+e2e-app: node_modules
+	cd e2e && bun x playwright install webkit
+	PW_VIDEO=1 REEF_BROWSER=webkit $(IN_APP) scripts/gotest e2e-app -tags ui -count=1 -timeout=$(UI_TIMEOUT) -run TestUI ./e2e
+
+# The same app used through its own window, with real clicks and keys. Only on a GitHub Mac
+# (.github/workflows/mac-app.yml): it takes over the screen.
+e2e-window:
+	$(IN_APP) scripts/gotest e2e-window -tags window -count=1 -timeout=$(UI_TIMEOUT) -run TestWindow ./e2e

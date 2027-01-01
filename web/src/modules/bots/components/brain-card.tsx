@@ -1,7 +1,7 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { models } from "@/components/model-choice";
-import { menu, menuItem } from "@/components/popup-menu";
+import { menu, menuItem, useDismiss } from "@/components/popup-menu";
 import { Segmented } from "@/components/segmented";
 
 export const efforts = [
@@ -31,20 +31,15 @@ export function ModelMenu({
   below?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useDismiss(
+    open,
+    () => box.current,
+    () => setOpen(false),
+  );
   const current = models.find((m) => m.value === value) ?? models[0];
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: focus and keys bubble up from the button and its menu
-    <span
-      className="relative"
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || !open) return;
-        e.preventDefault();
-        setOpen(false);
-      }}
-    >
+    <span ref={box} className="relative">
       <button
         type="button"
         aria-label={`Model: ${current.label}`}

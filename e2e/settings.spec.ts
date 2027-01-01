@@ -1,4 +1,4 @@
-import { chromium, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, opened, type Reef, test } from "./fixtures";
 
 // backend/e2e/ui_test.go names the owner Sam. claude.1, claude.2 and claude.3
@@ -936,9 +936,10 @@ test("settings.31 the last repo's menu opens upwards where it would run past the
 
 test("settings.32 every Settings page sits in the same place, also where only one of them scrolls", async ({
   reef,
+  browser,
 }) => {
-  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 560 } });
+  const withBars = await browser.browserType().launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  const page = await withBars.newPage({ viewport: { width: 1280, height: 560 } });
   const long = `repo-${"x".repeat(120)}`;
   await page.route("**/api/repos", (route) =>
     route.fulfill({ json: [{ id: 1, name: long, path: "/Users/sam/code/long" }] }),
@@ -965,7 +966,7 @@ test("settings.32 every Settings page sits in the same place, also where only on
   await expect(dialog.getByRole("heading", { name: "Files" })).toBeVisible();
   expect(await scrolls()).toBe(false);
   expect(await place()).toBe(first);
-  await browser.close();
+  await withBars.close();
 });
 
 test("settings.33 Connections lists Slack and GitHub from the first check on", async ({
