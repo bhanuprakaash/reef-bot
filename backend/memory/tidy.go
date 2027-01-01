@@ -513,13 +513,13 @@ func (m *Memory) ClearDeleted(now time.Time) error {
 }
 
 // withoutRepeats is lines without each repeated whole entry: a "- " line with nothing indented under
-// it, equal to an earlier one under the same heading. Any other equal line may be a fact about someone
-// else, and no copy is kept of what this drops.
+// it, equal to an earlier one with no heading or other plain line between them. Any other equal line
+// may be a fact about someone else, and no copy is kept of what this drops.
 func withoutRepeats(lines []string) []string {
 	seen := map[string]bool{}
 	var kept []string
 	for i, l := range lines {
-		if strings.HasPrefix(l, "#") {
+		if l != "" && !strings.HasPrefix(l, "- ") && !unicode.IsSpace(rune(l[0])) {
 			clear(seen)
 		}
 		rest := lines[i+1:]

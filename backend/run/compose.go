@@ -607,6 +607,8 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim, p proto
 	// The error is ignored: a field of the wrong type must not send the call on to the tool, which
 	// writes, and the other fields are still read.
 	_ = json.Unmarshal(p.Input, &in)
+	// One line, as the tool saves it.
+	in.Line = strings.Join(strings.Fields(in.Line), " ")
 	ch := cards.MemoryChange{File: file, Text: strings.TrimPrefix(in.Line, "- ")}
 	if p.ToolName == "mcp__memory__edit_memory" {
 		n, secret, err := wk.memory.SharedMatches(b.id, file, in.Old, in.New)
