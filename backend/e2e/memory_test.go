@@ -25,8 +25,63 @@ func readProgress(id string) call {
 	return call{"mcp__progress__read_progress", fmt.Sprintf(`{"id":%q}`, id)}
 }
 
+func searchChat(query string) call {
+	return call{"mcp__memory__search_chat", fmt.Sprintf(`{"query":%q}`, query)}
+}
+
 func TestMemory(t *testing.T) {
 	t.Parallel()
+
+	t.Run("memory.46 search_chat gives an exchange older than the recent chat with its date, and says when none has the words", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
+			t.Fatalf("set owner: %d", res.StatusCode)
+		}
+		seedChat(t, home, r.bot, 6)
+		at := time.Now().Add(-48 * time.Hour)
+		said := "ugh, the plumber quoted 14,500 for the kitchen tap. feels steep, right?"
+		if _, err := openDB(t, home).Exec("UPDATE outbox SET prompt = ?, reply = ?, created_at = ? WHERE prompt = 'm1'",
+			said, " "+strings.Repeat("é", 1600)+"\n", at.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+
+		got := newTalk(t, r, fake).say(t, searchChat("the Plumber tap?"), searchChat("landlord"), searchChat("a, of the"))
+		if first := string(fake.Requests()[0]); strings.Contains(first, "14,500") {
+			t.Fatalf("the exchange is in the recent chat, so the search proves nothing: %s", first)
+		}
+		equal(t, "found", got[0], "["+botTime(at)+"]\nSam: "+said+"\nYou: "+strings.Repeat("é", 1500)+"…")
+		equal(t, "no match", got[1], "no message in this chat has those words")
+		equal(t, "no words", got[2], "give a few key words to search for, e.g. plumber quote tap")
+		var notices int
+		if err := openDB(t, home).QueryRow("SELECT count(*) FROM notices").Scan(&notices); err != nil || notices != 0 {
+			t.Errorf("a search left %d notices, %v", notices, err)
+		}
+	})
+
+	t.Run("memory.47 a search that returns an exchange that read from outside makes a later people.md save wait on a card", func(t *testing.T) {
+		t.Parallel()
+		home, fake := t.TempDir(), fakeapi.New(t)
+		r := start(t, home, fake)
+		seedChat(t, home, r.bot, 7)
+		if _, err := openDB(t, home).Exec(`UPDATE runs SET reads = '["slack"]'
+			WHERE id = (SELECT run_id FROM outbox WHERE prompt = 'm1')`); err != nil {
+			t.Fatal(err)
+		}
+		people := filepath.Join(home, "memory", "people.md")
+		c := newTalk(t, r, fake)
+
+		got := c.say(t, searchChat("002"), remember("people.md", "Omar covers billing."))
+		equal(t, "save after a clean result", got[1], "saved to people.md. A save is not the answer.")
+		got = c.say(t, searchChat("001"), remember("people.md", "Dana is on call."))
+		if !strings.Contains(got[0], "Answer 001") || !strings.Contains(got[1], "pending_approval") {
+			t.Errorf("a save after an outside result must wait: %q", got)
+		}
+		if body := readFile(t, people); !strings.Contains(body, "Omar") || strings.Contains(body, "Dana") {
+			t.Errorf("people.md %q, want the first save only", body)
+		}
+	})
 
 	t.Run("memory.1 remember adds a line dated in the bot's zone and the same line again adds nothing", func(t *testing.T) {
 		t.Parallel()

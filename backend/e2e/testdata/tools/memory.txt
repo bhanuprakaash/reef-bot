@@ -84,3 +84,25 @@ Save one fact for later as a dated line in a memory file (created if missing). A
 {"file":"people.md","line":"Omar covers billing."}
 -- result
 saved to people.md. A save is not the answer.
+
+== mcp__memory__search_chat ==
+-- description
+Search the earlier messages of this chat, the owner's and your own, by words in them. You are only shown the last few: use this when the owner refers to something said before that isn't in them or in your memory files, before you say you don't know. Returns the best matches with their dates.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "a few key words, e.g. plumber quote tap"
+    }
+  },
+  "required": [
+    "query"
+  ],
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{"query":"plumber quote"}
+-- result
+no message in this chat has those words
