@@ -311,10 +311,10 @@ func (s *Store) PendingCards(ctx context.Context, botID int64) ([]Card, error) {
 	return s.cards(ctx, "WHERE c.bot_id = ? AND c.state = 'pending'", botID)
 }
 
-// WaitingOrDiscarded returns the cards of the kind that are pending or that the owner discarded, in
-// every bot.
+// WaitingOrDiscarded returns the cards of the kind that are pending, being applied or discarded by the
+// owner, in every bot.
 func (s *Store) WaitingOrDiscarded(ctx context.Context, kind string) ([]Card, error) {
-	return s.cards(ctx, "WHERE c.kind = ? AND c.state IN ('pending', 'discarded')", kind)
+	return s.cards(ctx, "WHERE c.kind = ? AND c.state IN ('pending', 'answered', 'discarded')", kind)
 }
 
 // AnsweredCards returns every card a click began and nothing finished, in every bot.

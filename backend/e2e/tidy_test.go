@@ -765,27 +765,12 @@ func TestTidyRepeats(t *testing.T) {
 		}
 	})
 
-	t.Run("memory.45 the tidy's model can't propose a declined repeat again, or change me.md in a pass not given it", func(t *testing.T) {
+	t.Run("memory.45 the tidy's model can't propose a declined repeat again, whatever else its edit takes", func(t *testing.T) {
 		b := newTidyBot(t)
 		const (
 			ist = "- Sam wants times in IST.\n"
 			prs = "- Sam reviews PRs in the morning.\n"
 		)
-		in, _ := json.Marshal(map[string]string{"file": "me.md", "old": ist + ist, "new": ist})
-		propose := func() {
-			b.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__edit_memory", Input: string(in)}},
-				fakeapi.Reply{Text: "Tidied."})
-		}
-		refused := func(want string) {
-			t.Helper()
-			reqs := b.fake.Requests()
-			if got := toolResults(t, reqs[len(reqs)-1]); !slices.Equal(got, []string{want}) {
-				t.Errorf("edit_memory answered %q, want %q", got, want)
-			}
-			if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 1 {
-				t.Errorf("%d cards, want the discarded one only", n)
-			}
-		}
 		b.sleep(t)
 		writeFile(t, b.shared("me.md"), _meHead+ist+ist)
 		writeFile(t, b.shared("people.md"), _peopleHead)
@@ -801,16 +786,55 @@ func TestTidyRepeats(t *testing.T) {
 
 		b.sleep(t)
 		writeFile(t, b.shared("me.md"), _meHead+ist+ist+prs)
-		propose()
+		b.fake.Queue(tidyMe(ist+ist+prs, ist+prs), fakeapi.Reply{Text: "Tidied."})
 		b.wake(t)
-		refused("the owner was already asked about this repeated line of me.md: leave it as it is")
-
-		b.sleep(t)
-		writeFile(t, b.own("loops.md"), _loopsHead+"- 2026-12-01: Ines waits.\n")
-		propose()
-		b.wake(t)
-		refused("me.md is not one of the files to tidy now: leave it as it is")
+		got := toolResults(t, b.fake.Requests()[1])
+		if want := "the owner was already asked about this repeated line of me.md: leave it as it is"; !slices.Equal(got, []string{want}) {
+			t.Errorf("edit_memory answered %q, want %q", got, want)
+		}
+		if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 1 {
+			t.Errorf("%d cards, want the discarded one only", n)
+		}
 	})
+
+	t.Run("memory.45 while one bot's tidy has me.md, another's model can't propose a change to it", func(t *testing.T) {
+		b := newTidyBot(t)
+		first, second := b.r.bot, b.r.create(t, "Second")
+		const noon = "- Sam prefers meetings before noon.\n"
+		b.sleep(t)
+		writeFile(t, b.shared("me.md"), _meHead+noon)
+		writeFile(t, b.shared("people.md"), _peopleHead)
+		b.tidied(t, "me.md", "people.md")
+		for _, bot := range []int64{first, second} {
+			other := *b
+			other.r = b.r.as(bot)
+			writeFile(t, other.own("loops.md"), _loopsHead+"- 2026-12-20: Ines waits.\n")
+			writeFile(t, other.own("done.md"), _doneHead)
+			other.tidied(t, "done.md")
+		}
+		release := make(chan struct{})
+		b.fake.Queue(fakeapi.Reply{Text: "Reading.", Pause: release}, tidyMe(noon, ""), fakeapi.Reply{Text: "Tidied."})
+		b.rouse(t)
+		answering(t, b.fake, 1)
+		timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", second)
+		setNext(t, b.home, timer, b.base.Add(-time.Minute))
+		timerRunsEnded(t, b.home, b.fake, 1)
+		got := toolResults(t, b.fake.Requests()[2])
+		if want := "another bot is tidying me.md: leave it as it is"; !slices.Equal(got, []string{want}) {
+			t.Errorf("edit_memory answered %q, want %q", got, want)
+		}
+		if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 0 {
+			t.Errorf("%d cards, want none", n)
+		}
+		close(release)
+		b.finished(t)
+	})
+}
+
+// tidyMe is the tidy model's edit of me.md, from old to with.
+func tidyMe(old, with string) fakeapi.Reply {
+	c := editMe(old, with)
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_me", Name: c.name, Input: c.input}}
 }
 
 func cmpOr(a, b string) string {

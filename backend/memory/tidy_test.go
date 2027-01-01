@@ -287,21 +287,13 @@ func TestTidyClaim(t *testing.T) {
 		}
 	})
 
-	t.Run("memory.45 only the bot whose tidy holds me.md gets its repeats", func(t *testing.T) {
+	t.Run("memory.45 one bot's tidy at a time holds me.md", func(t *testing.T) {
 		t.Parallel()
-		m, home := newMemory(t)
+		m, _ := newMemory(t)
 		for _, bot := range []int64{1, 2} {
 			if _, err := m.Snapshot(bot); err != nil {
 				t.Fatal(err)
 			}
-		}
-		put(t, filepath.Join(home, "memory", "me.md"), "# About me\n- Sam is in Pune.\n- Sam is in Pune.\n")
-		got := func(bot int64) bool {
-			_, _, ok, err := m.MeRepeats(bot, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return ok
 		}
 		_, _, release, err := m.TidyClaim(1)
 		if err != nil {
@@ -310,12 +302,12 @@ func TestTidyClaim(t *testing.T) {
 		if _, _, _, err := m.TidyClaim(2); err != nil {
 			t.Fatal(err)
 		}
-		if !got(1) || got(2) {
-			t.Error("want the repeats for bot 1, which holds me.md, and none for bot 2")
+		if !m.HoldsMe(1) || m.HoldsMe(2) {
+			t.Error("want bot 1 alone to hold me.md")
 		}
 		release()
-		if got(2) {
-			t.Error("bot 2 got the repeats after bot 1 let go: its tidy never held me.md")
+		if m.HoldsMe(2) {
+			t.Error("bot 2 holds me.md after bot 1 let go: its tidy never took it")
 		}
 	})
 }

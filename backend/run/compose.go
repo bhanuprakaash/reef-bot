@@ -1117,6 +1117,9 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(js
 
 // proposeRepeats makes the card that removes me.md's exact repeated lines, when it has any.
 func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now time.Time) error {
+	if !wk.memory.HoldsMe(b.id) {
+		return nil
+	}
 	asked, err := wk.askedRepeats(ctx)
 	if err != nil {
 		return err
@@ -1152,9 +1155,9 @@ func (wk *Worker) askedRepeats(ctx context.Context) (map[string]bool, error) {
 	return asked, nil
 }
 
-// tidyGate is gate for the tidy's model over files. Every bot's model is shown me.md, so its edit is
-// refused in a pass that is not given me.md, as is one that asks about a repeat again.
-func (wk *Worker) tidyGate(ctx context.Context, files []string,
+// tidyGate is gate for the tidy's model. Every bot's model is shown me.md, so an edit of it is refused
+// when another bot's tidy has the file, and when it asks about a repeat again.
+func (wk *Worker) tidyGate(ctx context.Context, botID int64,
 	gate func(protocol.CanUseToolParams) protocol.CanUseToolResult) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		var in struct {
@@ -1166,8 +1169,8 @@ func (wk *Worker) tidyGate(ctx context.Context, files []string,
 		if file, _ := memory.SharedName(in.File); p.ToolName != "mcp__memory__edit_memory" || file != "me.md" {
 			return gate(p)
 		}
-		if !slices.Contains(files, "me.md") {
-			return deny("me.md is not one of the files to tidy now: leave it as it is")
+		if !wk.memory.HoldsMe(botID) {
+			return deny("another bot is tidying me.md: leave it as it is")
 		}
 		asked, err := wk.askedRepeats(ctx)
 		if err != nil {
@@ -1209,7 +1212,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Servers: servers,
-		Gate: wk.tidyGate(ctx, files,
+		Gate: wk.tidyGate(ctx, b.id,
 			wk.gate(ctx, b, c, servers, nil, nil, "", &outside, &routinesRead{names: map[string]bool{}})),
 		MaxBudgetUSD: _tidyUSD,
 		Message: func(raw json.RawMessage) {
