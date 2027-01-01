@@ -49,7 +49,7 @@ var (
 	ErrNoCard = store.ErrNoCard
 	// ErrNoTimer is returned for a timer id that is not the bot's.
 	ErrNoTimer = store.ErrNoTimer
-	// ErrFollowupOver is returned by a cancel of a follow-up whose run started, or that was cancelled.
+	// ErrFollowupOver is returned by a cancel of a follow-up whose run ended, or that was cancelled.
 	ErrFollowupOver = store.ErrFollowupOver
 	// ErrNoSkill is returned for a skill name that is not the bot's.
 	ErrNoSkill = skills.ErrNoSkill
