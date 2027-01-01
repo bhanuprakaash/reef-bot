@@ -449,14 +449,14 @@ func TestChatCloses(t *testing.T) {
 	}
 	list := fakeapi.ToolUse{ID: "toolu_list", Name: "mcp__owner__resolve_item", Input: `{}`}
 
-	t.Run("briefs.40 with no item open, resolve_item in the chat says so", func(t *testing.T) {
+	t.Run("briefs.43 with no item open, resolve_item in the chat says so", func(t *testing.T) {
 		got := ask(t, "it's sent", list)
 		if want := []string{"no item is open: there is nothing to close"}; !slices.Equal(got, want) {
 			t.Errorf("resolve_item answered %q, want %q", got, want)
 		}
 	})
 
-	t.Run("briefs.40 resolve_item in the chat lists the open items, then closes one at once and leaves its line in the chat", func(t *testing.T) {
+	t.Run("briefs.43 resolve_item in the chat lists the open items, then closes one at once and leaves its line in the chat", func(t *testing.T) {
 		ledgerRow(t, d.home, d.r.bot, lena, "Lena waits for the invoice", "open", 3, 1)
 		list.ID = "toolu_list2"
 		got := ask(t, "I sent Lena the invoice", list, resolveCall(1, lena, " "),
@@ -481,7 +481,7 @@ func TestChatCloses(t *testing.T) {
 			t.Errorf("notices %+v, want the closed line", n)
 		}
 	})
-	t.Run("briefs.40 listing the open items in the chat counts as a read of chat", func(t *testing.T) {
+	t.Run("briefs.43 listing the open items in the chat counts as a read of chat", func(t *testing.T) {
 		got := column(t, d.home, "SELECT coalesce(reads, '') FROM runs ORDER BY id")
 		if want := []string{"", `["chat"]`}; len(got) != 2 || strings.Contains(got[0], "chat") || got[1] != want[1] {
 			t.Errorf("the runs read %q, want %q", got, want)

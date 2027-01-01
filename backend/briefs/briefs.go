@@ -224,7 +224,9 @@ func (s *Staged) Text() string {
 // failed line, then the half-read line, then the skipped line, then one for each item the run closed.
 // A routine has one late line at most, when it fired late or its run started late. A fire that was
 // late could be Reef shut or the Mac asleep, which nothing records apart, so the line says both. A
-// follow-up's brief has no late line, and its others say nothing of a next brief: it has none.
+// late fire whose run then started late adds that wait, unless Reef restarted: being closed is
+// already said. A follow-up's brief has no late line, and its others say nothing of a next brief:
+// it has none.
 func Lines(b store.Brief, zone string) []string {
 	lines := []string{}
 	routine := b.Kind == api.TimerRoutine
@@ -243,9 +245,16 @@ func Lines(b store.Brief, zone string) []string {
 		return fmt.Sprintf("Late: ran at %d:%02d, due %sat %d:%02d",
 			ran.Hour(), ran.Minute(), day, due.Hour(), due.Minute())
 	}
+	if b.Started.IsZero() {
+		b.Started = b.Fired
+	}
 	switch {
 	case routine && b.Fired.Sub(b.Due) > _late:
-		lines = append(lines, late(b.Fired)+"; Reef wasn't running or the Mac was asleep")
+		why := "; Reef wasn't running or the Mac was asleep"
+		if b.Started.Sub(b.Fired) > _late && !b.Restarted {
+			why += ", then waited behind other runs, a Claude limit or outage, or no internet"
+		}
+		lines = append(lines, late(b.Started)+why)
 	case routine && b.Started.Sub(b.Fired) > _late:
 		why := ", behind other runs, a Claude limit or outage, or no internet"
 		if b.Restarted {

@@ -286,7 +286,7 @@ test("timers.66 a cancelled follow-up's notice names it and opens nothing", asyn
   await expect(notice).not.toHaveRole("button");
 });
 
-test("briefs.40 a closed item's notice says what it was and why, and opens nothing", async ({
+test("briefs.43 a closed item's notice says what it was and why, and opens nothing", async ({
   page,
   reef,
 }) => {

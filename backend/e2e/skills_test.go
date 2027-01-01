@@ -297,7 +297,7 @@ func TestSkills(t *testing.T) {
 			"This copy replaces the earlier one; read a changed file again before relying on what you read before:\n"
 		if len(texts) != 2 || !strings.HasPrefix(texts[1], wantHead) ||
 			!strings.Contains(texts[1], _skillsHead+"- status-update: "+_statusDesc+"\n</skills>") ||
-			!strings.HasSuffix(texts[1], "\n</known>\n\nuse my new skill") {
+			!strings.HasSuffix(_nowLine.ReplaceAllString(texts[1], ""), "\n</known>\n\nuse my new skill") {
 			t.Errorf("want the second message of the resumed session to send <known> again with the new skill, got %d messages: %q", len(texts), texts)
 		}
 		equal(t, "system prompt", sentIn(t, last).system, sentIn(t, before).system)

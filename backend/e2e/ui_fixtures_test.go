@@ -265,7 +265,7 @@ func uiFixtures() map[string]uiFixture {
 			exec(t, r, `INSERT INTO notices (run_id, after_event, tool, file, created_at)
 				SELECT run_id, id, 'cancel_followup', 'skill review', created_at + 500 FROM events WHERE source_id = 'm1'`)
 		}},
-		"briefs.40": {seed: func(t *testing.T, r *reefd) {
+		"briefs.43": {seed: func(t *testing.T, r *reefd) {
 			chat(1)(t, r)
 			exec(t, r, `INSERT INTO notices (run_id, after_event, tool, file, created_at)
 				SELECT run_id, id, 'resolve_item', 'persona review. You said it''s done.', created_at + 500 FROM events WHERE source_id = 'm1'`)

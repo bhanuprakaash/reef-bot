@@ -90,7 +90,7 @@ func TestCloseItem(t *testing.T) {
 		{"under its id", stamp, stamp},
 		{"under the other form of its Slack id", minute, stamp},
 	} {
-		t.Run("briefs.40 a routine that was running when the chat closed an item can't report it open again, "+c.name, func(t *testing.T) {
+		t.Run("briefs.43 a routine that was running when the chat closed an item can't report it open again, "+c.name, func(t *testing.T) {
 			t.Parallel()
 			if c.open != c.report && !SameSlackItem(c.open, c.report) {
 				t.Fatalf("%s and %s are two items", c.open, c.report)
@@ -111,7 +111,7 @@ func TestCloseItem(t *testing.T) {
 		})
 	}
 
-	t.Run("briefs.40 an item a routine closed first is not closed again by the chat", func(t *testing.T) {
+	t.Run("briefs.43 an item a routine closed first is not closed again by the chat", func(t *testing.T) {
 		t.Parallel()
 		b := waiting(t, stamp)
 		b.commit(t, b.claim(t, KindTimer), Item{ID: stamp, Summary: "She has it", Status: "resolved"})
@@ -126,7 +126,7 @@ func TestCloseItem(t *testing.T) {
 		}
 	})
 
-	t.Run("briefs.40 a message that is put back after its run closed an item still names what was closed", func(t *testing.T) {
+	t.Run("briefs.43 a message that is put back after its run closed an item still names what was closed", func(t *testing.T) {
 		t.Parallel()
 		b := waiting(t, stamp)
 		closeIt(t, b, stamp, "Invoice. You said it's sent.")
@@ -140,7 +140,7 @@ func TestCloseItem(t *testing.T) {
 		}
 	})
 
-	t.Run("briefs.40 an item whose line can't be saved stays open", func(t *testing.T) {
+	t.Run("briefs.43 an item whose line can't be saved stays open", func(t *testing.T) {
 		t.Parallel()
 		b := waiting(t, stamp)
 		if closed, err := b.CloseItem(t.Context(), b.chat+1, b.bot, Item{ID: stamp, Summary: "Invoice."}); closed || err == nil {

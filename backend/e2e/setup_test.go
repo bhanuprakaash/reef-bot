@@ -538,7 +538,7 @@ Web: Not connected yet
 		feed.until(t, "the first run on the job commits", committed(4))
 	})
 
-	t.Run("briefs.40 a run with no message of the owner, such as the one Set starts, closes nothing", func(t *testing.T) {
+	t.Run("briefs.43 a run with no message of the owner, such as the one Set starts, closes nothing", func(t *testing.T) {
 		t.Parallel()
 		r, fake, feed := newBot(t)
 		card := propose(t, r, fake, feed, "m1", "You remind Sam to plan the day.", 3)

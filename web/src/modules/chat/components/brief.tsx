@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { type Brief as BriefData, TimerRoutine } from "@/api.gen";
+import type { Brief as BriefData } from "@/api.gen";
 import { Icon } from "@/components/icons";
 import { botBubble, briefBadge } from "@/modules/chat/components/bubble";
 import { BotText } from "@/modules/chat/components/markdown";
@@ -7,8 +7,8 @@ import { clock } from "@/utils/time";
 
 const couldnt = /^Couldn't run: ([\s\S]*)$/;
 
-// A timer run's message: a line in the bot's colour that opens the routine, then the bubble with
-// the brief status lines above its text, or the error box of a run that couldn't run.
+// A timer run's message: a line in the bot's colour that opens the routine while there is one, then
+// the bubble with the brief status lines above its text, or the error box of a run that couldn't run.
 export function Brief({
   brief,
   text,
@@ -20,7 +20,7 @@ export function Brief({
   text: string;
   zone: string;
   colour: string;
-  onOpen: (timer: number) => void;
+  onOpen?: () => void;
 }) {
   const label = (
     <>
@@ -32,13 +32,13 @@ export function Brief({
   const reason = brief.error ? couldnt.exec(brief.error)?.[1] : undefined;
   return (
     <div data-from="bot" className="flex flex-col gap-2">
-      {brief.kind === TimerRoutine ? (
+      {onOpen ? (
         <button
           type="button"
           aria-label={`Open ${brief.name} routine`}
-          onClick={() => onOpen(brief.timer)}
+          onClick={onOpen}
           style={style}
-          className={briefBadge}
+          className={`${briefBadge} hover:opacity-80`}
         >
           {label}
         </button>

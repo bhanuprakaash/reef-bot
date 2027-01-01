@@ -77,3 +77,4 @@ lives with the evals, not here.
 - `cards.76` A card the owner clicked has no Show and no Undo.
 - `cards.77` A routine card that applied at once and names a source that is off has Turn on while it can be undone.
 - `cards.78` A send card to the owner's own Slack id says "You" and the id, with no warning, also when nothing has been read from Slack; when the bot wrote another person's name it warns with that name, and an id Slack gave no name for still says the name isn't checked.
+- `cards.79` A card replaced by a newer one while the owner edits it keeps their text under its line, as "Your edit, not sent", until the chat is left. A card whose message isn't loaded goes, with the edit.
