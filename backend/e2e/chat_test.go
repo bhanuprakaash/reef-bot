@@ -652,7 +652,7 @@ func TestHistory(t *testing.T) {
 			t.Fatal("the last page says an older message exists, want none")
 		}
 		if b := oldest.Messages[10].Brief; b == nil ||
-			!slices.Equal(b.Lines, []string{"Late: ran at 16:00, the Mac was asleep at 14:30"}) {
+			!slices.Equal(b.Lines, []string{"Late: ran at 16:00, due at 14:30; Reef wasn't running or the Mac was asleep"}) {
 			t.Fatalf("brief %+v, want its late line in the bot's zone, Asia/Kolkata", b)
 		}
 		if len(oldest.Notices) != 1 || oldest.Notices[0].After != "m3" || oldest.Notices[0].File != "loops.md" {

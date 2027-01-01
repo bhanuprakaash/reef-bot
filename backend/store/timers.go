@@ -72,6 +72,9 @@ type Timer struct {
 // Fire is what a due timer says to its bot, as the payload of its `timer` event and as a timer run
 // takes it.
 type Fire struct {
+	// Restarted is whether reefd started again while this fire was ready to run or ran.
+	Restarted bool `json:"restarted"`
+
 	Timer  int64     `json:"timer"`
 	Kind   string    `json:"kind"`
 	Name   string    `json:"name"`
@@ -89,7 +92,7 @@ type Fire struct {
 // Brief is the brief of this fire's run: what the run said, when its slot was due and when it fired.
 func (f Fire) Brief(said Said) Brief {
 	return Brief{
-		Timer: f.Timer, Kind: f.Kind, Due: f.Due, Fired: f.Fired,
+		Timer: f.Timer, Kind: f.Kind, Due: f.Due, Fired: f.Fired, Restarted: f.Restarted,
 		Failed: append([]string{}, said.Failed...), Half: append([]string{}, said.Half...),
 		Skipped: said.Skipped, Closed: said.Closed, Error: said.Error,
 	}

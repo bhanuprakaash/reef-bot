@@ -59,7 +59,7 @@ lives with the evals, not here.
 - `timers.31` A routine changed anywhere (card, Work, another tab) shows the change in every open tab.
 - `timers.39` The routine dialog's Active switch is the routine's pause: off and Save pauses it (its side panel row says "Paused"), on and Save resumes it.
 - `timers.40` The routine dialog picks When as an hour with ‹ › and :00, :15, :30 or :45, and Repeat as Daily, Weekdays, Weekly (with its day) or Every (15m, 30m, 1h, 2h, 4h); a "Runs … · next …" line says what Save will set.
-- `timers.41` A routine fired more than 5 minutes after its slot shows "Late: ran at HH:MM, the Mac was asleep at HH:MM" (fired, then due, in the bot's zone) at the top of its brief.
+- `timers.41` A routine fired more than 5 minutes after its slot shows "Late: ran at HH:MM, due at HH:MM; Reef wasn't running or the Mac was asleep" (fired, then due, in the bot's zone) at the top of its brief; a slot on another day than the run shows "due on Dec 30 at HH:MM".
 - `timers.42` Stop on a chat run ends that run only: a timer run of the same bot keeps working and commits.
 - `timers.43` A chat run and a timer run of one bot, both cut off by one `reefd` crash, each run again once on the next start.
 - `timers.44` A `set_routine` with a bad schedule, a blank name, or a remove or rename of a routine that doesn't exist makes no card and answers why.

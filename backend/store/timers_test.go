@@ -397,6 +397,83 @@ func TestClaim_kinds(t *testing.T) {
 	})
 }
 
+func TestOpen_restartedFire(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	s := open(t, home)
+	bots, err := s.Bots(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	bot := bots[0].ID
+	now := time.Now().Truncate(time.Minute)
+	if _, err := s.CreateRoutine(t.Context(), bot, NewRoutine{
+		Name: "Poll", Schedule: "every 30m", Prompt: "Poll Slack.", Next: now.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	fire := func(at time.Time) {
+		t.Helper()
+		if _, err := s.FireDue(t.Context(), bot, at, every30); err != nil {
+			t.Fatal(err)
+		}
+	}
+	claim := func() int64 {
+		t.Helper()
+		c, err := s.Claim(t.Context(), bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v", c, err)
+		}
+		return c.RunID
+	}
+	tell := func() {
+		t.Helper()
+		if err := s.CommitTimer(t.Context(), claim(), "", &Said{Reply: "Two PRs."}, Wrote{}, Meta{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fire(now)
+	// Put back by a rate limit, so no try of it was cut off.
+	wait := Wait{Until: now.Add(-time.Second), Reason: "rate_limit"}
+	if err := s.Defer(t.Context(), claim(), wait); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, home)
+	tell()
+	fire(now.Add(31 * time.Minute))
+	// A limit still holds this one as Reef opens again.
+	wait.Until = time.Now().Add(time.Hour)
+	if err := s.Defer(t.Context(), claim(), wait); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, home)
+	if _, err := s.db.ExecContext(t.Context(), "UPDATE events SET not_before = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	tell()
+	fire(now.Add(62 * time.Minute))
+	tell()
+
+	chat, err := s.Chat(t.Context(), bot, 10)
+	if err != nil || len(chat.Messages) != 3 {
+		t.Fatalf("messages %+v, %v; want three briefs", chat.Messages, err)
+	}
+	var got []bool
+	for _, m := range chat.Messages {
+		got = append(got, m.Brief.Restarted)
+	}
+	if want := []bool{true, false, false}; !slices.Equal(got, want) {
+		t.Errorf("briefs.28 restarted = %v for a fire ready to run as Reef closed, one a limit held and one made after, want %v",
+			got, want)
+	}
+}
+
 func TestCommitTimer_blankName(t *testing.T) {
 	t.Parallel()
 	s, bot := openBot(t)

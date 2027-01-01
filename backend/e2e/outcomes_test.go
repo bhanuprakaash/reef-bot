@@ -15,7 +15,7 @@ import (
 // queueLine is the line of a routine that was due at due and whose run started late, in the bot's zone.
 func queueLine(started, due time.Time) string {
 	started, due = started.In(zone()), due.In(zone())
-	return fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs or a rate limit",
+	return fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d, behind other runs, a Claude limit or outage, or no internet",
 		started.Hour(), started.Minute(), due.Hour(), due.Minute())
 }
 
@@ -87,11 +87,39 @@ func TestLateStart(t *testing.T) {
 			Name: "Queued", Lines: []string{queueLine(startedAt(t, s.home), fired.Add(-time.Minute))}})
 	})
 
-	t.Run("briefs.28 a routine fired over 5 minutes after its slot keeps the sleep line alone, even when its run waited too", func(t *testing.T) {
+	t.Run("briefs.28 a routine fired over 5 minutes after its slot says Reef was off or the Mac asleep, even when its run waited too", func(t *testing.T) {
 		t.Parallel()
 		_, r, fired, m := queued(t, 10*time.Minute)
 		wantBrief(t, m, fired.Add(-time.Minute), "Two PRs wait.", api.Brief{Timer: r.ID, Kind: api.TimerRoutine,
 			Name: "Queued", Lines: []string{lateLine(fired.Add(-10*time.Minute), fired.UnixMilli())}})
+	})
+}
+
+func TestRestartedRoutine(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, fakeslack.Config{})
+	r := s.r.newRoutine(t, api.NewRoutine{
+		Name: "Cut off", Schedule: dailyAt(thisMinute().Add(-time.Hour)), Prompt: "Read Slack."})
+	s.fake.Queue(fakeapi.Reply{Text: "Reading Slack.", Pause: make(chan struct{})})
+	s.r.runNow(t, r.ID)
+	answering(t, s.fake, 1)
+	s.r.quit(t)
+	// As if Reef had then stayed quit for two days.
+	fired := time.Now().Add(-48 * time.Hour)
+	if _, err := openDB(t, s.home).Exec(`UPDATE events SET payload = json_set(payload, '$.due', ?, '$.fired', ?)
+		WHERE source = 'timer'`, fired.Format(time.RFC3339Nano), fired.Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	s.tell(nil, "Two PRs wait.")
+	s.r = start(t, s.home, s.fake)
+
+	t.Run("briefs.28 a routine whose run a restart cut off says Reef was closed for part of the wait, and names the day", func(t *testing.T) {
+		got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))
+		started, due := startedAt(t, s.home).In(zone()), fired.In(zone())
+		line := fmt.Sprintf("Late: ran at %d:%02d, due on %s at %d:%02d; Reef was closed for part of that time",
+			started.Hour(), started.Minute(), due.Format("Jan 2"), due.Hour(), due.Minute())
+		wantBrief(t, briefs(got)[0], fired.Add(-time.Minute), "Two PRs wait.", api.Brief{Timer: r.ID,
+			Kind: api.TimerRoutine, Name: "Cut off", Lines: []string{line}})
 	})
 }
 
@@ -116,12 +144,14 @@ func TestRateLimitedRoutine(t *testing.T) {
 		}
 	})
 
-	// The wait would outlast the test: reefd is quit, the fire is 10 minutes old, and it starts again.
+	// The wait would outlast the test. A restart ends reefd's own hold on every timer run, then the
+	// fire's ends too, 10 minutes old, and a new routine has the bot look at it.
 	s.r.quit(t)
-	fired := time.Now().Add(-10 * time.Minute)
-	backdate(t, s.home, r.ID, fired, time.Minute)
 	s.r = start(t, s.home, s.fake, append(_retryEnv,
 		"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
+	fired := time.Now().Add(-10 * time.Minute)
+	backdate(t, s.home, r.ID, fired, time.Minute)
+	s.r.newRoutine(t, api.NewRoutine{Name: "Other", Schedule: dailyAt(thisMinute().Add(-time.Hour)), Prompt: "Read."})
 
 	t.Run("briefs.28 a routine a rate limit put back to wait over 5 minutes says so, not that the Mac slept", func(t *testing.T) {
 		got := s.r.watch(t).until(t, "the brief shows", hasBriefs(1))

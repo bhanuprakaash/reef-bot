@@ -313,6 +313,8 @@ type Brief struct {
 	Skipped []string  `json:"skipped,omitempty"`
 	Closed  []string  `json:"closed,omitempty"`
 	Error   string    `json:"error,omitempty"`
+	// Restarted is Fire.Restarted of the run's fire.
+	Restarted bool `json:"restarted,omitempty"`
 }
 
 // Said is what a timer run left for the owner: its text, the sources it failed to read, read only
@@ -580,7 +582,9 @@ func backfillZones(ctx context.Context, db *sql.DB, zone string) error {
 // to pending (run_id NULL); the rest stay on it and so read as failed, and a routine's or follow-up's
 // fire left so tells the owner, unless its routine was deleted or paused since (see routinePosts).
 // A fire of such a routine stays on its run too and is never put back. Card events, held job ends and
-// held starts always go back. Running it twice changes nothing the second time.
+// held starts always go back. Every fire then ready to run, put back or never taken, is marked
+// restarted; one that a limit still holds is not, as the limit is what it waits for. Running it twice
+// changes nothing the second time.
 func recoverRuns(ctx context.Context, db *sql.DB) error {
 	return inTx(ctx, db, func(tx *sql.Tx) error {
 		spent, err := openFires(ctx, tx, _maxAttempts)
@@ -607,6 +611,11 @@ func recoverRuns(ctx context.Context, db *sql.DB) error {
 			AND run_id NOT IN (SELECT value FROM json_each(?))`, _maxAttempts, stopped)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE events SET payload = json_set(payload, '$.restarted', json('true'))
+			WHERE source = 'timer' AND run_id IS NULL AND COALESCE(not_before, 0) <= ?`, nowMs())
+		if err != nil {
+			return fmt.Errorf("mark restarted fires: %w", err)
 		}
 		_, err = tx.ExecContext(ctx,
 			"UPDATE runs SET ended_at = ?, error = 'interrupted' WHERE ended_at IS NULL", nowMs())

@@ -38,7 +38,7 @@ func dailyAt(at time.Time) string { return "daily " + at.In(zone()).Format("15:0
 // lateLine is the line a brief that fired late, at ran (unix ms), for the slot at starts with.
 func lateLine(slot time.Time, ran int64) string {
 	slot, fired := slot.In(zone()), time.UnixMilli(ran).In(zone())
-	return fmt.Sprintf("Late: ran at %d:%02d, the Mac was asleep at %d:%02d",
+	return fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d; Reef wasn't running or the Mac was asleep",
 		fired.Hour(), fired.Minute(), slot.Hour(), slot.Minute())
 }
 

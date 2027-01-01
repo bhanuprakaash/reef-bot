@@ -265,7 +265,9 @@ test("chat.34 brief status lines sit above its text with an icon each", async ({
   await expect(
     page.locator('[data-from="bot"]').filter({ hasText: "Two PRs wait." }).locator("strong"),
   ).toHaveText("Two PRs");
-  const late = page.getByText(/^Late: ran at \d{1,2}:\d{2}, the Mac was asleep at \d{1,2}:\d{2}$/);
+  const late = page.getByText(
+    /^Late: ran at \d{1,2}:\d{2}, due (on \w{3} \d{1,2} )?at \d{1,2}:\d{2}; Reef wasn't running or the Mac was asleep$/,
+  );
   await expect(late).toBeVisible();
   await expect(late.locator("svg path")).toHaveAttribute("d", /^M3\.5 12a8\.5/);
   const failed = page.getByText(/^Couldn't read Slack this time/);
