@@ -43,7 +43,7 @@ var (
 	ErrNoTimer = errors.New("no such timer")
 	// ErrRoutineName is returned when the bot already has a routine of that name, in any case.
 	ErrRoutineName = errors.New("the bot already has a routine of that name")
-	// ErrFollowupOver is returned by a cancel of a follow-up whose run started, or that was cancelled.
+	// ErrFollowupOver is returned by a cancel of a follow-up whose run ended, or that was cancelled.
 	ErrFollowupOver = errors.New("the follow-up already ran or was cancelled")
 )
 
@@ -263,8 +263,8 @@ func updateRoutine(ctx context.Context, tx *sql.Tx, botID, id int64, p RoutinePa
 }
 
 // DeleteTimer removes the bot's routine, or cancels its follow-up: it keeps its row and has no next
-// slot. ErrNoTimer when the bot has none by this id. ErrFollowupOver, with nothing changed, when the
-// follow-up has no next slot and no fire waiting.
+// slot. A run of it still going writes nothing more (see routinePosts). ErrNoTimer when the bot has none
+// by this id. ErrFollowupOver, with nothing changed, when the follow-up has no next slot and no fire left.
 func (s *Store) DeleteTimer(ctx context.Context, botID, id int64) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return deleteTimer(ctx, tx, botID, id) })
 }
@@ -277,12 +277,12 @@ func deleteTimer(ctx context.Context, tx *sql.Tx, botID, id int64) error {
 	if err != nil {
 		return fmt.Errorf("find follow-up: %w", err)
 	}
-	queued, err := hasQueued(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	if fired && !queued {
-		return ErrFollowupOver
+	if fired {
+		if left, err := fireLeft(ctx, tx, id); err != nil {
+			return err
+		} else if !left {
+			return ErrFollowupOver
+		}
 	}
 	if err := dropQueued(ctx, tx, id); err != nil {
 		return err
@@ -295,23 +295,29 @@ func deleteTimer(ctx context.Context, tx *sql.Tx, botID, id int64) error {
 		return fmt.Errorf("delete routine: %w", err)
 	}
 	if err == nil {
-		// The next timer made can get this id, so a run still going must know its own routine is gone.
-		// The mark names that routine for insertImage; json_insert keeps a later owner from taking it.
-		_, err = tx.ExecContext(ctx, `UPDATE events SET payload = json_insert(payload, '$.deleted', ?)
-			WHERE source = 'timer' AND payload->>'timer' = ?
-			AND run_id IN (SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL)`, created, id, botID)
-		if err != nil {
-			return fmt.Errorf("mark deleted routine's run: %w", err)
-		}
-		return nil
+		return markDeleted(ctx, tx, botID, id, created)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE timers SET next_run_at = NULL, updated_at = ?
-		WHERE bot_id = ? AND id = ? AND kind = ?`, nowMs(), botID, id, api.TimerFollowup)
+	err = tx.QueryRowContext(ctx, `UPDATE timers SET next_run_at = NULL, updated_at = ?
+		WHERE bot_id = ? AND id = ? AND kind = ? RETURNING created_at`, nowMs(), botID, id,
+		api.TimerFollowup).Scan(&created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNoTimer
+	}
 	if err != nil {
 		return fmt.Errorf("cancel follow-up: %w", err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return errors.Join(ErrNoTimer, err)
+	return markDeleted(ctx, tx, botID, id, created)
+}
+
+// markDeleted tells the timer's run still going that its timer is gone: the next one made can get the
+// same id. The mark names the timer by when it was made, for insertImage; json_insert keeps a later
+// owner of the id from taking it.
+func markDeleted(ctx context.Context, tx *sql.Tx, botID, id, created int64) error {
+	_, err := tx.ExecContext(ctx, `UPDATE events SET payload = json_insert(payload, '$.deleted', ?)
+		WHERE source = 'timer' AND payload->>'timer' = ?
+		AND run_id IN (SELECT id FROM runs WHERE bot_id = ? AND ended_at IS NULL)`, created, id, botID)
+	if err != nil {
+		return fmt.Errorf("mark deleted timer's run: %w", err)
 	}
 	return nil
 }
@@ -494,17 +500,20 @@ func timers(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]Timer
 	return out, nil
 }
 
-// botTimers are the bot's routines by name, then its follow-ups that haven't run, soonest first.
+// botTimers are the bot's routines by name, then its follow-ups whose run hasn't ended, soonest first.
 func botTimers(ctx context.Context, tx *sql.Tx, botID int64) ([]Timer, error) {
 	return timers(ctx, tx, `WHERE bot_id = ? AND kind <> 'system'
 		AND (kind = 'routine' OR next_run_at IS NOT NULL OR EXISTS (SELECT 1 FROM events e
 			WHERE e.bot_id = timers.bot_id AND e.run_id IS NULL AND e.source = 'timer'
-			AND e.payload->>'timer' = timers.id))
+			AND e.payload->>'timer' = timers.id)
+			OR EXISTS (SELECT 1 FROM runs r CROSS JOIN events e WHERE r.bot_id = timers.bot_id
+			AND r.ended_at IS NULL AND e.bot_id = r.bot_id AND e.run_id = r.id AND e.source = 'timer'
+			AND e.payload->>'timer' = timers.id AND e.payload->>'deleted' IS NULL))
 		ORDER BY kind = 'followup', (CASE kind WHEN 'routine' THEN name END) COLLATE NOCASE,
 		next_run_at`, botID)
 }
 
-// Timers returns the bot's routines by name, then its follow-ups that haven't run, soonest first.
+// Timers returns the bot's routines by name, then its follow-ups whose run hasn't ended, soonest first.
 func (s *Store) Timers(ctx context.Context, botID int64) (out []Timer, err error) {
 	err = inTx(ctx, s.db, func(tx *sql.Tx) (err error) {
 		out, err = botTimers(ctx, tx, botID)
@@ -750,6 +759,18 @@ func hasQueued(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
 		return false, fmt.Errorf("find queued fire: %w", err)
 	}
 	return queued, nil
+}
+
+// fireLeft is whether the follow-up has a fire that waits or runs, and wasn't cancelled.
+func fireLeft(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
+	var left bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events e LEFT JOIN runs r ON r.id = e.run_id
+		WHERE e.source = 'timer' AND e.payload->>'timer' = ? AND e.payload->>'deleted' IS NULL
+		AND r.ended_at IS NULL)`, timerID).Scan(&left)
+	if err != nil {
+		return false, fmt.Errorf("find follow-up's fire: %w", err)
+	}
+	return left, nil
 }
 
 // waitsOffline is whether every fire of the timer its bot hasn't claimed waits for the internet.

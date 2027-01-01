@@ -434,7 +434,7 @@ export const TimerRoutine = "routine"; // the owner's schedule
  */
 export const TimerFollowup = "followup"; // a one-off run the bot set for itself
 /**
- * Timer is a routine, or a follow-up that hasn't run yet, as Work lists it.
+ * Timer is a routine, or a follow-up whose run hasn't ended, as Work lists it.
  */
 export interface Timer {
   id: number /* int64 */;
@@ -597,7 +597,7 @@ export interface Snapshot {
   cards: Card[];
   running?: Running;
   /**
-   * Timers are the bot's routines, by name, then its follow-ups that haven't run, soonest first.
+   * Timers are the bot's routines, by name, then its follow-ups whose run hasn't ended, soonest first.
    */
   timers: Timer[];
   /**

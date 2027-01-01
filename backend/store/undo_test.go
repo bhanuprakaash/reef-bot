@@ -524,6 +524,31 @@ func TestUndoTimer_followup(t *testing.T) {
 		}
 	})
 
+	t.Run("home.19 undoing a follow-up while it runs deletes its row, and it posts nothing", func(t *testing.T) {
+		t.Parallel()
+		h := newUndoHome(t)
+		id := h.followup(t, time.Now())
+		after := h.image(t, id)
+		h.fire(t, time.Now())
+		c, err := h.s.Claim(t.Context(), h.bot, KindTimer)
+		if err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = run %d, %v", c.RunID, err)
+		}
+		h.tx(t, func(ctx context.Context, tx *sql.Tx) error { // not h.undo, whose restart ends the run
+			why, err := undoTimer(ctx, tx, h.bot, "", after, time.Now(), nil)
+			if why != "" {
+				t.Errorf("refused: %s", why)
+			}
+			return err
+		})
+		if err := h.s.CommitTimer(t.Context(), c.RunID, "", &Said{Reply: "Hi."}, Wrote{}, Meta{}); err != nil {
+			t.Fatal(err)
+		}
+		if rows, sent := h.rows(t, "timers"), h.rows(t, "outbox"); len(rows) != 0 || len(sent) != 0 {
+			t.Errorf("timers %v, outbox %v, want none", rows, sent)
+		}
+	})
+
 	t.Run("home.19 a follow-up that gets the id of a deleted routine that fired has not run", func(t *testing.T) {
 		t.Parallel()
 		h := newUndoHome(t)
@@ -560,6 +585,17 @@ func TestUndoTimer_followup(t *testing.T) {
 		}, "it already ran"},
 		{"that was cancelled", func(t *testing.T, h *undoHome, id int64) { h.remove(t, id) },
 			"it was cancelled since"},
+		{"cancelled while it ran", func(t *testing.T, h *undoHome, id int64) {
+			h.fire(t, time.Now())
+			c, err := h.s.Claim(t.Context(), h.bot, KindTimer)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = run %d, %v", c.RunID, err)
+			}
+			h.remove(t, id)
+			if err := h.s.CommitTimer(t.Context(), c.RunID, "", nil, Wrote{}, Meta{}); err != nil {
+				t.Fatal(err)
+			}
+		}, "it was cancelled since"},
 		{"cancelled while its fire waited", func(t *testing.T, h *undoHome, id int64) {
 			h.fire(t, time.Now())
 			h.remove(t, id)

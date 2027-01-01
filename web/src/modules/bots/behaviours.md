@@ -11,7 +11,7 @@ lives with the evals, not here.
 - `panel.4` Routines lists each routine by its name, on a line of its own, over its schedule ("Weekdays 8:30") or "Paused" and its last outcome and when (told, quiet, skipped, failed or waiting, with its time: "Told 9:02", "Failed Nov 3 9:01") once it has fired; a row opens the routine dialog. With none it says "No routines yet", with + New routine.
 - `panel.5` Up next lists queued jobs ("Queued") and active follow-ups (when each fires; `panel.7` once due); a job row opens the job, and a follow-up's menu has Cancel follow-up, which cancels it. With none it says "Nothing scheduled. Ask <bot> in the chat to remind you of something."
 - `panel.6` The side panel's top (the bot and Close, or Back and Close over a job and the job list) stays in place while what is under it scrolls.
-- `panel.7` Up next keeps a follow-up that is due until its run starts, marked "Due", and its menu still cancels it.
+- `panel.7` Up next keeps a follow-up that is due until its run ends, marked "Due", and its menu still cancels it.
 
 ## Profile
 

@@ -264,8 +264,8 @@ func TestTimerOffline(t *testing.T) {
 	s.r = start(t, s.home, s.fake, append(_retryEnv, "ANTHROPIC_BASE_URL=http://127.0.0.1:9")...)
 	feed := s.r.watch(t)
 	runsEnded(t, s.home, 2)
-	held := feed.until(t, "the routine waits", func(snap api.Snapshot) bool {
-		return len(snap.Timers) == 1 && !snap.Timers[0].Running && snap.Timers[0].RetryAt != nil
+	held := feed.until(t, "the routine waits, the follow-up still listed", func(snap api.Snapshot) bool {
+		return len(snap.Timers) == 2 && !snap.Timers[0].Running && snap.Timers[0].RetryAt != nil
 	})
 	outbox := column(t, s.home, "SELECT count(*) FROM outbox")
 	// overdue moves the slot of the timer's waiting fire back, as if it had waited since.

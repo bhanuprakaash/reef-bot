@@ -168,28 +168,49 @@ func TestFollowups(t *testing.T) {
 		cancelled(t, d, id)
 	})
 
-	t.Run("timers.68 cancel_followup on a follow-up whose run has started says it already ran", func(t *testing.T) {
+	t.Run("timers.68 cancel_followup cancels a follow-up that runs, and it never posts", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)
 		release := make(chan struct{})
-		d.fake.Queue(fakeapi.Reply{Text: "Nothing new.", Pause: release})
+		told := notify("toolu_told", "Priya replied.", "[]")
+		d.fake.Queue(fakeapi.Reply{Tool: &told, Pause: release})
+		d.fake.Queue(fakeapi.Reply{Match: "toolu_told", Text: "Done."})
 		id := addFollowup(t, d.home, d.r.bot, "check-priya", "Did Priya reply?", time.Now().Add(-time.Second))
 		answering(t, d.fake, 1)
-		f := fmt.Sprintf("f%d", id)
-		snap := d.ask(t, "forget the reminder", cancelCall(f))
-		equal(t, "running", d.results(t)[0], f+" already ran or was cancelled")
-		if len(snap.Notices) != 0 {
-			t.Errorf("notices %+v, want none", snap.Notices)
-		}
-		if len(followups(snap)) != 0 {
-			t.Errorf("follow-ups %+v, want none", followups(snap))
-		}
+		cancelled(t, d, id)
 		url := fmt.Sprintf("%s/api/bots/%d/timers/%d", d.r.url, d.r.bot, id)
 		if res := request(t, d.r.client, http.MethodDelete, url, ""); res.StatusCode != http.StatusConflict {
-			t.Errorf("DELETE = %d, want 409", res.StatusCode)
+			t.Errorf("a second cancel = %d, want 409", res.StatusCode)
 		}
 		close(release)
 		runsEnded(t, d.home, 2)
+		if b := briefs(d.now(t)); len(b) != 0 {
+			t.Errorf("briefs %+v, want none", b)
+		}
+	})
+
+	t.Run("timers.69 a follow-up's own run isn't told of it and can't cancel it", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		use := func(toolID, tool, input string) {
+			d.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: toolID, Name: tool, Input: input}})
+		}
+		use("toolu_1", _listCall.name, _listCall.input)
+		use("toolu_2", "mcp__timers__cancel_followup", `{"id":"f2"}`)
+		told := notify("toolu_3", "Priya replied.", "[]")
+		d.fake.Queue(fakeapi.Reply{Tool: &told})
+		d.fake.Queue(fakeapi.Reply{Text: "Done."})
+		id := addFollowup(t, d.home, d.r.bot, "check-priya", "Did Priya reply?", time.Now().Add(-time.Second))
+		runsEnded(t, d.home, 1)
+		got := d.results(t)
+		equal(t, "listed", got[0], "no routines or follow-ups")
+		equal(t, "cancel", got[1], fmt.Sprintf("f%d already ran or was cancelled", id))
+		if first := strings.Join(userTexts(t, d.fake.Requests()[0]), "\n"); strings.Contains(first, "check-priya, due") {
+			t.Errorf("the run's first message lists itself:\n%s", first)
+		}
+		if b := briefs(d.now(t)); len(b) != 1 || b[0].Text != "Priya replied." {
+			t.Errorf("briefs %+v, want its own", b)
+		}
 	})
 
 	t.Run("timers.69 a follow-up that is due and waits is in list_timers and <timers>, and in the stream with no next time", func(t *testing.T) {
