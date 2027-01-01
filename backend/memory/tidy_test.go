@@ -108,6 +108,21 @@ func TestTidyCode(t *testing.T) {
 			"# Done in 2026-09: closed loops archived from done.md\n- 2026-09-14: Sent Aiko the retry budget.\n")
 	})
 
+	t.Run("memory.16 an equal line under another entry or heading stays, and only a repeated whole entry goes", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		const nested = "# People: who's who and how to reach them\n" +
+			"- Ravi Kumar\n  - prefers DMs\n- Lena Ortiz\n\n  - prefers DMs\n- Lena Ortiz\n\t- owns billing\n" +
+			"## Ravi\n- prefers DMs\n## Lena\n- prefers DMs\n"
+		put(t, filepath.Join(home, "memory", "people.md"), nested+"- prefers DMs\n## Lena\n")
+
+		if err := m.TidyCode(7, _now, _zone, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		same(t, "people.md", text(t, filepath.Join(home, "memory", "people.md")), nested+"## Lena\n")
+	})
+
 	t.Run("memory.17 done.md keeps 30 days in the bot's zone, older dated lines move to done/YYYY-MM.md, and read_memory reads it", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)

@@ -1115,7 +1115,7 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(js
 	return wk.memory.TidySave(b.id, left)
 }
 
-// proposeRepeats makes the card that removes me.md's exact repeated lines, when it has any.
+// proposeRepeats makes the card that removes me.md's repeated entries, when it has any.
 func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now time.Time) error {
 	old, text, ok, err := wk.memory.MeRepeats(b.id)
 	if err != nil || !ok {
