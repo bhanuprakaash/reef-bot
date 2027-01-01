@@ -353,8 +353,8 @@ func (m *Memory) TidyPasses(botID int64, files []string) [][]string {
 	return append([][]string{rest}, big...)
 }
 
-// TidyCode is the tidy's code pass at now, in the bot's zone: exact duplicate lines go from
-// people.md, loops.md and done.md (me.md is the owner's, changed only by a card); a loop dated 15
+// TidyCode is the tidy's code pass at now, in the bot's zone: repeated entries (withoutRepeats) go
+// from people.md, loops.md and done.md (me.md is the owner's, changed only by a card); a loop dated 15
 // or more days ago gets `[stale: open since <date>]`, once, and no loop is deleted; then done.md
 // is rolled. A file of left that the pass writes, and that was as the tidy left it, moves in left.
 func (m *Memory) TidyCode(botID int64, now time.Time, zone string, left map[string]string) error {
@@ -443,7 +443,13 @@ func (m *Memory) rollDone(botID int64, now time.Time, loc *time.Location) error 
 		if err != nil {
 			return fmt.Errorf("read done/%s.md: %w", month, err)
 		}
-		if err := write(archive, text+strings.Join(moved[month], "\n")+"\n"); err != nil {
+		// A crash before done.md is written leaves a line in both files.
+		have := strings.Split(text, "\n")
+		add := slices.DeleteFunc(moved[month], func(l string) bool { return slices.Contains(have, l) })
+		if len(add) == 0 {
+			continue
+		}
+		if err := write(archive, text+strings.Join(add, "\n")+"\n"); err != nil {
 			return err
 		}
 	}
@@ -461,7 +467,7 @@ func (m *Memory) HoldsMe(botID int64) bool {
 	return m.held["me.md"] == botID
 }
 
-// MeRepeats is me.md's exact repeated lines as one change for a card: old is the file under its
+// MeRepeats is me.md's repeated entries as one change for a card: old is the file under its
 // first line, text the same without the repeats. ok is false when there are none. Code can't write
 // the owner's file, and edit_memory can't name one of two equal lines.
 // The lines of asked all stay.
@@ -533,15 +539,25 @@ func (m *Memory) ClearDeleted(now time.Time) error {
 	return errors.Join(errs...)
 }
 
-// withoutRepeats is lines with each repeat of a line dropped; blank lines, and those of keep, all stay.
+// withoutRepeats is lines without each repeated whole entry: a "- " line with nothing indented under
+// it, equal to an earlier one with no heading or other plain line between them. Any other equal line
+// may be a fact about someone else, and no copy is kept of what this drops. The lines of keep all stay.
 func withoutRepeats(lines []string, keep map[string]bool) []string {
-	seen := make(map[string]bool, len(lines))
-	kept := make([]string, 0, len(lines))
-	for _, l := range lines {
-		if strings.TrimSpace(l) == "" || !seen[l] || keep[l] {
-			kept = append(kept, l)
+	seen := map[string]bool{}
+	var kept []string
+	for i, l := range lines {
+		if l != "" && !strings.HasPrefix(l, "- ") && !unicode.IsSpace(rune(l[0])) {
+			clear(seen)
 		}
-		seen[l] = true
+		rest := lines[i+1:]
+		next := slices.IndexFunc(rest, func(r string) bool { return strings.TrimSpace(r) != "" })
+		if strings.HasPrefix(l, "- ") && (next < 0 || strings.TrimLeft(rest[next], " \t") == rest[next]) {
+			if seen[l] && !keep[l] {
+				continue
+			}
+			seen[l] = true
+		}
+		kept = append(kept, l)
 	}
 	return kept
 }

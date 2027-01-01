@@ -253,7 +253,9 @@ func (m *Memory) remember(botID int64, zone string, in json.RawMessage,
 	case err != nil:
 		return m.broke("read", base, err)
 	}
-	if after, added := withLine(body, time.Now().In(loc).Format(time.DateOnly), a.Line); added {
+	// A second line would have no date, so it would never age out and could pass for another entry.
+	line := strings.Join(strings.Fields(a.Line), " ")
+	if after, added := withLine(body, time.Now().In(loc).Format(time.DateOnly), line); added {
 		if why := SecretAdded(body, after); why != "" {
 			return fail(why)
 		}

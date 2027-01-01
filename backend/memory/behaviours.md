@@ -3,7 +3,7 @@
 One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
-- `memory.1` `remember` adds a line dated in the bot's zone; the same line again adds nothing.
+- `memory.1` `remember` adds one line dated in the bot's zone, each run of whitespace in it, line breaks too, made one space; the same line again adds nothing.
 - `memory.2` `edit_memory` replaces exact text as given (`$&` is not a pattern); text matching 0 or 2+ times writes nothing and says so.
 - `memory.3` `read_memory` with a query returns the first line and only matching lines.
 - `memory.4` A file over 16k characters reads to the end in pages cut on line ends.
@@ -26,9 +26,9 @@ lives with the evals, not here.
 ## Nightly tidy
 
 - `memory.15` Each bot has a system tidy timer at 03:00 in its zone; it isn't in `<timers>`, `list_timers` or Work, and no tool changes or cancels it.
-- `memory.16` A code pass runs on every tidy with no model call: exact duplicate lines go from `people.md`, `loops.md` and `done.md`; a loop dated 15 or more days ago gets `[stale: open since <date>]`, once; no loop is deleted.
-- `memory.17` `done.md` keeps the last 30 days in the bot's zone; older dated lines move to `done/YYYY-MM.md` by their date, under its first line; undated lines stay; a second roll the same day moves nothing; `read_memory` reads `done/YYYY-MM.md`.
-- `memory.18` Exact repeats in `me.md` make one memory card (the whole file without them) and no write; the same repeats on a later night make no second card while it is pending or after it was discarded.
+- `memory.16` A code pass runs on every tidy with no model call: a repeated whole entry goes from `people.md`, `loops.md` and `done.md`, that is a line starting `- ` with nothing indented under it, equal to an earlier such line with no heading or other unindented text between them, and every other line stays; a loop dated 15 or more days ago gets `[stale: open since <date>]`, once; no loop is deleted.
+- `memory.17` `done.md` keeps the last 30 days in the bot's zone; older dated lines move to `done/YYYY-MM.md` by their date, under its first line; a line the archive already has is not added again, so a roll cut short before `done.md` is written repeats nothing; undated lines stay; a second roll the same day moves nothing; `read_memory` reads `done/YYYY-MM.md`.
+- `memory.18` Repeated entries in `me.md`, as `memory.16` counts them, make one memory card (the whole file without them) and no write; the same repeats on a later night make no second card while it is pending or after it was discarded.
 - `memory.19` With no tidied file changed since the last tidy, there is no model call.
 - `memory.20` ~~The model pass gets only the files changed since the last tidy, named in its message, memory tools only, a new session with the 5-minute cache and no outbox row; the chat shows nothing from it but a `me.md` card.~~ Retired: the tidy has no `remember`; replaced by `memory.32`.
 - `memory.21` A shared file one bot's tidy saved is skipped by another bot's tidy until it changes; two tidies at once don't both take it.
