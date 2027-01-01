@@ -13,7 +13,7 @@ bad=0
 fail() { echo "rules: $*"; bad=1; }
 in_list() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
 
-features="memory cards connections timers briefs skills jobs artifacts claude"
+features="memory cards connections timers briefs skills jobs artifacts claude backup"
 shared="store engine protocol api prompt"
 edges="cards>jobs jobs>artifacts prompt>memory engine>claude"
 # The far ends of prompt>memory and engine>claude: importing back would make a layer loop.
