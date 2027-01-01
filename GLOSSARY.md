@@ -45,8 +45,8 @@ meaning is easy to get wrong are here.
 - **Artifact:** a file a bot made for the owner, with a history. Not memory.
 - **View:** a page Reef draws from an artifact of data (`.view.json`); the app calls it a Page. Its
   `page` block runs an `.html` artifact.
-- **Notice:** the quiet, stored line a save, an artifact change, a cancelled follow-up or a
-  routine's missing skill leaves in the chat.
+- **Notice:** the quiet, stored line a save, an artifact change, a cancelled follow-up, an item
+  the owner said is done or a routine's missing skill leaves in the chat.
 
 ## Jobs
 

@@ -303,7 +303,7 @@ func TestEditedWhileQueued(t *testing.T) {
 		close(release)
 		runsEnded(t, s.home, 2)
 
-		head := `[Routine "Queued".` + " Sam" + _howToReach
+		head := `[Routine "Queued".` + " Sam" + _howToReachDaily
 		want := head + _skillLead + "\n<skill name=\"status-update\">\n" + skillMD("status-update", _statusDesc, _statusText) +
 			"</skill>\n" + _skillReply + "\n" + "New prompt."
 		if got := said([]string{firstMessage(t, s.fake, calls)})[0]; got != want {

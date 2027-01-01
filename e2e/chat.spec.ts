@@ -286,6 +286,17 @@ test("timers.66 a cancelled follow-up's notice names it and opens nothing", asyn
   await expect(notice).not.toHaveRole("button");
 });
 
+test("briefs.43 a closed item's notice says what it was and why, and opens nothing", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  const notice = page.locator("[data-notice]");
+  await expect(notice).toHaveText("Closed: persona review. You said it's done.");
+  await expect(notice.locator("svg")).toHaveCount(1);
+  await expect(notice).not.toHaveRole("button");
+});
+
 // backend/e2e/ui_fixtures_test.go starts chat.35 and chat.48 with the owner's message and the bot's
 // reply already in the chat.
 test("chat.35 a bot's message draws its formatting, tables too; headings and HTML stay as typed", async ({

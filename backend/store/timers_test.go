@@ -542,16 +542,18 @@ func TestExchanges_closed(t *testing.T) {
 			{ID: "gmail:t_p99", Summary: "p99 on /charge", Status: "open"},
 			{ID: "gmail:t_ops", Summary: "deploy froze", Status: "open"},
 		}})
-		commit(nil, Wrote{Resolved: []string{"gmail:t_lena"}})
-		commit(&Said{Reply: "That's the rest."}, Wrote{Resolved: []string{"gmail:t_ops", "gmail:t_p99"}})
+		commit(nil, Wrote{Items: []Item{{ID: "gmail:t_lena", Summary: "Lena has the invoice", Status: "resolved"}}})
+		commit(&Said{Reply: "That's the rest."}, Wrote{Items: []Item{
+			{ID: "gmail:t_ops", Summary: "The deploy went out", Status: "resolved"},
+			{ID: "gmail:t_p99", Summary: "p99 is back to normal", Status: "resolved"}}})
 		if err := s.FailTimer(t.Context(), claim(), "boom", Said{Error: "Couldn't run: boom"}); err != nil {
 			t.Fatal(err)
 		}
 
 		want := []Exchange{
 			{Reply: "Three wait for you.", Label: `Routine "First"`},
-			{Reply: "Closed: Lena waits for the invoice", Label: `Routine "Second"`, Outside: true},
-			{Reply: "Closed: p99 on /charge\nClosed: deploy froze\n\nThat's the rest.", Label: `Routine "Third"`, Outside: true},
+			{Reply: "Closed: Lena has the invoice", Label: `Routine "Second"`, Outside: true},
+			{Reply: "Closed: p99 is back to normal\nClosed: The deploy went out\n\nThat's the rest.", Label: `Routine "Third"`, Outside: true},
 		}
 		mark, err := s.BriefMark(t.Context(), bot)
 		if err != nil {

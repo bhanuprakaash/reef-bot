@@ -15,7 +15,7 @@ Set a routine: a run on the owner's schedule, like a morning brief. A schedule i
     },
     "prompt": {
       "type": "string",
-      "description": "what each run does and what it tells the owner, written so you understand it later without this chat. A run with nothing new says nothing, so never ask it to say there is nothing new or to repeat a status that hasn't changed"
+      "description": "what each run does and what it tells the owner, written so you understand it later without this chat. What a run with nothing new does is settled: a daily or weekly one says so in a line, an \"every Nm\" one says nothing. So never ask it to say there is nothing new or to repeat a status that hasn't changed. If they want to hear only when something happens, write that"
     },
     "paused": {
       "type": "boolean",

@@ -265,6 +265,11 @@ func uiFixtures() map[string]uiFixture {
 			exec(t, r, `INSERT INTO notices (run_id, after_event, tool, file, created_at)
 				SELECT run_id, id, 'cancel_followup', 'skill review', created_at + 500 FROM events WHERE source_id = 'm1'`)
 		}},
+		"briefs.43": {seed: func(t *testing.T, r *reefd) {
+			chat(1)(t, r)
+			exec(t, r, `INSERT INTO notices (run_id, after_event, tool, file, created_at)
+				SELECT run_id, id, 'resolve_item', 'persona review. You said it''s done.', created_at + 500 FROM events WHERE source_id = 'm1'`)
+		}},
 		// A follow-up whose fire a rate limit put back, as Defer leaves it: no next time until it runs.
 		"panel.7": {seed: func(t *testing.T, r *reefd) {
 			now := time.Now()

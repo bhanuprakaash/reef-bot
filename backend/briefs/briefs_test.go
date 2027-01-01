@@ -117,6 +117,15 @@ func TestStaged_itemIDs(t *testing.T) {
 			t.Errorf("got %+v, staged %q %v; want refused with %q and nothing staged", res, s.Text(), s.Items, want)
 		}
 	})
+	t.Run("briefs.38 notify_owner refuses an item whose summary is blank, and queues nothing", func(t *testing.T) {
+		s := NewStaged(nil)
+		res := s.Call("Sam", protocol.CallToolParams{Server: Server, Tool: "notify_owner", Input: json.RawMessage(
+			`{"text":"Lena has it.","items":[{"id":"gmail:t_lena","summary":" \n","status":"resolved"}]}`)})
+		want := "item gmail:t_lena has no summary: nothing was queued"
+		if !res.IsError || res.Content[0].Text != want || s.Text() != "" || len(s.Items) != 0 {
+			t.Errorf("got %+v, staged %q %v; want refused with %q and nothing staged", res, s.Text(), s.Items, want)
+		}
+	})
 	t.Run("briefs.18 notify_owner refuses an item id off the pattern, and queues a good one", func(t *testing.T) {
 		call := func(s *Staged, id string) protocol.CallToolResult {
 			return s.Call("Sam", protocol.CallToolParams{Server: Server, Tool: "notify_owner", Input: json.RawMessage(

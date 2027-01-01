@@ -6,7 +6,7 @@ lives with the evals, not here.
 ## What reaches the owner
 
 - `briefs.1` In a timer run only `notify_owner`'s text and Reef's brief status lines reach the owner, the text word for word; the run's own text is never shown.
-- `briefs.2` `notify_owner` exists only in timer runs; a chat run has no `owner` server.
+- `briefs.2` ~~`notify_owner` exists only in timer runs; a chat run has no `owner` server.~~ Retired: a chat run can close an item; replaced by `briefs.41`.
 - `briefs.3` A quiet day: a run that calls no `notify_owner` and closes no open item leaves no message and no outbox row, marks the fire done and moves bookmarks.
 - `briefs.4` ~~A brief shows under a centred badge in the bot's colour with the routine's name and time; the badge opens that routine in Work.~~ Retired: the routine opens in its dialog, there is no Work tab; replaced by `briefs.26`.
 - `briefs.5` A routine has no Slack check before it runs: a bot with Slack off runs without it and its brief has no brief status line; one with Slack signed out or never signed in runs, and its brief gets the failed-read brief status line (the line alone if the model says nothing), no bookmark moved.
@@ -43,7 +43,7 @@ lives with the evals, not here.
 ## Ledger
 
 - `briefs.17` `notify_owner`'s items are written to the bot's ledger at commit; a failed run writes none.
-- `briefs.18` `resolve_item` closes an open item at commit; an id that isn't open is refused ("no open item <id>: use an id from <ledger>"); ids must match `^(slack|gmail):\S+$`.
+- `briefs.18` `resolve_item` closes an open item at commit; an id that isn't open is refused ("no open item <id>: use an id from <ledger>"), and so is a call that doesn't say in `closed` what it was and why it's closed; ids must match `^(slack|gmail):\S+$`.
 - `briefs.19` ~~A timer run's `<ledger>` lists its bot's open items only, with the asked date: from the id's ts, else the first-reported date, labelled so.~~ Retired: replaced by `briefs.32`.
 - `briefs.20` An item reported again keeps its first-reported date and updates its last-reported date.
 - `briefs.32` A routine run's `<ledger>` lists its bot's open items last reported in the past 30 days, the most recently reported first, at most 50, each with the asked date: from the id's ts, else the first-reported date, labelled so; its first line says news on an item, even in a newer message, is told under its id there.
@@ -51,6 +51,9 @@ lives with the evals, not here.
 - `briefs.34` An open item last reported over 30 days ago leaves `<ledger>` and `resolve_item`'s open list; its row stays.
 - `briefs.35` A stamp id and a ts id of the same Slack channel and minute are one item, whichever is written first, in `notify_owner`'s items and in `resolve_item`; two different ts ids are two items, even in one minute; with no open match the id is kept as given; gmail ids are kept as given.
 - `briefs.37` A follow-up run's first message has no `<ledger>` and it has no `resolve_item` tool.
-- `briefs.38` Each open item a timer run closes, by `resolve_item` or by a `notify_owner` item with status `resolved`, is a brief status line `Closed: <summary>` (the summary it had while open), after the other status lines; a run that tells nothing else leaves a brief of just these lines, and the sidebar shows the first. An item first reported as resolved, or closed already, gives no line, one closed twice in a run gives one, and one closed and reported open again gives none. A run that closes something shows its half-read and skipped lines too, though it tells nothing. A `notify_owner` item whose status is neither `open` nor `resolved` is refused. A failed run closes nothing and says nothing.
-- `briefs.39` The bot's next chat message and a new session's `<recent_chat>` carry a brief's `Closed: <summary>` lines above its text, and they count as read from outside.
+- `briefs.38` Each open item a timer run closes, by `resolve_item` or by a `notify_owner` item with status `resolved`, is a brief status line `Closed: <line>` (its `closed`, or the item's summary in that call: what it was and why it's closed, never the summary it had while open), after the other status lines; a run that tells nothing else leaves a brief of just these lines, and the sidebar shows the first. An item first reported as resolved, or closed already, gives no line, one closed twice in a run gives one, and one closed and reported open again gives none. A run that closes something shows its half-read and skipped lines too, though it tells nothing. A `notify_owner` item whose status is neither `open` nor `resolved`, or whose summary is blank, is refused. A failed run closes nothing and says nothing.
+- `briefs.39` The bot's next chat message and a new session's `<recent_chat>` carry a brief's `Closed: <line>` lines above its text, and they count as read from outside.
 - `briefs.40` The badge over a deleted routine's brief is no button, while no newer routine has its id.
+- `briefs.41` `notify_owner` exists only in timer runs; a chat run's `owner` server has only `resolve_item`.
+- `briefs.42` A daily or weekly routine's run is told to say in one short line that nothing is new, unless its task is to tell the owner only if or when something happens; an `every Nm` routine's and a follow-up's are told to finish without a word.
+- `briefs.43` `resolve_item` in the chat closes an open item at once, when the owner says it's done: no routine is told of it again, and the chat shows a notice "Closed: <line>" with what it was and why. Called without an id it answers with the open items, which counts as a read of `chat`; with none open it says so. An item closed already for the same message, also by a run that was put back, is named as closed already. It is refused in a run with no message of the owner. A routine run that started before the close can't open the item again, under either form of its Slack id, though its brief may still name it; a later one can.

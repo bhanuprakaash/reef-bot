@@ -494,10 +494,10 @@ export interface UpdateRoutine {
   skills?: string[];
 }
 /**
- * Notice is one memory, progress, persona or artifact save, a follow-up the bot cancelled, or a
- * routine's skill that is gone or broken: a quiet line after the owner message its run answered (a
- * job's file: after the message that tells the bot the job ended), in the order the saves were made.
- * It is stored, so a reload shows it.
+ * Notice is one memory, progress, persona or artifact save, a follow-up the bot cancelled, an item the
+ * owner said is done, or a routine's skill that is gone or broken: a quiet line after the owner message
+ * its run answered (a job's file: after the message that tells the bot the job ended), in the order the
+ * saves were made. It is stored, so a reload shows it.
  */
 export interface Notice {
   id: number /* int64 */;
@@ -509,6 +509,7 @@ export interface Notice {
    * "not_committed" when the file is saved but its change is not in History.
    * "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
    * "cancel_followup" is a follow-up the bot cancelled, and File is its name.
+   * "resolve_item" is an open item the bot closed when the owner said it's done, and File is its line.
    */
   tool: string;
   at: number /* int64 */; // unix ms

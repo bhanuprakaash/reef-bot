@@ -329,7 +329,7 @@ func TestTimerRuns(t *testing.T) {
 		cache  = "CLAUDE_CODE_PROMPT_CACHE_TTL=5m"
 		cache2 = "CLAUDE_CODE_MESSAGES_PROMPT_CACHE_TTL=5m"
 	)
-	want := `[Routine "Standup".` + " Sam" + _howToReach + "Summarise Slack."
+	want := `[Routine "Standup".` + " Sam" + _howToReachDaily + "Summarise Slack."
 	// chatted is a shelf with a Standup routine and a chat that has had its first exchange.
 	chatted := func(t *testing.T) (*shelf, api.Timer, *chat) {
 		s := newShelf(t, fakeslack.Config{})
@@ -400,7 +400,7 @@ func TestTimerRuns(t *testing.T) {
 		}
 	})
 
-	t.Run("briefs.2 notify_owner exists only in timer runs: a chat run has no owner server", func(t *testing.T) {
+	t.Run("briefs.41 notify_owner exists only in timer runs, and a chat run has resolve_item", func(t *testing.T) {
 		t.Parallel()
 		s, standup, _ := chatted(t)
 		s.quiet()
@@ -412,6 +412,9 @@ func TestTimerRuns(t *testing.T) {
 			timer := strings.Contains(userTexts(t, req)[0], `[Routine "Standup".`)
 			if has := slices.Contains(toolNames(t, req), notify); has != timer {
 				t.Errorf("model call %d (timer run %v) has notify_owner %v", i+1, timer, has)
+			}
+			if !slices.Contains(toolNames(t, req), "mcp__owner__resolve_item") {
+				t.Errorf("model call %d (timer run %v) has no resolve_item", i+1, timer)
 			}
 		}
 	})
@@ -458,7 +461,7 @@ func TestClaimOrder(t *testing.T) {
 			t.Errorf("runs %v, want a chat run, a fire, a chat run, then the two fires", got)
 		}
 		fire := func(name, prompt string) string {
-			return `[Routine "` + name + `".` + " Sam" + _howToReach + prompt
+			return `[Routine "` + name + `".` + " Sam" + _howToReachDaily + prompt
 		}
 		prompts := said(s.fake.Prompts())
 		want := []string{"one", fire("Lunch", "Check lunch."), "two\n\nthree",

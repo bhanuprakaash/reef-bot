@@ -86,8 +86,10 @@ func Servers() []protocol.Server {
 			`\"fridays HH:MM\" (weekly, any one weekday, plural) or \"every Nm\", in the owner's time ` +
 			`zone, e.g. weekdays 08:30"},"prompt":{"type":"string",` +
 			`"description":"what each run does and what it tells the owner, written so you ` +
-			`understand it later without this chat. A run with nothing new says nothing, so never ask ` +
-			`it to say there is nothing new or to repeat a status that hasn't changed"},"paused":` +
+			`understand it later without this chat. What a run with nothing new does is settled: a ` +
+			`daily or weekly one says so in a line, an \"every Nm\" one says nothing. So never ask it ` +
+			`to say there is nothing new or to repeat a status that hasn't changed. If they want to ` +
+			`hear only when something happens, write that"},"paused":` +
 			`{"type":"boolean","description":` +
 			`"true to keep the routine without running it; leave out to run it"},"remove":` +
 			`{"type":"boolean","description":"true to delete the routine"},"rename_to":` +

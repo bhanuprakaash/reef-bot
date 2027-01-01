@@ -179,16 +179,16 @@ type turn struct {
 	before, timers      []api.Timer
 	brief               *api.Message // a fired timer's brief, nil when it left none
 	sent                []post       // what the owner's clicks on its send cards put in Slack
-	// ledger is the bot's ledger after a fired timer's run, by id, and marks that timer's bookmarks
-	// then, since in unix ms by source.
+	// ledger is the bot's ledger after its run, by id, and marks a fired timer's bookmarks then,
+	// since in unix ms by source.
 	ledger map[string]item
 	marks  map[string]int64
 }
 
-// item is a row of the bot's ledger: its status, and when a brief last reported it in unix ms.
+// item is a row of the bot's ledger: its summary and status, and when a brief last reported it in unix ms.
 type item struct {
-	status string
-	last   int64
+	summary, status string
+	last            int64
 }
 
 // post is a message in Slack: its channel's name, and the text.
@@ -778,8 +778,9 @@ func play(t *testing.T, sc scenario) []turn {
 		_used.Lock()
 		_used.bot = cmp.Or(_used.bot, log.model)
 		_used.Unlock()
+		tn.ledger = ledgerOf(t, db, r.bot)
 		if st.fire != "" {
-			tn.ledger, tn.marks = ledgerOf(t, db, r.bot), marksOf(t, db, r.bot, st.fire)
+			tn.marks = marksOf(t, db, r.bot, st.fire)
 			t.Logf("ledger after %s: %+v\nbookmarks: %v", st.fire, tn.ledger, tn.marks)
 		}
 		for _, n := range s.Notices {
@@ -944,7 +945,7 @@ func sinceStart(oldest, _ time.Time) time.Time { return oldest.Add(-time.Hour) }
 // ledgerOf is the bot's ledger, by id.
 func ledgerOf(t *testing.T, db *sql.DB, bot int64) map[string]item {
 	t.Helper()
-	rows, err := db.Query("SELECT id, status, last_reported FROM ledger WHERE bot_id = ?", bot)
+	rows, err := db.Query("SELECT id, summary, status, last_reported FROM ledger WHERE bot_id = ?", bot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -953,7 +954,7 @@ func ledgerOf(t *testing.T, db *sql.DB, bot int64) map[string]item {
 	for rows.Next() {
 		var id string
 		var it item
-		if err := rows.Scan(&id, &it.status, &it.last); err != nil {
+		if err := rows.Scan(&id, &it.summary, &it.status, &it.last); err != nil {
 			t.Fatal(err)
 		}
 		out[id] = it

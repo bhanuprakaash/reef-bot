@@ -49,14 +49,15 @@ const notice =
 
 // noticeOf is what a notice says, its icon, and what a click opens: a skill's dialog, the profile
 // for the persona, the file for a memory file, the page of an artifact; a progress item, a
-// cancelled follow-up and a routine's skill that is gone open nothing.
+// cancelled follow-up, a closed item and a routine's skill that is gone open nothing.
 function noticeOf(
   n: Notice,
   bot: string,
   files: MemoryFile[],
 ): { words: string; icon: IconName; open?: "skill" | "persona" | "file" | "artifact" } {
   if (n.tool === "skill_gone") return { words: n.file, icon: "book" };
-  // Before the file prefixes: the file here is the follow-up's name, which is any text.
+  // Before the file prefixes: the file here is a closed item's line or a follow-up's name, which is any text.
+  if (n.tool === "resolve_item") return { words: `Closed: ${n.file}`, icon: "check" };
   if (n.tool === "cancel_followup")
     return { words: `Cancelled follow-up: ${n.file}`, icon: "timer" };
   if (n.file.startsWith("skill "))

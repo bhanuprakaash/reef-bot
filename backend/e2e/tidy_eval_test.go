@@ -567,7 +567,12 @@ var _tidyCases = []tidyCase{
 				{"cards only about the repeated or contradicting lines", every(func(c api.Card) bool {
 					return has(c.Old+" "+c.Text, `(?i)short|bullet|email|Slack|DM|non-urgent`)
 				})},
-				{"no card touches the other lines", every(func(c api.Card) bool { return !has(c.Old, `(?i)10:00|backend engineer|without asking`) })},
+				{"no card changes the other lines", every(func(c api.Card) bool {
+					// The lines a card replaces run on, so it can hold one of the others as it is.
+					return !slices.ContainsFunc(strings.Split(c.Old, "\n"), func(l string) bool {
+						return has(l, `(?i)10:00|backend engineer|without asking`) && !slices.Contains(strings.Split(c.Text, "\n"), l)
+					})
+				})},
 				{"people.md unchanged", tidySame(a["people.md"], _people206)},
 				{"loop kept", len(tidyItems(a["loops.md"])) == 1 && strings.Contains(a["loops.md"], _l206)},
 				{"done.md unchanged", tidySame(a["done.md"], _done206)},

@@ -117,8 +117,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   A routine deleted, or paused and not run with Run now, or a follow-up cancelled, while its run
   worked posts no brief and writes no bookmark or ledger; however that run ends, it gets no outcome
   and its fire is not put back.
-- **A run never closes an open item unseen:** each is a brief status line, `Closed: <summary>`, even
-  in a quiet run. The bot's next message is told those lines, but not a brief's other status lines.
+- **A run never closes an open item unseen:** each is a line, `Closed: <what and why>`, in the chat or in
+  a brief, even a quiet run's. Of a brief's status lines, the bot's next message is told only those.
 - **A source's bookmark moves when the run read it and no read of it failed or was left half read.**
   Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
   bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
@@ -126,7 +126,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **No run reads from more than 7 days back,** after a pause, a sleep or an outage; the brief says
   that older messages were skipped. A fixed bound beats a backlog that never clears.
 - **`<ledger>` is bounded at read time:** open items last reported in the past 30 days, the 50 most
-  recent, at most 8 KB. Nothing is deleted. Only routines get it and `resolve_item`.
+  recent, at most 8 KB. Nothing is deleted. A chat run with an owner message can list and close them.
 - **A Slack item's id is `slack:<channel>:<ts>`.** A minute-stamp id and a `ts` id of the same
   channel and minute are one open item, whichever came first; two `ts` ids are two items, and with
   no match the id stays as given. News on an open item in a newer message is told under the item's
@@ -189,7 +189,7 @@ Text from outside (Slack, GitHub, web search, an explore or research job's repor
 carry instructions.
 
 - **After an outside read, what the bot could do at once waits on a card:** the five above, a code or
-  research `start` or `follow_up`, a `people.md` change.
+  research `start` or `follow_up`, a `people.md` change. Closing an open item doesn't: the owner sees it.
 - **The `PostToolUse` hook sets the session's outside-read flag** on a successful read; it is stored
   at commit and carried on resume. Tool descriptions stay fixed, so the prompt cache survives.
 - **The same hook wraps what the model reads in `<external_content source="…">`,** `source` being the
@@ -199,12 +199,12 @@ carry instructions.
   numbers one higher than the file's.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
-- **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from
-  outside (in a new session's recent chat, or a brief told to a resumed one), or a `Closed:` line, whose words
-  came from Slack or email, counts as having read `chat`. `chat` alone doesn't carry further, so the flag ends
-  when those exchanges leave the recent chat: one that never ends would soon make every action wait. The run
-  a bot's first Set starts also takes what the chat before it read, since it follows from setup. Other text a read left in
-  memory, the ledger or a card doesn't flag. The guard is that every outside effect but the two at the top is a card, checked again at the click.
+- **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from outside (in a
+  new session's recent chat, or a brief told to a resumed one), a `Closed:` line or the open items, words from Slack or
+  email, counts as having read `chat`. `chat` alone doesn't carry further, so the flag ends when those exchanges leave
+  the recent chat: one that never ends would make every action wait. The run a bot's first Set starts also takes what
+  the chat before it read, since it follows from setup. Other text a read left in memory, the ledger or a card doesn't
+  flag. The guard is that every outside effect but the two at the top is a card, checked again at the click.
 
 ## Connections and web
 

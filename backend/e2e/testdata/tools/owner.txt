@@ -1,0 +1,22 @@
+== mcp__owner__resolve_item ==
+-- description
+Close an item a routine told Sam about, when they say it's done, answered or no longer needs them. Saving that to memory doesn't close it: until you call this, routines keep it open and bring it up again. Call it with nothing first: it answers with the open items and their ids.
+-- input schema
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "the item's id from the list; leave out to get the list"
+    },
+    "closed": {
+      "type": "string",
+      "description": "one short line the owner reads after \"Closed:\": what it was and why it's closed, e.g. \"Review of Omar's PR. You merged it on Tuesday.\" or \"Invoice for Lena. You said it's sent.\""
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#"
+}
+-- call
+{}
+-- result
+no item is open: there is nothing to close

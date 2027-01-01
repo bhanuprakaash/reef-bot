@@ -736,7 +736,7 @@ func TestSkills(t *testing.T) {
 			t.Errorf("the run made %d model calls, want 1: it has its skill already", got-n)
 		}
 		first := firstMessage(t, d.fake, n)
-		head := `[Routine "Friday brief".` + " Sam" + _howToReach
+		head := `[Routine "Friday brief".` + " Sam" + _howToReachDaily
 		want := head + _skillLead + "\n<skill name=\"status-update\">\n" + skillMD("status-update", _statusDesc, _statusText) +
 			"</skill>\n" + _skillReply + "\n" + "Send my status."
 		if got := said([]string{first})[0]; got != want {
@@ -780,7 +780,7 @@ func TestSkills(t *testing.T) {
 		if err := openDB(t, d.home).QueryRow("SELECT count(*) FROM runs WHERE ended_at IS NOT NULL").Scan(&ended); err != nil {
 			t.Fatal(err)
 		}
-		head := `[Routine "Friday brief".` + " Sam" + _howToReach
+		head := `[Routine "Friday brief".` + " Sam" + _howToReachDaily
 		notice := "Friday brief uses status-update, which is gone or broken"
 		noticed := func(n int) {
 			t.Helper()

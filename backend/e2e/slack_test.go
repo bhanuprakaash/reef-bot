@@ -642,6 +642,7 @@ func TestSlack(t *testing.T) {
 		wantLoaded := []string{
 			"Edit", "Glob", "Read", "ToolSearch", "Write",
 			"mcp__memory__edit_memory", "mcp__memory__read_memory", "mcp__memory__remember",
+			"mcp__owner__resolve_item",
 			"mcp__progress__drop_progress", "mcp__progress__read_progress", "mcp__progress__save_progress",
 			"mcp__routines__set_routine", "mcp__send__send_message", "mcp__setup__set_persona",
 			"mcp__skills__read_skill", "mcp__skills__set_skill",
