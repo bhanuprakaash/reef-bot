@@ -21,3 +21,6 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `home.18` A removed routine whose id is taken comes back under a new id, with its bookmarks.
 - `home.19` Undoing a pending or queued follow-up leaves no row of it and no fire; one whose run still works leaves no row, and that run posts nothing.
 - `home.20` Undoing a follow-up that ran or was cancelled is refused, saying which, and writes nothing.
+- `home.21` Every foreign key into rows that deleting a bot removes has an index, so the delete never scans a whole table for each row it removes.
+- `home.22` Deleting a bot that has notices, a job's too, removes them and leaves other bots'.
+- `home.23` `reef.db` is created with mode 0600.
