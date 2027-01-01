@@ -20,21 +20,24 @@ const date = (p: Record<string, string>) => `${p.year}-${p.month}-${p.day}`;
 // clock is the time of day in the zone, "8:30" or "18:30".
 export const clock = (ms: number, zone: string) => hhmm(parts(ms, zone));
 
-// when is the day and time in the zone, "today 18:30" or "Thu 8:30".
+const dayOfMonth = (ms: number, zone: string) =>
+  new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric" }).format(ms);
+
+// when is the day and time in the zone: "today 18:30", "Thu 8:30", or "Thu, Jan 21 8:30" once the
+// weekday alone could mean a nearer day.
 export function when(ms: number, zone: string) {
   const p = parts(ms, zone);
-  return `${date(p) === date(parts(Date.now(), zone)) ? "today" : p.weekday} ${hhmm(p)}`;
+  const now = Date.now();
+  if (date(p) === date(parts(now, zone))) return `today ${hhmm(p)}`;
+  const day =
+    Math.abs(ms - now) < 6 * 86_400_000 ? p.weekday : `${p.weekday}, ${dayOfMonth(ms, zone)}`;
+  return `${day} ${hhmm(p)}`;
 }
 
 // past is a moment that has gone, as a page says it in the zone: "today 10:14" or "Nov 3 10:14".
 export function past(ms: number, zone: string) {
   const p = parts(ms, zone);
-  const day =
-    date(p) === date(parts(Date.now(), zone))
-      ? "today"
-      : new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric" }).format(
-          ms,
-        );
+  const day = date(p) === date(parts(Date.now(), zone)) ? "today" : dayOfMonth(ms, zone);
   return `${day} ${hhmm(p)}`;
 }
 

@@ -399,6 +399,14 @@ func TestUI(t *testing.T) {
 					`","prompt":"Did Ravi reply?"}`}
 			return []fakeapi.Reply{{Tool: &set}, {Text: "Follow-up's set."}}
 		}},
+		{"timers.76", func(chan struct{}) []fakeapi.Reply {
+			set := func(id, name string, days int) fakeapi.Reply {
+				return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: id, Name: "mcp__timers__schedule_followup",
+					Input: fmt.Sprintf(`{"name":%q,"at":%q,"prompt":"Any news?"}`, name,
+						time.Now().Add(time.Duration(days)*24*time.Hour).UTC().Format(time.RFC3339))}}
+			}
+			return []fakeapi.Reply{set("toolu_1", "near", 2), set("toolu_2", "far", 21), {Text: "Both are set."}}
+		}},
 		{"claude.9", nil},
 		{"bots.20", nil},
 		{"bots.38", nil},
