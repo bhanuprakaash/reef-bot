@@ -110,14 +110,21 @@ func TestReads_skipped(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		mark time.Time
+		tool string
 		want []string
 	}{
-		{"briefs.31 a bookmark older than 7 days is skipped", _started.Add(-7*_day - time.Minute), []string{"slack"}},
-		{"briefs.31 a bookmark of 7 days is not", _started.Add(-7 * _day), nil},
+		{"briefs.31 a bookmark older than 7 days is skipped", _started.Add(-7*_day - time.Minute), "read_channel", []string{"slack"}},
+		{"briefs.31 a bookmark older than 7 days is skipped by a search of private messages too", _started.Add(-7*_day - time.Minute),
+			"search_public_and_private", []string{"slack"}},
+		{"briefs.31 a bookmark of 7 days is not", _started.Add(-7 * _day), "read_channel", nil},
+		{"briefs.31 a source the run read no messages of is not", _started.Add(-7*_day - time.Minute), "search_channels", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := NewReads([]string{"slack"}, map[string]time.Time{"slack": c.mark}, _started)
+			input, _ := json.Marshal(map[string]any{"tool_name": "mcp__slack__slack_" + c.tool,
+				"tool_input": map[string]any{}, "tool_response": "{}"})
+			r.Hook(protocol.HookParams{Event: "PostToolUse", Input: input})
 			if got := r.Skipped(); !slices.Equal(got, c.want) {
 				t.Errorf("skipped %q, want %q", got, c.want)
 			}
