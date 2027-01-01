@@ -374,3 +374,24 @@ test("look.8 pressed, pointed-at and delete colours, icon sizes and the Usage ch
   );
   await page.screenshot({ path: "test-results/usage-chart.png" });
 });
+
+test("dialog.3 Escape or a click outside in a dialog opened from another closes only that one", async ({
+  page,
+  reef,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, reef);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Shared memory" }).click();
+  const file = page.getByRole("dialog", { name: "me.md" });
+  for (const close of [() => page.keyboard.press("Escape"), () => page.mouse.click(1430, 450)]) {
+    await settings.getByRole("button", { name: "Edit me.md" }).click();
+    await expect(file).toBeVisible();
+    await close();
+    await expect(file).toHaveCount(0);
+    await expect(settings).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+});

@@ -290,7 +290,7 @@ func TestJobs(t *testing.T) {
 		if len(reqs) != 3 {
 			t.Fatalf("the job made %d model calls, want 3: its blocked report, the follow-up's commit and its report", len(reqs))
 		}
-		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
+		resumedJob(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
 		events := jobEvents(t, c.home)
 		if want := []string{
 			id + ":1 [Job " + id + " is waiting for Sam's answer. Read it with jobs before telling Sam.]",

@@ -320,6 +320,27 @@ func TestSessions(t *testing.T) {
 		}
 	})
 
+	t.Run("sessions.21 a resumed session's message has the time its run starts, right before its words", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake)
+		if res := r.patch(t, r.bot, `{"timezone":"Asia/Kolkata"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("set zone: %d", res.StatusCode)
+		}
+		c := newChat(t, r, fake)
+		newSession(t, c.ask(t, "first", fakeapi.Reply{Text: "One."}), "first")
+
+		kolkata, _ := time.LoadLocation("Asia/Kolkata")
+		want := func() string {
+			return "[Now: " + time.Now().In(kolkata).Format("Mon, Jan 2, 2006, 15:04") + " GMT+5:30 (Asia/Kolkata)]\nsecond"
+		}
+		before := want()
+		texts := c.ask(t, "second", fakeapi.Reply{Text: "Two."})
+		if len(texts) != 2 || (texts[1] != before && texts[1] != want()) {
+			t.Errorf("the resumed session's messages: %q, want the second %q", texts, before)
+		}
+	})
+
 	t.Run("sessions.8 a resumed run names a memory file changed since its session saw it, another bot's write included", func(t *testing.T) {
 		t.Parallel()
 		fake, home := fakeapi.New(t), t.TempDir()
@@ -600,9 +621,7 @@ func TestSessions(t *testing.T) {
 		c.msgs++
 		close(release)
 		c.feed.until(t, "the run commits", committed(c.msgs))
-		if got := userTexts(t, fake.Requests()[call-1]); got[len(got)-1] != "second" {
-			t.Errorf("the working run's message %q, want second without the brief", got[len(got)-1])
-		}
+		resumed(t, userTexts(t, fake.Requests()[call-1]), 2, "second") // without the brief
 
 		resumed(t, c.ask(t, "third", fakeapi.Reply{Text: "Three."}), 3, since+"third")
 	})

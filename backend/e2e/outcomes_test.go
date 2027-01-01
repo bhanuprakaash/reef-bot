@@ -87,11 +87,13 @@ func TestLateStart(t *testing.T) {
 			Name: "Queued", Lines: []string{queueLine(startedAt(t, s.home), fired.Add(-time.Minute))}})
 	})
 
-	t.Run("briefs.28 a routine fired over 5 minutes after its slot says Reef was off or the Mac asleep, even when its run waited too", func(t *testing.T) {
+	t.Run("briefs.28 a routine fired over 5 minutes after its slot whose run then waited over 5 minutes says both", func(t *testing.T) {
 		t.Parallel()
-		_, r, fired, m := queued(t, 10*time.Minute)
+		s, r, fired, m := queued(t, 10*time.Minute)
+		line := lateLine(fired.Add(-10*time.Minute), startedAt(t, s.home)) +
+			", then waited behind other runs, a Claude limit or outage, or no internet"
 		wantBrief(t, m, fired.Add(-time.Minute), "Two PRs wait.", api.Brief{Timer: r.ID, Kind: api.TimerRoutine,
-			Name: "Queued", Lines: []string{lateLine(fired.Add(-10*time.Minute), fired.UnixMilli())}})
+			Name: "Queued", Lines: []string{line}})
 	})
 }
 

@@ -18,6 +18,7 @@ import {
   type Message,
   type Notice,
   StatusFailed,
+  TimerRoutine,
 } from "@/api.gen";
 import { pressButton } from "@/components/button";
 import { ErrorFallback } from "@/components/error-fallback";
@@ -127,9 +128,10 @@ const MessageItem = memo(function MessageItem({
   hasQuestion: boolean;
   zone: string;
   colour: string;
-  onBrief: (timer: number) => void;
+  onBrief?: (timer: number) => void;
   onJob: (job: string) => void;
 }) {
+  const brief = m.brief;
   return (
     <Live on={live}>
       {m.from === FromOwner ? (
@@ -137,8 +139,14 @@ const MessageItem = memo(function MessageItem({
           <p className={ownerBubble}>{m.text}</p>
           <Unsent m={m} />
         </div>
-      ) : m.brief ? (
-        <Brief brief={m.brief} text={m.text} zone={zone} colour={colour} onOpen={onBrief} />
+      ) : brief ? (
+        <Brief
+          brief={brief}
+          text={m.text}
+          zone={zone}
+          colour={colour}
+          onOpen={onBrief && (() => onBrief(brief.timer))}
+        />
       ) : m.jobs?.length ? (
         <JobReply jobs={m.jobs} text={m.text} onOpen={onJob} />
       ) : m.text === "" && hasQuestion ? null : (
@@ -159,6 +167,7 @@ export function Chat({
     running,
     loaded,
     files,
+    timers,
     more,
     old,
     older,
@@ -415,7 +424,11 @@ export function Chat({
                 hasQuestion={questions.some((q) => q.after === m.id)}
                 zone={zone}
                 colour={colour}
-                onBrief={onBrief}
+                onBrief={
+                  timers.some((t) => t.id === m.brief?.timer && t.kind === TimerRoutine)
+                    ? onBrief
+                    : undefined
+                }
                 onJob={onJob}
               />
               {asked.states
