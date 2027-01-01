@@ -21,3 +21,4 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `home.18` A removed routine whose id is taken comes back under a new id, with its bookmarks.
 - `home.19` Undoing a pending or queued follow-up leaves no row of it and no fire; one whose run still works leaves no row, and that run posts nothing.
 - `home.20` Undoing a follow-up that ran or was cancelled is refused, saying which, and writes nothing.
+- `home.30` A message sent to a bot after its brief sorts after the brief, also when a bot that had newer messages than the brief's bot is deleted in between.

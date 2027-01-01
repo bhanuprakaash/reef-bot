@@ -1340,7 +1340,7 @@ func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said 
 	_, err = tx.ExecContext(ctx, `INSERT INTO outbox
 		(bot_id, run_id, prompt, reply, meta, label, brief, created_at, seq)
 		SELECT bot_id, id, ?, ?, json_object('usd', ?, 'ms', ?, 'turns', ?), ?, ?, ?,
-		       (SELECT max(id) FROM events) + 0.5
+		       (SELECT max(id) FROM events WHERE bot_id = runs.bot_id) + 0.5
 		FROM runs WHERE id = ?`,
 		prompt, said.Reply, m.CostUSD, m.Duration.Milliseconds(), m.Turns, fire.Name, string(brief),
 		nowMs(), runID)
@@ -1736,8 +1736,8 @@ var _newest = cursor{seq: math.MaxFloat64, fromBot: 2, id: math.MaxInt64, at: ma
 
 // _lines are the chat's messages. They sort by event id. A reply takes the id of the last event of
 // its run, so it sorts right after what it answered and before any message sent while the run
-// worked. A brief sorts where it was written, just after the newest event then. Its ? are the
-// time now and the bot's id twice.
+// worked. A brief sorts where it was written, just after its bot's newest event then. Its ? are
+// the time now and the bot's id twice.
 const _lines = `SELECT e.source_id AS source_id, 0 AS from_bot, e.payload->>'text' AS text,
 		       CASE WHEN e.run_id IS NULL THEN 'pending' WHEN r.ended_at IS NULL THEN 'running'
 		            WHEN r.error IS NULL THEN 'done' ELSE 'failed' END AS status,
