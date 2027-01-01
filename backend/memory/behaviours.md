@@ -3,7 +3,7 @@
 One line per behaviour a test can check (format: `docs/testing.md`, Behaviours). Model judgement
 lives with the evals, not here.
 
-- `memory.1` `remember` adds a line dated in the bot's zone; the same line again adds nothing.
+- `memory.1` `remember` adds one line dated in the bot's zone, each run of whitespace in it, line breaks too, made one space; the same line again adds nothing.
 - `memory.2` `edit_memory` replaces exact text as given (`$&` is not a pattern); text matching 0 or 2+ times writes nothing and says so.
 - `memory.3` `read_memory` with a query returns the first line and only matching lines.
 - `memory.4` A file over 16k characters reads to the end in pages cut on line ends.
