@@ -52,8 +52,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
 - **The chat's and sidebar's reads use their own connection pool,** deferred and `query_only`, opened
   after the migrations. The write pool's transactions are immediate and take the write lock, so a
   read in one makes a save wait and can fail it with `SQLITE_BUSY`, and a failed store write in the
-  run loop ends reefd. WAL lets readers run beside the one writer, and `query_only` means this pool
-  can never write.
+  run loop ends reefd. WAL lets readers run beside the one writer; `query_only` stops any write here.
 - **A password or key the bot adds is refused,** in code, before a file or a card is written: memory,
   skills, follow-ups, routines, personas, artifacts. Not checked: a Zoom link's own passcode, the owner's edits.
 - **The owner's shared-memory save never overwrites a bot's newer write:** it is refused.
@@ -347,4 +346,5 @@ carry instructions.
 
 - **Owner only, Apple Silicon, ad-hoc signed.** The owner starts and approves each release on GitHub.
 - **The updater's private key is only in the owner's hands and GitHub's `release` environment,** never in
-  the repo or `~/.reef`: who holds it can update every install. No job that builds code can read it.
+  the repo or `~/.reef`: who holds it can update every install. No job that builds the app can read it,
+  nor the owner's Claude token for the AI tester, which each run gets only once the owner approves it.
