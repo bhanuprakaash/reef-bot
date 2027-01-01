@@ -392,14 +392,14 @@ func (s *Store) FireDue(ctx context.Context, botID int64, now time.Time,
 			if err != nil {
 				return err
 			}
-			// A fire waiting for the internet gives way to the new slot: left queued, it would give up as
-			// late and this slot would be lost with it.
+			// A fire left from before a restart, or waiting for the internet, gives way to the new slot:
+			// left queued, it could give up as late with no internet and this slot would be lost with it.
 			if d.Fire && queued {
-				offline, err := waitsOffline(ctx, tx, t.ID)
+				yields, err := givesWay(ctx, tx, t.ID)
 				if err != nil {
 					return err
 				}
-				if offline {
+				if yields {
 					if err := dropQueued(ctx, tx, t.ID); err != nil {
 						return err
 					}
@@ -750,7 +750,7 @@ func nullMs(t time.Time) *int64 {
 
 // hasQueued is whether the timer has a fire its bot hasn't claimed yet: one waiting behind a chat
 // run, or put back by a rate limit, a server error, no internet or a restart. A slot that comes due
-// meanwhile makes no second one, so there is no backfill.
+// meanwhile makes no second one, so there is no backfill; it may take the fire's place (see givesWay).
 func hasQueued(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
 	var queued bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events
@@ -773,15 +773,16 @@ func fireLeft(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
 	return left, nil
 }
 
-// waitsOffline is whether every fire of the timer its bot hasn't claimed waits for the internet.
-func waitsOffline(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
-	var offline bool
-	err := tx.QueryRowContext(ctx, `SELECT COALESCE(min(COALESCE(payload->>'offline', 0)), 0) FROM events
-		WHERE source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`, timerID).Scan(&offline)
+// givesWay is whether every fire of the timer its bot hasn't claimed waits for the internet or is left
+// from before a restart (see recoverRuns).
+func givesWay(ctx context.Context, tx *sql.Tx, timerID int64) (bool, error) {
+	var yields bool
+	err := tx.QueryRowContext(ctx, `SELECT COALESCE(min(COALESCE(payload->>'offline', 0) OR COALESCE(payload->>'restarted', 0)), 0)
+		FROM events WHERE source = 'timer' AND run_id IS NULL AND payload->>'timer' = ?`, timerID).Scan(&yields)
 	if err != nil {
 		return false, fmt.Errorf("read queued fires: %w", err)
 	}
-	return offline, nil
+	return yields, nil
 }
 
 // BackOnline ends the timer run's wait for the internet: if a quit now cuts the run off, its fire is

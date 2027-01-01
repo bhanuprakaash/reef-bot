@@ -66,7 +66,7 @@ lives with the evals, not here.
 - `timers.44` A `set_routine` with a bad schedule, a blank name, or a remove or rename of a routine that doesn't exist makes no card and answers why.
 - `timers.45` The routine dialog's Save sends only the fields the owner changed, so an edit made elsewhere while it was open stays.
 - `timers.46` In a 700 px high window the routine dialog's fields scroll, and Save, Cancel and Delete stay in view.
-- `timers.47` A slot that comes due while the routine's last fire still waits unclaimed makes no second fire; the next slot moves on.
+- `timers.47` A slot that comes due while the routine's last fire still waits unclaimed makes no second fire; the next slot moves on. `timers.71` and `timers.75` say when it takes the place of that fire instead.
 - `timers.48` Pausing or deleting a routine drops a fire it has waiting, also one put back to wait after its first try made a card.
 - `timers.49` A routine whose skill is gone or broken runs without it: its run starts with the notice "<routine> uses <skill>, which is gone or broken", which the chat shows as a notice too, and the routine keeps the name, so restoring the folder fixes it.
 - `timers.50` While routine A's run is held running, routine B that falls due gets its timer event within 15 s of its slot.
@@ -91,3 +91,4 @@ lives with the evals, not here.
 - `timers.69` A follow-up that is due stays listed until its run ends, in `list_timers` and `<timers>` as "due, waiting its turn"; its own run isn't told of it and can't cancel it.
 - `timers.70` A follow-up that can't reach the internet, or loses it as the Mac sleeps, waits and runs once it can, however long that takes, using none of its tries or server-error waits; a server error or a dropped connection still uses them.
 - `timers.71` A routine that can't reach the internet waits the same way, saying nothing of a limit, until it is more than half its interval past its slot or Run now, even across a quit; then it says "Couldn't run: there was no internet; it runs again at its next time." A next slot that comes due while it still waits takes its place.
+- `timers.75` A routine's run cut off after its next slot came due (by a sleep, a limit, a server error, no internet or a quit) is not run again: the new slot's run takes its place, so one brief posts. A slot that comes due while Reef is quit takes the place of the run the quit cut off, and of one still queued then. `timers.52` still holds for a third cut-off. A Run now cut off while the next slot waits goes again beside it.

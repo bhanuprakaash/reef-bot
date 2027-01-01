@@ -237,6 +237,9 @@ func undoTimer(ctx context.Context, tx *sql.Tx, botID int64, before, after strin
 	if err != nil {
 		return "", fmt.Errorf("put routine back: %w", err)
 	}
+	if !was.Paused {
+		return "", nil
+	}
 	return "", dropQueued(ctx, tx, cur.ID)
 }
 

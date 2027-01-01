@@ -305,7 +305,7 @@ func TestUndoTimer_routine(t *testing.T) {
 
 func TestUndoTimer_queuedAndRead(t *testing.T) {
 	t.Parallel()
-	t.Run("home.15 undoing a change drops its queued fire and keeps what its runs have read since", func(t *testing.T) {
+	t.Run("home.15 undoing a change keeps its queued fire and what its runs have read since", func(t *testing.T) {
 		t.Parallel()
 		h := newUndoHome(t)
 		r := h.routine(t, "Poll")
@@ -320,8 +320,11 @@ func TestUndoTimer_queuedAndRead(t *testing.T) {
 		if why := h.undo(t, before, after, _morning); why != "" {
 			t.Fatalf("refused: %s", why)
 		}
-		if n := queuedFires(t, h.s, h.bot); n != 0 {
-			t.Errorf("%d fires queued, want 0", n)
+		if n := queuedFires(t, h.s, h.bot); n != 1 {
+			t.Errorf("%d fires queued, want 1", n)
+		}
+		if c, err := h.s.Claim(t.Context(), h.bot, KindTimer); err != nil || c.Timer == nil || c.Timer.Prompt != "Poll Slack." {
+			t.Errorf("claimed %+v, %v; want the fire, with the prompt the undo put back", c.Timer, err)
 		}
 		got, err := h.s.Timer(t.Context(), h.bot, r.ID)
 		if err != nil {
@@ -335,6 +338,25 @@ func TestUndoTimer_queuedAndRead(t *testing.T) {
 			marks["slack"].UnixMilli() != 5000 {
 			t.Errorf("prompt %q, outcome %q at %d, slack read to %d", got.Prompt, got.LastOutcome,
 				got.LastOutcomeAt.UnixMilli(), marks["slack"].UnixMilli())
+		}
+	})
+
+	t.Run("home.15 undoing a resume pauses the routine and drops its queued fire", func(t *testing.T) {
+		t.Parallel()
+		h := newUndoHome(t)
+		r := h.routine(t, "Poll")
+		h.patch(t, r.ID, RoutinePatch{Paused: ptr(true)})
+		before := h.image(t, r.ID)
+		h.patch(t, r.ID, RoutinePatch{Paused: ptr(false), Next: &_morning})
+		after := h.image(t, r.ID)
+		if err := h.s.RunNow(t.Context(), h.bot, r.ID, _morning); err != nil {
+			t.Fatal(err)
+		}
+		if why := h.undo(t, before, after, _morning); why != "" {
+			t.Fatalf("refused: %s", why)
+		}
+		if n := queuedFires(t, h.s, h.bot); n != 0 {
+			t.Errorf("%d fires queued, want 0", n)
 		}
 	})
 }
