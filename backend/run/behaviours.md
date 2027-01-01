@@ -130,6 +130,7 @@ its reason. Model judgement lives with the evals, not here.
 - `sessions.18` Each chat run stores the input, cache read, cache creation and output tokens its model calls used, and its place in its session, from 1.
 - `sessions.19` A resumed run that made a model call and read nothing from the prompt cache writes a warning to `reefd.log`; one that read from it writes none.
 - `sessions.20` A failed chat run stores the token counts its model calls used before it failed, and its place in its session, as a run that committed does.
+- `sessions.21` A message in a resumed session has `[Now: …]`, the time it is sent at in the bot's zone, right before its words: "in 4 minutes" counts from then, not from the chat's first message.
 
 ## Bots
 

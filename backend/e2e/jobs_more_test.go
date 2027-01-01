@@ -604,7 +604,7 @@ func TestJobsMore(t *testing.T) {
 		if len(texts) != 2 || !strings.Contains(texts[0], "Goal: R17 x") {
 			t.Errorf("the resumed request's messages %q, want the job's brief and then the restart", texts)
 		}
-		resumed(t, texts, 2, _restarted+filesRule(c.home, id))
+		resumedJob(t, texts, 2, _restarted+filesRule(c.home, id))
 		equal(t, "the job's commits", gitIn(t, c.repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 	})
 
@@ -728,7 +728,7 @@ func TestJobsMore(t *testing.T) {
 		if len(reqs) != 2 {
 			t.Fatalf("the job made %d model calls, want 2", len(reqs))
 		}
-		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
+		resumedJob(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
 	})
 
 	t.Run("jobs.124 a follow-up that a reefd restart cuts off after it made a tool call is told to go on where it left off, as is one cut off twice", func(t *testing.T) {
@@ -2034,7 +2034,7 @@ func TestJobsMore(t *testing.T) {
 		if len(reqs) != 3 {
 			t.Fatalf("the job made %d model calls, want 3", len(reqs))
 		}
-		resumed(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
+		resumedJob(t, userTexts(t, reqs[1]), 2, "use main\n\n"+_reportRule+filesRule(c.home, id))
 		equal(t, "the owner's messages", strconv.Itoa(c.n), "4")
 	})
 
@@ -2055,7 +2055,7 @@ func TestJobsMore(t *testing.T) {
 		if len(reqs) != 2 {
 			t.Fatalf("the job made %d model calls, want 2", len(reqs))
 		}
-		resumed(t, userTexts(t, reqs[1]), 2, "who wrote it?\n\n"+_exploreRule+filesRule(c.home, id))
+		resumedJob(t, userTexts(t, reqs[1]), 2, "who wrote it?\n\n"+_exploreRule+filesRule(c.home, id))
 		events := jobEvents(t, c.home)
 		if want := []string{id + ":1 " + wakeEnded(id, "done"), id + ":2 " + wakeEnded(id, "done")}; !slices.Equal(events, want) {
 			t.Errorf("job events %q, want %q", events, want)

@@ -24,6 +24,7 @@ import (
 	"reefbot/internal/fakeslack"
 	"reefbot/prompt"
 	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -933,13 +934,12 @@ func assertMessages(t *testing.T, got, want []api.Message) {
 	}
 }
 
-// said is the owner's words in each model call's prompt. A new session's first message has its
-// <known>, recent chat and [Now: …] line before them.
+// said is the owner's words in each model call's prompt, which come after its [Now: …] line.
 func said(prompts []string) []string {
 	out := make([]string, len(prompts))
 	for i, p := range prompts {
 		out[i] = p
-		if _, rest, ok := strings.Cut(p, "\n[Now: "); ok {
+		if _, rest, ok := strings.Cut("\n"+p, "\n[Now: "); ok {
 			_, out[i], _ = strings.Cut(rest, "\n")
 		}
 	}
@@ -1373,12 +1373,12 @@ func (c *coder) results(t *testing.T) []string {
 	return nil
 }
 
-// heard is what the bot's latest model call was told last.
+// heard is what the bot's latest model call was told last, without the time.
 func (c *coder) heard(t *testing.T) string {
 	t.Helper()
 	reqs := c.requests(_bot)
 	texts := userTexts(t, reqs[len(reqs)-1])
-	return texts[len(texts)-1]
+	return _nowLine.ReplaceAllString(texts[len(texts)-1], "")
 }
 
 // jobCalled waits until the job whose goal holds marker has made n model calls and returns them.
@@ -2037,10 +2037,24 @@ func userTexts(t *testing.T, req json.RawMessage) []string {
 	return out
 }
 
+// _nowLine is the time a chat message has right before its words.
+var _nowLine = regexp.MustCompile(`(?m)^\[Now: .*\]\n`)
+
+// resumed holds the chat session's message n to said, without its one [Now: …] line.
 func resumed(t *testing.T, texts []string, n int, said string) {
 	t.Helper()
+	if len(texts) != n || len(_nowLine.FindAllString(texts[n-1], -1)) != 1 ||
+		_nowLine.ReplaceAllString(texts[n-1], "") != said {
+		t.Errorf("want a resumed session's message %d %q with its [Now: …] line, got %d messages: %q",
+			n, said, len(texts), texts)
+	}
+}
+
+// resumedJob holds the job session's message n to said: a job isn't told the time.
+func resumedJob(t *testing.T, texts []string, n int, said string) {
+	t.Helper()
 	if len(texts) != n || texts[n-1] != said {
-		t.Errorf("want a resumed session's message %d %q, got %d messages: %q", n, said, len(texts), texts)
+		t.Errorf("want a resumed job's message %d %q, got %d messages: %q", n, said, len(texts), texts)
 	}
 }
 
