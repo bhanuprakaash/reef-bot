@@ -71,7 +71,7 @@ func (h *undoHome) image(t *testing.T, id int64) (out string) {
 }
 
 // undo restarts the store first: an Undo comes from what was kept, whenever the owner clicks it.
-// The next slot of every schedule here is _tomorrowNine.
+// The bot keeps its zone: the next slot of every schedule here is _nine, then _tomorrowNine.
 func (h *undoHome) undo(t *testing.T, before, after string, now time.Time) (why string) {
 	t.Helper()
 	h.restart(t)
@@ -79,6 +79,9 @@ func (h *undoHome) undo(t *testing.T, before, after string, now time.Time) (why 
 		why, err = undoTimer(ctx, tx, h.bot, before, after, now, func(schedule string) (time.Time, error) {
 			if schedule != "daily 09:00" {
 				return time.Time{}, errors.New("next slot asked of " + schedule)
+			}
+			if now.Before(_nine) {
+				return _nine, nil
 			}
 			return _tomorrowNine, nil
 		})
@@ -244,6 +247,46 @@ func TestUndoTimer_routine(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("timers.33 an Undo after a new zone puts a wall-time routine on its next slot there, and every Nm on the slot it had", func(t *testing.T) {
+		t.Parallel()
+		// What the new zone makes the next slot of a wall time.
+		moved := _nine.Add(5 * time.Hour)
+		for _, tt := range []struct {
+			schedule string
+			want     time.Time
+		}{{"daily 09:00", moved}, {"weekdays 09:00", moved}, {"fridays 09:00", moved}, {"every 30m", _nine}} {
+			for _, change := range []func(*undoHome, *testing.T, int64){
+				(*undoHome).remove,
+				func(h *undoHome, t *testing.T, id int64) { h.patch(t, id, RoutinePatch{Paused: ptr(true)}) },
+			} {
+				h := newUndoHome(t)
+				r, err := h.s.CreateRoutine(t.Context(), h.bot, NewRoutine{
+					Name: "Poll", Schedule: tt.schedule, Prompt: "Poll Slack.", Next: _nine})
+				if err != nil {
+					t.Fatal(err)
+				}
+				before := h.image(t, r.ID)
+				change(h, t, r.ID)
+				after := h.image(t, r.ID)
+				h.tx(t, func(ctx context.Context, tx *sql.Tx) error {
+					why, err := undoTimer(ctx, tx, h.bot, before, after, _morning,
+						func(string) (time.Time, error) { return moved, nil })
+					if why != "" {
+						t.Fatalf("refused: %s", why)
+					}
+					return err
+				})
+				got, err := h.s.Routine(t.Context(), h.bot, "Poll")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !got.Next.Equal(tt.want) {
+					t.Errorf("%s: next slot %d, want %d", tt.schedule, got.Next.UnixMilli(), tt.want.UnixMilli())
+				}
+			}
+		}
+	})
 
 	t.Run("home.14 undoing an added routine leaves no row of it", func(t *testing.T) {
 		t.Parallel()
@@ -573,7 +616,8 @@ func TestUndoTimer_openRun(t *testing.T) {
 	undo := func(t *testing.T, h *undoHome, before string) {
 		t.Helper()
 		h.tx(t, func(ctx context.Context, tx *sql.Tx) error {
-			why, err := undoTimer(ctx, tx, h.bot, before, "", _morning, nil)
+			why, err := undoTimer(ctx, tx, h.bot, before, "", _morning,
+				func(string) (time.Time, error) { return _nine, nil })
 			if why != "" {
 				t.Fatalf("refused: %s", why)
 			}

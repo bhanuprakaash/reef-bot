@@ -22,7 +22,7 @@ const _timerColumns = `id, bot_id, kind, name, prompt, schedule, paused, next_ru
 		AND e.not_before IS NULL AND e.source = 'timer' AND e.payload->>'timer' = timers.id),
 	EXISTS (SELECT 1 FROM runs r CROSS JOIN events e WHERE r.bot_id = timers.bot_id AND r.ended_at IS NULL
 		AND e.bot_id = r.bot_id AND e.run_id = r.id AND e.source = 'timer'
-		AND e.payload->>'timer' = timers.id),
+		AND e.payload->>'timer' = timers.id AND e.payload->>'deleted' IS NULL),
 	(SELECT min(e.not_before) FROM events e WHERE e.bot_id = timers.bot_id AND e.source = 'timer'
 		AND e.payload->>'timer' = timers.id AND e.run_id IS NULL)`
 

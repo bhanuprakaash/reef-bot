@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"reefbot/api"
@@ -312,9 +313,11 @@ func dropFollowup(ctx context.Context, tx *sql.Tx, t *timerImage) (why string, e
 	return "", nil
 }
 
-// slot is the next slot to put back. One that has passed would fire at once, so it moves on.
+// slot is the next slot to put back. One that has passed would fire at once, and a wall time's may be
+// from a zone the bot has left, so both are worked out again; every Nm has no zone.
 func (t *timerImage) slot(now time.Time, next func(schedule string) (time.Time, error)) (*int64, error) {
-	if t.Paused || t.NextRunAt == nil || *t.NextRunAt > now.UnixMilli() {
+	if t.Paused || t.NextRunAt == nil ||
+		(*t.NextRunAt > now.UnixMilli() && strings.HasPrefix(t.Schedule, "every ")) {
 		return t.NextRunAt, nil
 	}
 	at, err := next(t.Schedule)

@@ -700,6 +700,33 @@ func TestTimers_running(t *testing.T) {
 			t.Errorf("put back: %+v, %v, want it to run again at 1 ms", ts, err)
 		}
 	})
+
+	t.Run("timers.57 a routine that gets the id of one deleted while it ran is not running", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		n := NewRoutine{Name: "Poll", Schedule: "every 30m", Prompt: "Poll.", Next: time.Now().Add(time.Hour)}
+		old, err := s.CreateRoutine(ctx, bot, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RunNow(ctx, bot, old.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if c, err := s.Claim(ctx, bot, KindTimer); err != nil || c.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v", c, err)
+		}
+		if err := s.DeleteTimer(ctx, bot, old.ID); err != nil {
+			t.Fatal(err)
+		}
+		n.Name = "Digest"
+		made, err := s.CreateRoutine(ctx, bot, n)
+		if err != nil || made.ID != old.ID {
+			t.Fatalf("CreateRoutine = %+v, %v, want the deleted one's id %d", made, err, old.ID)
+		}
+		if made.Running || made.Queued || !made.RetryAt.IsZero() {
+			t.Errorf("%+v, want it not running, queued or waiting", made)
+		}
+	})
 }
 
 func TestDefer_offline(t *testing.T) {
