@@ -92,9 +92,16 @@ func TestLookBack(t *testing.T) {
 
 	t.Run("briefs.31 a quiet run that skipped a source still leaves a brief with just that line", func(t *testing.T) {
 		setMark(t, d.home, standup.ID, time.Now().Add(-10*_day))
-		d.quiet()
+		d.script(d.slack("read_channel", `{"channel_id":"eng"}`))
 		d.run(t, standup.ID)
 		wantLines(t, d.brief(t), "", "Slack had messages from more than 7 days ago; I skipped those.")
+	})
+
+	t.Run("briefs.31 a quiet run that didn't read the source leaves no brief, however old its bookmark", func(t *testing.T) {
+		setMark(t, d.home, standup.ID, time.Now().Add(-10*_day))
+		d.quiet()
+		d.run(t, standup.ID)
+		d.noBrief(t)
 	})
 }
 

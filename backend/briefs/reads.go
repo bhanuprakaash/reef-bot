@@ -29,7 +29,7 @@ var (
 	// It is matched at the start, so a channel named timeout-alerts can't pass for one.
 	_answer = regexp.MustCompile(`^(execution_failed: )?(channel_not_found|not_in_channel|thread_not_found)`)
 	// _reading are the tools that read messages; slack_search_channels reads none.
-	_reading = regexp.MustCompile(`^slack_(read_channel|read_thread|search_public)$`)
+	_reading = regexp.MustCompile(`^slack_(read_channel|read_thread|search_public(_and_private)?)$`)
 	// _channel is the channel a read_channel result names in its header line, "Channel: #eng (C0ENG)",
 	// as connections.Names reads it: a feature can't import that package. A channel mentioned in a
 	// message's text can't add one: it is not at the start of a line.
@@ -170,12 +170,13 @@ func (r *Reads) readBack(source string) []string {
 	return done
 }
 
-// Skipped are the sources whose bookmark is older than a run reads back, so that the older part
-// goes unread.
+// Skipped are the sources the run read whose bookmark is older than a run reads back, so that the
+// older part goes unread. Not one it didn't read: no read ever moves the bookmark of a routine about
+// something else, and each of its runs would say so.
 func (r *Reads) Skipped() []string {
 	var skipped []string
 	for _, s := range r.sources {
-		if mark, ok := r.marks[s]; ok && mark.Before(r.started.Add(-store.LookBack)) {
+		if mark, ok := r.marks[s]; ok && r.read[s] && mark.Before(r.started.Add(-store.LookBack)) {
 			skipped = append(skipped, s)
 		}
 	}
