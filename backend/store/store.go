@@ -1482,10 +1482,14 @@ func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, 
 	return out, nil
 }
 
-// Found is an exchange a search of the chat gives, and when it was posted.
+// Found is an exchange a search of the chat gives, and when it was posted. Tainted is wider than
+// Outside: a run that read only ReadChat counts too, since a search reaches the whole chat and the
+// run's reply may repeat an outside text's words long after the exchange they came from is out of
+// sight, and so does one from before runs.reads.
 type Found struct {
 	Exchange
-	At time.Time
+	At      time.Time
+	Tainted bool
 }
 
 // SearchChat returns up to n of the bot's exchanges that hold any of words, in any case: those with
@@ -1530,7 +1534,8 @@ func (s *Store) newest(ctx context.Context, botID int64, n int) ([]Found, error)
 			CASE reply WHEN '' THEN '' ELSE char(10) || char(10) END || 'I asked: ' || q.question ||
 			' (' || (SELECT group_concat(value, ' / ') FROM json_each(q.options)) || ')'
 			FROM questions q WHERE q.run_id = outbox.run_id), ''), label, COALESCE(brief->>'kind', ''),
-			`+_outside+`, created_at
+			`+_outside+`, created_at, brief->>'closed' IS NOT NULL OR
+			COALESCE((SELECT reads FROM runs WHERE id = outbox.run_id), '') != '[]'
 		FROM outbox WHERE bot_id = ? AND CASE WHEN brief IS NULL THEN prompt != '' ELSE `+_asTold+` != '' END
 		ORDER BY id DESC LIMIT ?`, botID, n)
 	if err != nil {
@@ -1542,7 +1547,7 @@ func (s *Store) newest(ctx context.Context, botID int64, n int) ([]Found, error)
 		var e Found
 		var name, kind string
 		var at int64
-		if err := rows.Scan(&e.Say, &e.Reply, &name, &kind, &e.Outside, &at); err != nil {
+		if err := rows.Scan(&e.Say, &e.Reply, &name, &kind, &e.Outside, &at, &e.Tainted); err != nil {
 			return nil, fmt.Errorf("scan exchange: %w", err)
 		}
 		if kind != "" {

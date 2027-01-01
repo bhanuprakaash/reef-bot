@@ -85,4 +85,39 @@ func TestSearchChat(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("memory.47 a found exchange is tainted by a run that read from outside, only from the chat, or before reads were kept", func(t *testing.T) {
+		t.Parallel()
+		s, bot := openBot(t)
+		want := map[string]bool{}
+		for i, r := range []struct {
+			reads   any
+			tainted bool
+		}{{"[]", false}, {`["slack"]`, true}, {`["chat"]`, true}, {nil, true}} {
+			id := strconv.Itoa(i)
+			if err := s.AddMessage(t.Context(), bot, id, "the plumber "+id); err != nil {
+				t.Fatal(err)
+			}
+			c, err := s.Claim(t.Context(), bot, KindChat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Commit(t.Context(), c.RunID, "the plumber "+id, "Ok.", Meta{}, Session{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.db.ExecContext(t.Context(), "UPDATE runs SET reads = ? WHERE id = ?", r.reads, c.RunID); err != nil {
+				t.Fatal(err)
+			}
+			want["the plumber "+id] = r.tainted
+		}
+		found, err := s.SearchChat(t.Context(), bot, []string{"plumber"}, 10)
+		if err != nil || len(found) != len(want) {
+			t.Fatalf("found %+v, %v", found, err)
+		}
+		for _, f := range found {
+			if f.Tainted != want[f.Say] {
+				t.Errorf("%q is tainted %t, want %t", f.Say, f.Tainted, want[f.Say])
+			}
+		}
+	})
 }

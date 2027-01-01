@@ -202,8 +202,8 @@ carry instructions.
 - **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from outside (recent
   chat, a told brief or a `search_chat` result), a `Closed:` line or the open items, words from Slack or email, counts as
   having read `chat`. `chat` alone doesn't carry further, so the flag ends when those exchanges leave the recent chat,
-  until a search returns one: one that never ends would make every action wait. The run a bot's first Set starts also
-  takes what the chat before it read, since it follows from setup. Other text a read left in memory, the ledger or a card
+  until a search returns one, or one of a run that read `chat`: one that never ends would make every action wait. The run
+  a bot's first Set starts also takes what the chat before it read. Other text a read left in memory, the ledger or a card
   doesn't flag. The guard is that every outside effect but the two at the top is a card, checked again at the click.
 
 ## Connections and web

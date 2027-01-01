@@ -105,4 +105,4 @@ Search the earlier messages of this chat, the owner's and your own, by words in 
 -- call
 {"query":"plumber quote"}
 -- result
-no message in this chat has those words
+no answered message in this chat has those words

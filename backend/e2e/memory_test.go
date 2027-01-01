@@ -39,7 +39,11 @@ func TestMemory(t *testing.T) {
 		if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {
 			t.Fatalf("set owner: %d", res.StatusCode)
 		}
-		seedChat(t, home, r.bot, 6)
+		seedChat(t, home, r.bot, 13)
+		if _, err := openDB(t, home).Exec("UPDATE outbox SET reply = ? WHERE prompt = 'm2'",
+			strings.Repeat("é", 2000)+" the walrus costs 900 "+strings.Repeat("é", 2000)); err != nil {
+			t.Fatal(err)
+		}
 		at := time.Now().Add(-48 * time.Hour)
 		said := "ugh, the plumber quoted 14,500 for the kitchen tap. feels steep, right?"
 		if _, err := openDB(t, home).Exec("UPDATE outbox SET prompt = ?, reply = ?, created_at = ? WHERE prompt = 'm1'",
@@ -47,13 +51,20 @@ func TestMemory(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		got := newTalk(t, r, fake).say(t, searchChat("the Plumber tap?"), searchChat("landlord"), searchChat("a, of the"))
+		got := newTalk(t, r, fake).say(t, searchChat("the Plumber’s tap?"), searchChat("what did I say about the landlord"),
+			searchChat("a, of the"), searchChat("walrus"), searchChat("answer"))
 		if first := string(fake.Requests()[0]); strings.Contains(first, "14,500") {
 			t.Fatalf("the exchange is in the recent chat, so the search proves nothing: %s", first)
 		}
 		equal(t, "found", got[0], "["+botTime(at)+"]\nSam: "+said+"\nYou: "+strings.Repeat("é", 1500)+"…")
-		equal(t, "no match", got[1], "no message in this chat has those words")
+		equal(t, "no match", got[1], "no answered message in this chat has those words")
 		equal(t, "no words", got[2], "give a few key words to search for, e.g. plumber quote tap")
+		if !strings.Contains(got[3], "\nYou: …") || !strings.Contains(got[3], "the walrus costs 900") || len([]rune(got[3])) > 1700 {
+			t.Errorf("a long reply isn't cut around its match: %q", got[3])
+		}
+		if n := strings.Count(got[4], "\nYou: "); n != 10 {
+			t.Errorf("a search gave %d exchanges, want 10", n)
+		}
 		var notices int
 		if err := openDB(t, home).QueryRow("SELECT count(*) FROM notices").Scan(&notices); err != nil || notices != 0 {
 			t.Errorf("a search left %d notices, %v", notices, err)
