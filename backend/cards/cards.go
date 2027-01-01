@@ -151,20 +151,23 @@ func Propose(ctx context.Context, st *store.Store, run int64, owner, slackUser s
 		return deny("This message was already proposed: " + described(owner, c) +
 			". Don't propose it again."), nil
 	}
-	return deny(held(api.CardSend, nil, nil)), nil
+	return deny(held(api.CardSend, c.Replaces, nil, nil)), nil
 }
 
 // held is what the model reads of a call that made a card: it waits for the owner's answer, which
-// the model can't see. read is what the session read from outside when the card waits only because
-// of it, in store.ReadKinds order. off are the sources a persona's job uses that are off.
-func held(kind string, read store.Reads, off []string) string {
+// the model can't see. replaced says the card ended an older pending one: without it the bot tells the
+// owner to discard a card that is already gone. read is what the session read from outside when the
+// card waits only because of it, in store.ReadKinds order. off are the sources a persona's job uses
+// that are off.
+func held(kind string, replaced bool, read store.Reads, off []string) string {
 	out, _ := json.Marshal(struct {
 		Status         string   `json:"status"`
 		Action         string   `json:"action"`
 		VisibleToOwner bool     `json:"visible_to_owner"`
+		Replaced       bool     `json:"replaced_older_card,omitempty"`
 		Read           []string `json:"read,omitempty"`
 		Off            []string `json:"off,omitempty"`
-	}{"pending_approval", kind, true, read, off})
+	}{"pending_approval", kind, true, replaced, read, off})
 	return string(out)
 }
 

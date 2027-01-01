@@ -383,6 +383,22 @@ func TestCards(t *testing.T) {
 		}
 	})
 
+	t.Run("cards.80 the bot is told when its new send card replaced an older one, and not when it stands beside one", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		for _, tt := range []struct{ name, give, want string }{
+			{"the first", `{"channel":"eng","to":"Eng team","text":"2pm works"}`, _notSent},
+			{"a changed one", `{"channel":"eng","to":"Eng team","text":"3pm works"}`,
+				`{"status":"pending_approval","action":"send","visible_to_owner":true,"replaced_older_card":true}`},
+			{"one to another thread", `{"channel":"eng","to":"Eng team","text":"3pm works","reply_to":"1796115600.000100"}`, _notSent},
+		} {
+			d.propose(t, sendCall(tt.give))
+			if got := d.results(t); len(got) == 0 || got[len(got)-1] != tt.want {
+				t.Errorf("%s: the bot was told %q, want %q last", tt.name, got, tt.want)
+			}
+		}
+	})
+
 	t.Run("cards.17 a send without who it goes to is refused and makes no card", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

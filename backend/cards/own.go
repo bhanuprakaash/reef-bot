@@ -193,7 +193,7 @@ func propose(ctx context.Context, st *store.Store, run int64, owner string, n st
 		return deny("This was already proposed: " + described(owner, c) +
 			". Don't propose it again."), c, nil
 	}
-	return deny(held(n.Kind, say.read, say.off)), c, nil
+	return deny(held(n.Kind, false, say.read, say.off)), c, nil
 }
 
 // sameKey is what two equal proposals share: the kind and their texts, whitespace aside.

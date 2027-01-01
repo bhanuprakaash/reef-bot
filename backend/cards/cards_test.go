@@ -36,7 +36,7 @@ func TestHeld(t *testing.T) {
 				read = read.With(source)
 			}
 			want := `{"status":"pending_approval","action":"persona","visible_to_owner":true,"read":` + tt.want + `}`
-			if got := held(api.CardPersona, read, nil); got != want {
+			if got := held(api.CardPersona, false, read, nil); got != want {
 				t.Errorf("held(persona, %v) = %s, want %s", read, got, want)
 			}
 		})
@@ -69,7 +69,7 @@ func TestPropose(t *testing.T) {
 		want := func(kind, read string) string {
 			return `{"status":"pending_approval","action":"` + kind + `","visible_to_owner":true` + read + `}`
 		}
-		if got := held(api.CardSend, nil, nil); got != want("send", "") {
+		if got := held(api.CardSend, false, nil, nil); got != want("send", "") {
 			t.Errorf("held(send) = %s, want %s", got, want("send", ""))
 		}
 		for _, tt := range []struct {

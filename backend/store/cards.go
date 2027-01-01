@@ -50,6 +50,7 @@ type Card struct {
 	Updated   time.Time // when it last changed state; At while pending
 	Applied   bool      // it applies without a click, and can be undone once done
 	Undone    bool
+	Replaces  bool // set only by AddCard: the new card ended an older pending one
 }
 
 // NewCard is a card a run proposes.
@@ -103,8 +104,9 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 			c, existing = found[0], true
 			return nil
 		}
+		var old []Card
 		if n.Replaces {
-			old, err := cards(ctx, tx, `WHERE c.bot_id = ? AND c.kind = ? AND c.state = 'pending'
+			old, err = cards(ctx, tx, `WHERE c.bot_id = ? AND c.kind = ? AND c.state = 'pending'
 				AND ltrim(c.channel, '#') = ltrim(?, '#') AND c.reply_to = ?`,
 				bot, n.Kind, n.Channel, n.ReplyTo)
 			if err != nil {
@@ -144,6 +146,7 @@ func (s *Store) AddCard(ctx context.Context, runID int64, n NewCard,
 			return err
 		}
 		c = made[0]
+		c.Replaces = len(old) > 0
 		return nil
 	})
 	return c, existing, err
