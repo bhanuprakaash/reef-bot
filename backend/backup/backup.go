@@ -8,16 +8,23 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"reefbot/store"
 )
 
-const _keep = 7
+const (
+	_keep = 7
+	// _spare is what a copy leaves free: a full disk fails reefd's own writes, which ends it, and its
+	// next start would copy again.
+	_spare = 1e9
+)
 
 // _leftOut are the home's entries a copy does without. Naming what is left out, not what is copied,
 // puts a folder added later in the copy. The database goes in through the store.
@@ -28,11 +35,12 @@ type Backups struct {
 	home string
 	st   *store.Store
 	log  *slog.Logger
+	free func(dir string) (uint64, error) // the bytes free on the disk dir is on
 }
 
 // New is the daily copies of home, whose database st holds open.
 func New(home string, st *store.Store, log *slog.Logger) *Backups {
-	return &Backups{home: home, st: st, log: log}
+	return &Backups{home: home, st: st, log: log, free: freeSpace}
 }
 
 // Run makes the day's copy now if there is none, then looks again every hour until ctx is done.
@@ -78,31 +86,93 @@ func (b *Backups) Daily(ctx context.Context, now time.Time) error {
 }
 
 func (b *Backups) copyTo(ctx context.Context, dst string) error {
+	entries, err := os.ReadDir(b.home)
+	if err != nil {
+		return fmt.Errorf("list home: %w", err)
+	}
+	var kept []string
+	for _, e := range entries {
+		if !slices.Contains(_leftOut, e.Name()) {
+			kept = append(kept, e.Name())
+		}
+	}
+	sized := []string{filepath.Join(b.home, "reef.db"), filepath.Join(b.home, "reef.db-wal")}
+	for _, name := range kept {
+		sized = append(sized, filepath.Join(b.home, name))
+	}
+	if err := b.room(sized); err != nil {
+		return err
+	}
 	if err := os.Mkdir(dst, 0o700); err != nil {
 		return fmt.Errorf("create copy: %w", err)
 	}
 	if err := b.st.CopyTo(ctx, filepath.Join(dst, "reef.db")); err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(b.home)
-	if err != nil {
-		return fmt.Errorf("list home: %w", err)
-	}
-	for _, e := range entries {
-		if slices.Contains(_leftOut, e.Name()) {
-			continue
-		}
-		if err := copyTree(ctx, filepath.Join(b.home, e.Name()), filepath.Join(dst, e.Name())); err != nil {
-			return fmt.Errorf("copy %s: %w", e.Name(), err)
+	for _, name := range kept {
+		if err := copyTree(ctx, filepath.Join(b.home, name), filepath.Join(dst, name)); err != nil {
+			return fmt.Errorf("copy %s: %w", name, err)
 		}
 	}
 	return nil
 }
 
+// noRoomError is the bytes that must be free for a copy there is no room for.
+type noRoomError uint64
+
+func (n noRoomError) Error() string {
+	return fmt.Sprintf("Not enough free disk space to copy your data: %.1f GB must be free.",
+		math.Ceil(float64(n)/1e8)/10)
+}
+
+// room fails unless the home's disk has space for the files at and under paths, and _spare more.
+func (b *Backups) room(paths []string) error {
+	need := uint64(_spare)
+	for _, path := range paths {
+		err := filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				var info fs.FileInfo
+				if info, err = d.Info(); err == nil {
+					need += uint64(info.Size())
+				}
+			}
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("size of copy: %w", err)
+		}
+	}
+	free, err := b.free(b.home)
+	if err != nil {
+		return fmt.Errorf("free space: %w", err)
+	}
+	if free < need {
+		return noRoomError(need)
+	}
+	return nil
+}
+
+func freeSpace(dir string) (uint64, error) {
+	var s syscall.Statfs_t
+	if err := syscall.Statfs(dir, &s); err != nil {
+		return 0, err
+	}
+	return s.Bavail * uint64(s.Bsize), nil
+}
+
 // copyTree copies src to dst. Links are copied as links; sockets and other odd files are left out, as
-// is what goes while it is copied, since reefd is at work in the home.
+// is what goes while it is copied, since reefd is at work in the home. A folder named objects goes
+// last: a bot commits to its artifacts meanwhile, and git writes an object before what names it.
 func copyTree(ctx context.Context, src, dst string) error {
-	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+	var objects []string
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && path != src && d.IsDir() && d.Name() == "objects" {
+			objects = append(objects, path)
+			return fs.SkipDir
+		}
 		if err == nil {
 			err = copyEntry(ctx, path, dst+strings.TrimPrefix(path, src), d.Type())
 		}
@@ -111,6 +181,12 @@ func copyTree(ctx context.Context, src, dst string) error {
 		}
 		return err
 	})
+	for _, path := range objects {
+		if err == nil {
+			err = copyTree(ctx, path, dst+strings.TrimPrefix(path, src))
+		}
+	}
+	return err
 }
 
 func copyEntry(ctx context.Context, src, dst string, kind fs.FileMode) error {

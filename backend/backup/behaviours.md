@@ -11,3 +11,5 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `backup.7` A quit in the middle of a copy ends it there and leaves no copy.
 - `backup.8` A message sent while a big database is copied is saved without waiting for the copy.
 - `backup.9` A started `reefd` makes the day's copy, and a `reefd` started on the copy shows the chat and the memory.
+- `backup.10` A copy that would leave less than 1 GB free, counting the database and the files, is not made, and says how much must be free.
+- `backup.11` A commit a bot makes while its artifacts are copied leaves the copied repo whole: nothing in it names a missing object.

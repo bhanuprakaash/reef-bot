@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"syscall"
@@ -86,6 +87,30 @@ func database(t *testing.T, path string) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+// during calls do each time the copy looks whether it may go on, which it does between the pieces of
+// the files it copies.
+type during struct {
+	context.Context
+	do func()
+}
+
+func (d during) Err() error {
+	d.do()
+	return d.Context.Err()
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", append([]string{"-C", dir, "-c", "user.name=Reef",
+		"-c", "user.email=reef@localhost"}, args...)...)
+	// Fixed dates give fixed object names, so the new ones fall in the same folders each time.
+	cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_DATE=2026-12-10T12:00:00Z", "GIT_COMMITTER_DATE=2026-12-10T12:00:00Z")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %q: %v: %s", args, err, out)
+	}
 }
 
 func TestBackups(t *testing.T) {
@@ -341,5 +366,64 @@ func TestBackups(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
+	})
+
+	t.Run("backup.10 a copy that would leave under 1 GB free is not made, and says what must be free", func(t *testing.T) {
+		t.Parallel()
+		for what, fill := range map[string]func(home string){
+			"a 5 MB file": func(home string) { write(t, filepath.Join(home, "memory/big"), string(make([]byte, 5<<20))) },
+			"a 5 MB database": func(home string) {
+				_, err := database(t, filepath.Join(home, "reef.db")).Exec("CREATE TABLE filler AS SELECT zeroblob(5 << 20)")
+				if err != nil {
+					t.Fatal(err)
+				}
+			},
+		} {
+			home, _, b := open(t)
+			fill(home)
+			b.SetFree(1_004_000_000)
+
+			err := b.Daily(t.Context(), _noon)
+
+			want := "Not enough free disk space to copy your data: 1.1 GB must be free."
+			if err == nil || err.Error() != want {
+				t.Fatalf("%s: the copy ended with %v, want %q", what, err, want)
+			}
+			if got := names(t, filepath.Join(home, "backups/daily")); len(got) != 0 {
+				t.Errorf("%s: left %q", what, got)
+			}
+			b.SetFree(1_100_000_000)
+			daily(t, b, _noon)
+		}
+	})
+
+	t.Run("backup.11 a commit made while the artifacts are copied leaves the copy whole", func(t *testing.T) {
+		t.Parallel()
+		home, _, b := open(t)
+		repo := filepath.Join(home, "bots/1/artifacts")
+		write(t, filepath.Join(repo, "plan.md"), "# Plan\n")
+		git(t, repo, "init", "-q")
+		git(t, repo, "add", "plan.md")
+		git(t, repo, "commit", "-qm", "plan")
+		copied := filepath.Join(home, "backups/daily/2026-12-10.tmp/bots/1/artifacts")
+		committed := false
+		ctx := during{t.Context(), func() {
+			// The first time the copy is in the middle of the repo's objects.
+			if _, err := os.Stat(filepath.Join(copied, ".git/objects")); committed || err != nil {
+				return
+			}
+			committed = true
+			write(t, filepath.Join(repo, "plan.md"), "# Plan, again\n")
+			git(t, repo, "commit", "-qam", "again")
+		}}
+
+		if err := b.Daily(ctx, _noon); err != nil {
+			t.Fatal(err)
+		}
+
+		if !committed {
+			t.Fatal("no commit was made while the copy ran")
+		}
+		git(t, filepath.Join(home, "backups/daily/2026-12-10/bots/1/artifacts"), "fsck")
 	})
 }
