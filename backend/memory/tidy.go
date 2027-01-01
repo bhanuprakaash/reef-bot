@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -456,11 +457,16 @@ func (m *Memory) rollDone(botID int64, now time.Time, loc *time.Location) error 
 // MeRepeats is me.md's exact repeated lines as one change for a card: old is the file under its
 // first line, text the same without the repeats. ok is false when there are none. Code can't write
 // the owner's file, and edit_memory can't name one of two equal lines.
-func (m *Memory) MeRepeats(botID int64) (old, text string, ok bool, err error) {
+// The lines of asked all stay. Only the bot whose tidy holds me.md gets a change, so tidies that run at
+// once don't each make the card.
+func (m *Memory) MeRepeats(botID int64, asked map[string]bool) (old, text string, ok bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
 		return "", "", false, err
+	}
+	if m.held["me.md"] != botID {
+		return "", "", false, nil
 	}
 	path, _, _ := m.file(botID, "me.md")
 	body, err := readFile(path)
@@ -472,11 +478,38 @@ func (m *Memory) MeRepeats(botID int64) (old, text string, ok bool, err error) {
 		return "", "", false, nil
 	}
 	lines := strings.Split(rest, "\n")
-	kept := withoutRepeats(lines)
+	marked := slices.Clone(lines)
+	for i, l := range marked {
+		if asked[l] {
+			marked[i] = l + "\x00" + strconv.Itoa(i) // equal to no other line, so it stays
+		}
+	}
+	kept := withoutRepeats(marked)
 	if len(kept) == len(lines) {
 		return "", "", false, nil
 	}
+	for i := range kept {
+		kept[i], _, _ = strings.Cut(kept[i], "\x00")
+	}
 	return strings.Join(lines, "\n"), strings.Join(kept, "\n"), true, nil
+}
+
+// DroppedRepeats is the lines old has more than once and text has fewer times.
+func DroppedRepeats(old, text string) []string {
+	was, now := map[string]int{}, map[string]int{}
+	for _, l := range strings.Split(old, "\n") {
+		was[l]++
+	}
+	for _, l := range strings.Split(text, "\n") {
+		now[l]++
+	}
+	var out []string
+	for l, n := range was {
+		if n > 1 && now[l] < n {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // ClearDeleted removes the folders in deleted/ that Retire made more than 30 days before now, by

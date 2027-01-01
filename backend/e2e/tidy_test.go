@@ -697,6 +697,75 @@ func TestTidyClaim(t *testing.T) {
 	})
 }
 
+func TestTidyRepeats(t *testing.T) {
+	t.Parallel()
+	t.Run("memory.45 with three bots, repeats in me.md make one card in all, and no bot proposes a declined one again", func(t *testing.T) {
+		b := newTidyBot(t)
+		bots := []int64{b.r.bot, b.r.create(t, "Second"), b.r.create(t, "Third")}
+		const (
+			ist   = "- Sam wants times in IST.\n"
+			short = "- Sam likes short replies.\n"
+			prs   = "- Sam reviews PRs in the morning.\n"
+		)
+		writeFile(t, b.shared("people.md"), _peopleHead)
+		for _, bot := range bots {
+			other := *b
+			other.r = b.r.as(bot)
+			writeFile(t, other.own("loops.md"), _loopsHead)
+			writeFile(t, other.own("done.md"), _doneHead)
+			other.tidied(t, "loops.md", "done.md")
+		}
+		// night is every bot's tidy due at once, over me.md with these lines; reefd runs on after it.
+		night := func(lines string) {
+			t.Helper()
+			b.sleep(t)
+			writeFile(t, b.shared("me.md"), _meHead+lines)
+			b.tidied(t, "me.md", "people.md")
+			b.nights++
+			for _, bot := range bots {
+				timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", bot)
+				setNext(t, b.home, timer, b.base.Add(-time.Duration(b.nights)*time.Minute))
+			}
+			b.r = start(t, b.home, b.fake)
+			timerRunsEnded(t, b.home, b.fake, b.nights*len(bots))
+		}
+		cards := func() int64 { return number(t, b.home, "SELECT count(*) FROM cards") }
+
+		night(ist + ist)
+		if n := cards(); n != 1 {
+			t.Fatalf("%d cards after a night, want one in all", n)
+		}
+		night(ist + ist + prs)
+		if n := cards(); n != 1 {
+			t.Fatalf("%d cards after a line was added while the card waits, want the one", n)
+		}
+
+		bot := number(t, b.home, "SELECT bot_id FROM cards")
+		res := request(t, b.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", b.r.url, bot,
+			number(t, b.home, "SELECT id FROM cards")), `{"accept":false}`)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("discard: %d", res.StatusCode)
+		}
+		night(ist + ist + prs + "- Sam is in Pune.\n")
+		if n := cards(); n != 1 {
+			t.Fatalf("%d cards after a discard and another line, want the discarded one only", n)
+		}
+
+		night(ist + ist + short + short)
+		if n := cards(); n != 2 {
+			t.Fatalf("%d cards after a new repeat, want one more", n)
+		}
+		var text string
+		if err := openDB(t, b.home).QueryRow("SELECT text FROM cards WHERE state = 'pending'").Scan(&text); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the new card's text", text, strings.TrimSuffix(ist+ist+short, "\n"))
+		if n := len(b.fake.Requests()); n != 0 {
+			t.Errorf("%d model calls, want none", n)
+		}
+	})
+}
+
 func cmpOr(a, b string) string {
 	if a != "" {
 		return a

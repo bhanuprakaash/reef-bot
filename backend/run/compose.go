@@ -1072,7 +1072,7 @@ func tidying(c store.Claim) bool {
 }
 
 // tidy is the nightly memory tidy: the files that changed since the last one are claimed, the code
-// pass and the roll of done.md run, repeats in me.md become a card, deleted bots' folders older
+// pass and the roll of done.md run, new repeats in me.md become a card, deleted bots' folders older
 // than 30 days go, and the model, with read_memory and edit_memory alone, tidies the claimed files in
 // passes (memory.TidyPasses). Nothing reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
 // happens: a rate-limited tidy is put back until the limit ends, any other failure is not retried. The
@@ -1117,7 +1117,20 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(js
 
 // proposeRepeats makes the card that removes me.md's exact repeated lines, when it has any.
 func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now time.Time) error {
-	old, text, ok, err := wk.memory.MeRepeats(b.id)
+	// A repeat that a card of any bot asks about, or that the owner declined, is left alone.
+	put, err := wk.store.WaitingOrDiscarded(ctx, api.CardMemory)
+	if err != nil {
+		return err
+	}
+	asked := map[string]bool{}
+	for _, card := range put {
+		if ch := cards.MemoryOf(card, card.Text); ch.File == "me.md" {
+			for _, l := range memory.DroppedRepeats(ch.Old, ch.Text) {
+				asked[l] = true
+			}
+		}
+	}
+	old, text, ok, err := wk.memory.MeRepeats(b.id, asked)
 	if err != nil || !ok {
 		return err
 	}
