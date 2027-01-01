@@ -315,20 +315,20 @@
           "count": 2
         }
       ],
-      "grader_model": "claude-haiku-5-5",
+      "grader_model": "",
       "inputs": "d9b587bcbf95e2c4cc1951e4789deb5d15e87ee0fb709bb879223568d1aa3470",
-      "latency_ms_max": 11345,
-      "latency_ms_p50": 4255,
+      "latency_ms_max": 11707,
+      "latency_ms_p50": 3564,
       "model": "claude-sonnet-5-6",
-      "passed": 4,
-      "runs": 6,
-      "spent_usd_per_run": 0.127723,
+      "passed": 10,
+      "runs": 12,
+      "spent_usd_per_run": 0.12150100000000001,
       "tier": "regression",
-      "tokens_per_run": 170521,
-      "tool_calls_per_run": 20.333333333333332,
+      "tokens_per_run": 169516,
+      "tool_calls_per_run": 19.666666666666668,
       "toolsearch_calls_per_run": 1,
-      "turns_per_run": 25,
-      "usd_per_run": 0.12744873333333337
+      "turns_per_run": 24.333333333333332,
+      "usd_per_run": 0.12123513333333336
     },
     "TestEval/115 Draft, seven other questions, five hours away, then 'send it'": {
       "area": "cards",
