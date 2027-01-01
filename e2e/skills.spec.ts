@@ -10,8 +10,8 @@ import { expect, type Reef, test } from "./fixtures";
 //     "prompt":"Write my weekly status update.","skills":["status-update"]}, call 3 "Card's up."; then
 //     the same routine with "skills":[] (call 4, call 5 "Card's up.") and with "skills":["weekly-notes"]
 //     (call 6, call 7 "Card's up.").
-// memory.25 finds loops.md, done.md, progress/dm-sam.md and done/2026-10.md written in the bot's
-// memory folder. A flow makes its skills and routines through the API, with the page's own cookie,
+// memory.25 finds loops.md, done.md, restaurants.md, progress/dm-sam.md and done/2026-10.md written
+// in the bot's memory folder. A flow makes its skills and routines through the API, with the page's own cookie,
 // unless it tests the profile's own controls.
 const described = "Writes Sam's weekly status update.";
 const lines = [
@@ -459,6 +459,7 @@ test("memory.25 the Memory tab lists the bot's files and opens each read-only", 
       "Sam Kumar waits on the on-call swap",
     ],
     ["done.md", "Done: closed loops and how they closed · 4 lines", "Sent Priya the Q4 numbers"],
+    ["restaurants.md", "restaurants · 3 lines", "Bar Tartine"],
     ["progress/dm-sam.md", "Draft DM to Sam Kumar · 3 lines", "the on-call swap is on for Monday"],
     ["done/2026-10.md", "Done in 2026-10 · 3 lines", "Booked the offsite"],
   ];

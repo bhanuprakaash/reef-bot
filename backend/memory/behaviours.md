@@ -18,7 +18,7 @@ lives with the evals, not here.
 - `memory.13` A file name's `.md` suffix is lowercase whatever the model wrote.
 - `memory.14` A notice shows after the message its run answered, also when that message ran behind a newer one.
 - `memory.27` A line that starts with today's date (then `:`, `|` or a space) is saved with one date; another date stays.
-- `memory.28` The snapshot lists a bot's own memory files with what each holds and its line count; `GET /api/bots/{bot}/memory?file=` reads one, and any other name (`me.md`, `people.md`, a path outside, a missing file) is a 400.
+- `memory.28` The snapshot lists every memory file the bot keeps for itself (`loops.md`, `done.md`, its other files by name, progress items, `done/` archives) with what each holds and its line count; `GET /api/bots/{bot}/memory?file=` reads one, and any other name (`me.md`, `people.md`, a path outside, a missing file) is a 400.
 - `memory.38` A save, an edit or a `me.md` card whose new text holds a password or key is refused: nothing is written, no card is made, and the refusal doesn't repeat it.
 - `memory.41` The bot's skills, follow-ups, routines, personas and artifacts refuse a password or key, as memory does: nothing is written and no card is made. One the text already held passes, and the owner's own edits are not checked.
 - `memory.44` A Zoom link with its passcode in it (`?pwd=`) is saved, in memory and in what `memory.41` lists; a password beside it, or in another site's link, is refused.
@@ -48,7 +48,7 @@ lives with the evals, not here.
 
 ## Memory tab
 
-- `memory.25` The Memory tab lists the bot's `loops.md`, `done.md`, `progress/` items and `done/` archives, each with what it holds, and opens each in a read-only dialog.
+- `memory.25` The Memory tab lists every file the bot keeps for itself (`loops.md`, `done.md`, any other it made, `progress/` items and `done/` archives), each with what it holds, and opens each in a read-only dialog.
 - `memory.26` A bot's own file opens read-only, saying "The bot keeps this file. Ask it in the chat to change it."; one that can't load says "Couldn't open <name>. Try again."; `me.md` and `people.md` open to edit, saying "Saved as it is, with no card."
 - `memory.42` Undoing a change to a shared memory file puts its lines back to the byte (CRLF, blank lines, a missing last newline), keeps lines changed elsewhere since, and is refused, writing nothing, when its own lines changed since.
 - `memory.43` The texts a refused undo of a memory file shows are the lines the change replaced and the lines it wrote, without the lines around them.

@@ -455,6 +455,7 @@ func uiFixtures() map[string]uiFixture {
 			"done.md":            "# Done: closed loops and how they closed\n\n- 2026-12-02 Sent Priya the Q4 numbers\n- 2026-12-03 Replied to Dana\n",
 			"progress/dm-sam.md": "# Draft DM to Sam Kumar\n\nHi Sam, the on-call swap is on for Monday.\n",
 			"done/2026-10.md":    "# Done in 2026-10\n\n- 2026-10-04 Booked the offsite\n",
+			"restaurants.md":     "# restaurants\n\n- 2026-12-04: Bar Tartine\n",
 		})},
 		// 25 messages and replies, the 24th reply asked a setup question that the 25th message
 		// answered: the question is in the last 40 and an older page is above it.
