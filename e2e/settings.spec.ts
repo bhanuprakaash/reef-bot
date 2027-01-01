@@ -30,7 +30,7 @@ async function settings(page: Page, reef: Reef, section?: string): Promise<Locat
   return dialog;
 }
 
-test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General, Claude, Connections, Reef agent, Shared memory, Usage", async ({
+test("settings.39 Settings is a 1040×760 dialog with icons in its nav: General, Claude, Connections, Reef agent, Shared memory, Usage, Backups", async ({
   page,
   reef,
 }) => {
@@ -40,7 +40,15 @@ test("settings.14 Settings is a 1040×760 dialog with icons in its nav: General,
   expect(box?.height).toBe(760);
   const nav = dialog.getByRole("navigation", { name: "Settings sections" });
   expect((await nav.boundingBox())?.width).toBe(232);
-  const names = ["General", "Claude", "Connections", "Reef agent", "Shared memory", "Usage"];
+  const names = [
+    "General",
+    "Claude",
+    "Connections",
+    "Reef agent",
+    "Shared memory",
+    "Usage",
+    "Backups",
+  ];
   await expect(nav.getByRole("button")).toHaveText(names);
   await expect(nav.getByRole("button").locator("svg")).toHaveCount(names.length);
   await expect(dialog.getByRole("heading", { name: "General", level: 2 })).toBeVisible();

@@ -15,6 +15,10 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const count = (n: number, noun: string) => (n === 0 ? [] : [`${n} ${noun}${n === 1 ? "" : "s"}`]);
 
+// willStop names the work a restart stops: "1 job and 1 run will stop".
+export const willStop = (busy: Busy) =>
+  `${[...count(busy.jobs, "job"), ...count(busy.runs, "run")].join(" and ")} will stop`;
+
 // The app's version. In the app it also says whether a newer one is ready, and installs it.
 export function VersionRow() {
   const update = useUpdate();
@@ -88,10 +92,7 @@ export function VersionRow() {
         >
           <div className="flex min-w-0 flex-1 flex-col">
             <DialogHeader title="Install update" onClose={() => setStopping(undefined)} />
-            <p className="px-5 py-4 text-sm">
-              {[...count(stopping.jobs, "job"), ...count(stopping.runs, "run")].join(" and ")} will
-              stop
-            </p>
+            <p className="px-5 py-4 text-sm">{willStop(stopping)}</p>
             <DialogFooter className="justify-end">
               <Button variant="secondary" className="h-7!" onClick={() => setStopping(undefined)}>
                 Cancel

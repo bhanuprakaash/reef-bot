@@ -378,6 +378,30 @@ func uiFixtures() map[string]uiFixture {
 				created_at, updated_at) VALUES (?, 'routine', 'Every thirty', 'Poll Slack.', 'every 30m', ?, ?, ?)`,
 				r.bot, now-10*60*1000, now, now)
 		}},
+		// A copy from yesterday with one exchange, and one from before a restore two hours ago.
+		"settings.40": {seed: func(t *testing.T, r *reefd) {
+			dayCopy(t, r.home) // this start's copy, of a chat with nothing in it
+			seedChat(t, r.home, r.bot, 1)
+			copyDB(t, r.home, filepath.Join(r.home, "backups", "daily", "2000-01-01"), 24*time.Hour)
+			ago := time.Now().Add(-2 * time.Hour)
+			copyDB(t, r.home, filepath.Join(r.home, "backups", fmt.Sprintf("before-restore-%d", ago.UnixMilli())), 0)
+		}},
+		// A home too big to copy, its only copy one that can't be opened. reefd has quit, so the start
+		// the flow asks for makes its daily copy anew.
+		"settings.41": {seed: func(t *testing.T, r *reefd) {
+			dayCopy(t, r.home)
+			r.quit(t)
+			daily := filepath.Join(r.home, "backups", "daily")
+			if err := os.RemoveAll(daily); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(daily, "2000-01-01", "reef.db"), "no database")
+			big := filepath.Join(r.home, "big")
+			writeFile(t, big, "")
+			if err := os.Truncate(big, 1<<43); err != nil { // sparse
+				t.Fatal(err)
+			}
+		}},
 		"settings.18": {seed: func(t *testing.T, r *reefd) {
 			root := t.TempDir()
 			seedRepo(t, r.home, "payments-api", filepath.Join(root, "payments-api"))
@@ -490,5 +514,21 @@ func uiFixtures() map[string]uiFixture {
 		"settings.13": {hook: func(t *testing.T, r *reefd, _ string) {
 			me(t, r, "A bot wrote this")
 		}},
+	}
+}
+
+// copyDB makes dir a copy of home that holds its database, made age ago.
+func copyDB(t *testing.T, home, dir string, age time.Duration) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(dir, "reef.db")
+	if _, err := openDB(t, home).Exec("VACUUM INTO ?", db); err != nil {
+		t.Fatal(err)
+	}
+	made := time.Now().Add(-age)
+	if err := os.Chtimes(db, made, made); err != nil {
+		t.Fatal(err)
 	}
 }

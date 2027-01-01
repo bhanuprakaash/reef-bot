@@ -7,6 +7,7 @@ export type Reef = {
   release: () => Promise<void>;
   answering: (call: number) => Promise<void>;
   hook: (state?: string) => Promise<void>;
+  restarted: () => Promise<string>;
 };
 
 export const test = base.extend<{ reef: Reef }>({
@@ -39,6 +40,7 @@ export const test = base.extend<{ reef: Reef }>({
         release: () => get(`/${n}/release`),
         answering: (call) => get(`/${n}/answering?call=${call}`),
         hook: (state = "") => get(`/${n}/hook?state=${encodeURIComponent(state)}`),
+        restarted: async () => (await fetch(`${control}/${n}/restarted`)).text(),
       });
 
       const finish = await post("/finish", {

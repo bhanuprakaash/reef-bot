@@ -3,6 +3,7 @@ import type {
   Error as ApiError,
   ArtifactDetail,
   ArtifactPage,
+  Backups,
   Bot,
   Busy,
   Card,
@@ -147,6 +148,14 @@ export async function getUsage(): Promise<Usage> {
 
 export async function getBusy(): Promise<Busy> {
   return (await request("GET", "/api/busy")).json();
+}
+
+export async function getBackups(): Promise<Backups> {
+  return (await request("GET", "/api/backups")).json();
+}
+
+export async function restoreBackup(name: string): Promise<void> {
+  await request("POST", `/api/backups/${encodeURIComponent(name)}/restore`);
 }
 
 export async function firstRun(req: Pick<Owner, "name">): Promise<Bot> {

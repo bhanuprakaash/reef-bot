@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -60,6 +61,8 @@ type uiTest struct {
 	once    sync.Once
 	fake    *fakeapi.Server
 	hook    func(state string)
+	// restarted waits for reefd to exit, starts it again and gives its URL.
+	restarted func() string
 }
 
 type uiEnv struct {
@@ -107,6 +110,11 @@ func newUIRun(t *testing.T) *uiRun {
 	mux.HandleFunc("GET /{n}/hook", func(w http.ResponseWriter, req *http.Request) {
 		if ut := u.test(w, req); ut != nil {
 			ut.hook(req.URL.Query().Get("state"))
+		}
+	})
+	mux.HandleFunc("GET /{n}/restarted", func(w http.ResponseWriter, req *http.Request) {
+		if ut := u.test(w, req); ut != nil {
+			_, _ = io.WriteString(w, ut.restarted())
 		}
 	})
 	mux.HandleFunc("POST /finish", u.finished)

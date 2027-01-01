@@ -38,7 +38,8 @@ import (
 // is in jobsFlows (ui_jobs_test.go): it gets the jobs' repos and replies, and may set a state with
 // reef.hook, which runs its hook. A flow in seededArtifacts (ui_artifacts_test.go) finds those artifacts
 // in the seeded bot's folder. A flow in uiFixtures (ui_fixtures_test.go) has
-// the data and hook its fixture names. Flows run in parallel.
+// the data and hook its fixture names. reef.restarted() starts a reefd that has exited again, as the
+// app does. Flows run in parallel.
 func TestUI(t *testing.T) {
 	// A card flow's model script: the bot proposes a send and says the card is up; more is what the
 	// click's send run says.
@@ -509,7 +510,11 @@ func TestUI(t *testing.T) {
 		{"firstrun.2", nil},
 		{"firstrun.3", nil},
 		{"firstrun.4", nil},
-		{"settings.14", nil},
+		{"settings.39", nil},
+		{"settings.40", func(release chan struct{}) []fakeapi.Reply {
+			return []fakeapi.Reply{{Text: "Never seen.", Pause: release}}
+		}},
+		{"settings.41", nil},
 		{"settings.15", nil},
 		{"settings.16", nil},
 		{"settings.19", nil},
@@ -798,6 +803,13 @@ func TestUI(t *testing.T) {
 			if fx.hook != nil {
 				fx.hook(t, r, state)
 			}
+		}
+		w.restarted = func() string {
+			if err := r.wait(15 * time.Second); err != nil {
+				t.Errorf("reefd before it is started again: %v", err)
+			}
+			r = start(t, home, fake, env[f.id]...)
+			return r.url + "/?token=" + r.token
 		}
 		if !ownerUnset[f.id] {
 			if res := request(t, r.client, http.MethodPut, r.url+"/api/owner", `{"name":"Sam"}`); res.StatusCode != http.StatusNoContent {

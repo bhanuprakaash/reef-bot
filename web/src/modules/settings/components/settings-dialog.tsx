@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { iconButton, row, selectedRow } from "@/components/button";
 import { Icon, type IconName } from "@/components/icons";
 import { Modal } from "@/components/modal";
+import { Backups } from "@/modules/settings/components/backups";
 import { ClaudePage } from "@/modules/settings/components/claude-page";
 import { CodingAgent } from "@/modules/settings/components/coding-agent";
 import { Connections } from "@/modules/settings/components/connections";
@@ -16,6 +17,7 @@ const pages: { name: string; icon: IconName; page: () => ReactNode }[] = [
   { name: "Reef agent", icon: "code", page: () => <CodingAgent /> },
   { name: "Shared memory", icon: "users", page: () => <SharedMemory /> },
   { name: "Usage", icon: "chart", page: () => <Usage /> },
+  { name: "Backups", icon: "clock", page: () => <Backups /> },
 ];
 
 // Settings: a list of pages on the left, the open one on the right. It opens on the page it is
