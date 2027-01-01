@@ -518,11 +518,11 @@ func TestTidyPasses(t *testing.T) {
 		// claude prices the bot's model at about $2 per million input tokens (the limit trips between
 		// 240k and 260k). The edit's reply stays under it and the next one passes it: claude may not
 		// run a tool whose own reply passed the limit.
-		dear := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_edit", Name: "mcp__memory__edit_memory", Input: string(input)},
+		near := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_edit", Name: "mcp__memory__edit_memory", Input: string(input)},
 			Usage: map[string]int{"input_tokens": 200_000}}
 		over := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`},
 			Usage: map[string]int{"input_tokens": 200_000}}
-		b.fake.Queue(dear, over, fakeapi.Reply{Text: "Tidied."})
+		b.fake.Queue(near, over, fakeapi.Reply{Text: "Tidied."})
 		b.wake(t)
 		reqs := b.fake.Requests()
 		if len(reqs) != 3 {
