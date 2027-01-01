@@ -515,3 +515,21 @@ test("cards.46 while a card is sending, Edit and Discard stay in place, disabled
   await reef.release();
   await expect(card(page)).toHaveText(/^Sent to Eng team · \d{1,2}:\d{2}$/);
 });
+
+test("cards.79 a card replaced while the owner edits it keeps their text under its line", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await ask(page);
+  await card(page).getByRole("button", { name: "Edit" }).click();
+  await card(page).getByRole("textbox", { name: "Card text" }).fill("Shipping 4.2, my own words");
+  await page.getByRole("textbox", { name: "Message" }).fill("make it noon");
+  await page.keyboard.press("Enter");
+  await expect(card(page)).toHaveCount(2);
+  await expect(card(page).first()).toHaveText("Replaced by a newer card");
+  await expect(page.getByText("Your edit, not sent")).toBeVisible();
+  await expect(page.getByText("Shipping 4.2, my own words")).toBeVisible();
+  await expect(card(page).last()).toContainText("Shipping 4.2 at noon");
+  await page.screenshot({ path: "test-results/card-edit-replaced.png" });
+});

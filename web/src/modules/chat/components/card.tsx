@@ -658,6 +658,14 @@ function Card({
             </button>
           )}
         </div>
+        {card.state === CardReplaced && edit !== undefined && edit !== shown && (
+          <div className="flex w-110 max-w-full flex-col gap-1 self-center">
+            <small className="text-meta text-ink-3">Your edit, not sent</small>
+            <p className="whitespace-pre-wrap text-body text-ink-2 select-text [overflow-wrap:anywhere]">
+              {edit}
+            </p>
+          </div>
+        )}
         {needs && <div className="w-110 max-w-full self-center empty:hidden">{needs}</div>}
         {redraft.error && (
           <small role="alert" className="self-center text-ui text-del">

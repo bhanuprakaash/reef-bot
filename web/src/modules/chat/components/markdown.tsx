@@ -52,9 +52,10 @@ export function BotText({ text }: { text: string }) {
             />
           ),
           hr: ({ node: _, ...props }) => <hr className="my-1 border-line-2" {...props} />,
+          // flex-none: a long line's scrollbar takes its height from the last line in WebKit otherwise.
           pre: ({ node: _, ...props }) => (
             <pre
-              className="overflow-x-auto rounded-lg bg-s0 px-3 py-2 font-mono text-code [&_code]:bg-transparent [&_code]:p-0"
+              className="flex-none overflow-x-auto rounded-lg bg-s0 px-3 py-2 font-mono text-code [&_code]:bg-transparent [&_code]:p-0"
               {...props}
             />
           ),
