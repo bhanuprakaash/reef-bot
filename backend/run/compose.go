@@ -66,7 +66,7 @@ func (ruleError) Is(target error) bool { return target == ErrInvalid }
 
 // tools returns the tools of the claimed run: memory and progress, set_persona, the skill tools, the
 // timer tools, the connectors of the bot's connections, a send card tool for a bot with Slack, the
-// job tools for a bot whose Coding isn't off or whose Web is on, in a timer run notify_owner, and
+// job tools for a bot whose Coding isn't off or whose Web is on, the owner tools of its kind of run, and
 // the built-in tools for its artifacts and ToolSearch, with WebSearch for a bot with Web on.
 func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 	t := toolset{servers: append(memoryServers(c), timers.Servers()...), lands: &jobs.Landings{}}
@@ -91,6 +91,8 @@ func (wk *Worker) tools(ctx context.Context, c store.Claim) (toolset, error) {
 		t.staged = briefs.NewStaged(open)
 		t.reads = briefs.NewReads(briefs.Sources(c.Connections), marks, c.Started)
 		t.blocks = timerBlocks(c, marks, open)
+	} else {
+		t.servers = append(t.servers, briefs.ChatServers(c.Owner)...)
 	}
 	wk.setWorked(wk.conn.Statuses()) // before ForRun, which may find a sign-in lost
 	conn := wk.conn.ForRun(ctx, c.Connections)
@@ -861,7 +863,17 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 			return res
 		}
 		if p.Server == briefs.Server {
-			return t.staged.Call(c.Owner, p)
+			if t.staged != nil {
+				return t.staged.Call(c.Owner, p)
+			}
+			res, closed, err := briefs.Close(context.WithoutCancel(ctx), wk.store, b.id, c.Timezone, p.Input)
+			if err != nil {
+				wk.log.Warn("item not closed", "bot", b.id, "run", c.RunID, "err", err)
+			}
+			if closed != "" {
+				wk.notice(ctx, b, c.RunID, p.Tool, closed)
+			}
+			return res
 		}
 		if p.Server == timers.Server {
 			res, cancelled, err := timers.Call(context.WithoutCancel(ctx), wk.store, b.id, c, p)
@@ -974,7 +986,7 @@ func (wk *Worker) commit(ctx context.Context, c store.Claim, events string, res 
 	if told.Reply == "" && len(failed) == 0 && len(skipped) == 0 {
 		told.Quiet = true
 	}
-	wrote := store.Wrote{Items: t.staged.Items, Resolved: t.staged.Resolved, Reads: outside}
+	wrote := store.Wrote{Items: t.staged.Items, Reads: outside}
 	if c.Timer.Kind == api.TimerRoutine {
 		wrote.Sources, wrote.Moved = briefs.Sources(c.Connections), read
 	}

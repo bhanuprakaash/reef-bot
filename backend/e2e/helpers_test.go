@@ -2360,6 +2360,11 @@ func (b *tidyBot) nothingInChat(t *testing.T, snap api.Snapshot) {
 const _howToReach = " isn't in the chat: call notify_owner only when there is something worth telling " +
 	"them; if nothing changed, finish without calling it.]\n"
 
+// _howToReachDaily is the same of a daily or weekly routine, which says when nothing is new.
+const _howToReachDaily = " isn't in the chat: tell them what's worth telling with notify_owner; if nothing " +
+	"changed, tell them that in one short line, e.g. \"Nothing new in Slack.\" Only when the task below is to " +
+	"tell them if or when something happens, and it didn't, finish without calling it.]\n"
+
 const _queued = "queued for Sam: it reaches them when this run ends."
 
 // shelf is a bot with Slack on and the owner Sam, on a home a test can stop and start again: reefd

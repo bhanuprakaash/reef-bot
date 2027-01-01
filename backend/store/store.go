@@ -1194,15 +1194,9 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 		if _, err := tx.ExecContext(ctx, "UPDATE runs SET reads = ? WHERE id = ?", string(reads), runID); err != nil {
 			return fmt.Errorf("record reads: %w", err)
 		}
-		still, err := openItems(ctx, tx, runID)
+		closed, err := closedLines(ctx, tx, runID, open)
 		if err != nil {
 			return err
-		}
-		var closed []string
-		for _, i := range open {
-			if !slices.ContainsFunc(still, func(s Item) bool { return s.ID == i.ID }) {
-				closed = append(closed, i.Summary)
-			}
 		}
 		if len(closed) == 0 && (said == nil || said.Quiet) {
 			return setOutcome(ctx, tx, runID, _quiet)

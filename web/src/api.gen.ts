@@ -509,6 +509,7 @@ export interface Notice {
    * "not_committed" when the file is saved but its change is not in History.
    * "skill_gone" is a routine whose skill is gone or broken, and File is the line itself.
    * "cancel_followup" is a follow-up the bot cancelled, and File is its name.
+   * "resolve_item" is an open item the bot closed when the owner said it's done, and File is its line.
    */
   tool: string;
   at: number /* int64 */; // unix ms

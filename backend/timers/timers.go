@@ -62,8 +62,9 @@ func Gone(f store.Fire, skill string) string {
 }
 
 // Prompt is a timer run's message after the blocks every new session starts with: how this run
-// reaches the owner, then a notice for each skill the timer names that is gone or broken, then the
-// skills it names, as skills.Loaded wrote them, then the timer's own prompt.
+// reaches the owner, and for a daily or weekly routine that a quiet run says so, since silence there
+// looks like a brief that got lost; then a notice for each skill the timer names that is gone or
+// broken, then the skills it names, as skills.Loaded wrote them, then the timer's own prompt.
 func Prompt(owner string, f store.Fire, skills string, gone []string) string {
 	if skills != "" {
 		skills += "In this run, what a skill calls your reply goes to notify_owner.\n"
@@ -72,9 +73,14 @@ func Prompt(owner string, f store.Fire, skills string, gone []string) string {
 	for _, name := range gone {
 		notices.WriteString(Gone(f, name) + "\n")
 	}
-	return "[" + store.Label(f.Kind, f.Name) + ". " + owner + " isn't in the chat: call notify_owner " +
-		"only when there is something worth telling them; if nothing changed, finish without " +
-		"calling it.]\n" + notices.String() + skills + f.Prompt
+	reach := "call notify_owner only when there is something worth telling them; if nothing changed, " +
+		"finish without calling it."
+	if f.Kind == api.TimerRoutine && !_every.MatchString(f.Schedule) {
+		reach = "tell them what's worth telling with notify_owner; if nothing changed, tell them that " +
+			"in one short line, e.g. \"Nothing new in Slack.\" Only when the task below is to tell them " +
+			"if or when something happens, and it didn't, finish without calling it."
+	}
+	return "[" + store.Label(f.Kind, f.Name) + ". " + owner + " isn't in the chat: " + reach + "]\n" + notices.String() + skills + f.Prompt
 }
 
 // Create makes the bot's routine, which first runs at its next slot after now unless it is made

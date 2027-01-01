@@ -53,9 +53,8 @@ type Wrote struct {
 	// Moved are the bookmarks that move to the run's start, by source: "slack", or "slack:<channel>",
 	// which has no row until its first move.
 	Moved []string
-	// Items are what the run's briefs reported, and Resolved the ids it closed.
-	Items    []Item
-	Resolved []string
+	// Items are what the run's briefs reported and the items it closed, in the order of its calls.
+	Items []Item
 	// Reads is what the run read from outside.
 	Reads Reads
 }
@@ -185,36 +184,51 @@ func (w Wrote) write(ctx context.Context, tx *sql.Tx, runID int64) error {
 			return fmt.Errorf("report item: %w", err)
 		}
 	}
-	for _, id := range w.Resolved {
-		_, err := tx.ExecContext(ctx,
-			"UPDATE ledger SET status = 'resolved' WHERE bot_id = ? AND id = ?", botID, id)
-		if err != nil {
-			return fmt.Errorf("resolve item: %w", err)
-		}
+	return nil
+}
+
+// CloseItem resolves the bot's item at once; its summary becomes the line that says why.
+func (s *Store) CloseItem(ctx context.Context, botID int64, i Item) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE ledger SET status = 'resolved', summary = ? WHERE bot_id = ? AND id = ?",
+		i.Summary, botID, i.ID)
+	if err != nil {
+		return fmt.Errorf("close item: %w", err)
 	}
 	return nil
 }
 
-// openItems is every open item of the run's bot, oldest first.
-func openItems(ctx context.Context, tx *sql.Tx, runID int64) ([]Item, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, summary FROM ledger WHERE status = 'open'
-		AND bot_id = (SELECT bot_id FROM runs WHERE id = ?) ORDER BY rowid`, runID)
+// openItems is the ids of every open item of the run's bot, oldest first, as a JSON array.
+func openItems(ctx context.Context, tx *sql.Tx, runID int64) (string, error) {
+	var ids string
+	err := tx.QueryRowContext(ctx, `SELECT json_group_array(id ORDER BY rowid) FROM ledger
+		WHERE status = 'open' AND bot_id = (SELECT bot_id FROM runs WHERE id = ?)`, runID).Scan(&ids)
 	if err != nil {
-		return nil, fmt.Errorf("list open items: %w", err)
+		return "", fmt.Errorf("list open items: %w", err)
+	}
+	return ids, nil
+}
+
+// closedLines is the summary each of the run's bot's items in open, a JSON array of ids, was resolved
+// with since, in its order.
+func closedLines(ctx context.Context, tx *sql.Tx, runID int64, open string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT l.summary FROM json_each(?) o JOIN ledger l ON l.id = o.value
+		WHERE l.status = 'resolved' AND l.bot_id = (SELECT bot_id FROM runs WHERE id = ?) ORDER BY o.key`, open, runID)
+	if err != nil {
+		return nil, fmt.Errorf("list closed items: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var items []Item
+	var lines []string
 	for rows.Next() {
-		var i Item
-		if err := rows.Scan(&i.ID, &i.Summary); err != nil {
+		var line string
+		if err := rows.Scan(&line); err != nil {
 			return nil, fmt.Errorf("scan item: %w", err)
 		}
-		items = append(items, i)
+		lines = append(lines, line)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list open items: %w", err)
+		return nil, fmt.Errorf("list closed items: %w", err)
 	}
-	return items, nil
+	return lines, nil
 }
 
 // sameOpenItem is the id the bot's open item that is the same Slack item as id goes by: id itself

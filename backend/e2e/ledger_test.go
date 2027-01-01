@@ -16,12 +16,20 @@ import (
 // order kept.
 const (
 	_resolveWords = "Mark an open item in <ledger> resolved when you found it's done or answered, so no " +
-		"brief reports it again. Needs no message to the owner."
+		"brief reports it again. Needs no message to the owner: they see `closed`."
 	_resolveSchema = `{"type":"object","properties":{"id":{"type":"string","pattern":"^(slack|gmail):\\S+$",` +
 		`"description":"the item's ` + "`id`" + ` from the tool result or <ledger>, e.g. ` +
-		`slack:C_ENG:1795604700.000100 or gmail:t_lena"}},"required":["id"],` +
-		`"$schema":"http://json-schema.org/draft-07/schema#"}`
+		`slack:C_ENG:1795604700.000100 or gmail:t_lena"},"closed":{"type":"string","description":` +
+		`"one short line the owner reads after \"Closed:\": what it was and why it's closed, e.g. ` +
+		`\"Review of Omar's PR. You merged it on Tuesday.\" or \"Invoice for Lena. You said it's sent.\""}},` +
+		`"required":["id","closed"],"$schema":"http://json-schema.org/draft-07/schema#"}`
 )
+
+// resolveCall closes the item with the line the owner reads; the nth call of a test.
+func resolveCall(n int, id, closed string) fakeapi.ToolUse {
+	return fakeapi.ToolUse{ID: fmt.Sprintf("toolu_r%d", n), Name: "mcp__owner__resolve_item",
+		Input: fmt.Sprintf(`{"id":%q,"closed":%q}`, id, closed)}
+}
 
 // ago is noon that many days before now, in the bot's zone: ledger dates are relative so they
 // don't age out of the 30 days.
@@ -133,8 +141,8 @@ func TestLedger(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		for i, id := range []string{lena, ops, "gmail:t_nobody"} {
-			use := fakeapi.ToolUse{ID: fmt.Sprintf("toolu_x%d", i+1), Name: "mcp__owner__resolve_item", Input: `{"id":"` + id + `"}`}
+		for i, c := range [][2]string{{lena, "Invoice for Lena. Sent."}, {ops, "Deploy. Done."}, {"gmail:t_nobody", "x"}, {ts, " "}} {
+			use := resolveCall(i+1, c[0], c[1])
 			d.fake.Queue(fakeapi.Reply{Tool: &use})
 		}
 		d.quiet()
@@ -152,6 +160,7 @@ func TestLedger(t *testing.T) {
 			lena + " is marked resolved when this run ends.",
 			"no open item " + ops + ": use an id from <ledger>",
 			"no open item gmail:t_nobody: use an id from <ledger>",
+			"say in `closed` what it was and why it's closed: nothing was closed",
 		}
 		if got := toolResults(t, reqs[len(reqs)-1]); !slices.Equal(got, want) {
 			t.Errorf("resolve_item answered %q, want %q", got, want)
@@ -198,7 +207,7 @@ func TestLedgerBounds(t *testing.T) {
 		ledgerRow(t, d.home, d.r.bot, fresh, "p99 on /charge", "open", 40, 29)
 		ledgerRow(t, d.home, d.r.bot, stale, "deploy froze", "open", 40, 31)
 
-		d.script(fakeapi.ToolUse{ID: "toolu_x1", Name: "mcp__owner__resolve_item", Input: `{"id":"` + stale + `"}`})
+		d.script(resolveCall(1, stale, "It is done."))
 		calls := len(d.fake.Requests())
 		text := d.run(t, standup.ID)
 
@@ -269,7 +278,7 @@ func TestLedgerIDs(t *testing.T) {
 			d := newDiary(t)
 			standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 			ledgerRow(t, d.home, d.r.bot, c.open, "review the PR", "open", 3, 1)
-			d.script(fakeapi.ToolUse{ID: "toolu_x1", Name: "mcp__owner__resolve_item", Input: `{"id":"` + c.resolve + `"}`})
+			d.script(resolveCall(1, c.resolve, "It is done."))
 			d.run(t, standup.ID)
 			if got, want := ledger(t, d), []string{c.open + "|resolved"}; !slices.Equal(got, want) {
 				t.Errorf("ledger %q, want %q", got, want)
@@ -288,7 +297,7 @@ func TestLedgerIDs(t *testing.T) {
 		if got, want := ledger(t, d), []string{first + "|open", second + "|open"}; !slices.Equal(got, want) {
 			t.Errorf("ledger %q, want %q", got, want)
 		}
-		d.script(fakeapi.ToolUse{ID: "toolu_x1", Name: "mcp__owner__resolve_item", Input: `{"id":"` + first + `"}`})
+		d.script(resolveCall(1, first, "It is done."))
 		d.run(t, standup.ID)
 		if got, want := ledger(t, d), []string{first + "|resolved", second + "|open"}; !slices.Equal(got, want) {
 			t.Errorf("ledger %q, want %q", got, want)
@@ -361,9 +370,6 @@ func TestLedgerClosed(t *testing.T) {
 	ledgerRow(t, d.home, d.r.bot, lena, "Lena waits for the invoice", "open", 3, 1)
 	ledgerRow(t, d.home, d.r.bot, p99, "p99 on /charge", "open", 3, 1)
 	ledgerRow(t, d.home, d.r.bot, ops, "deploy froze", "open", 3, 1)
-	resolve := func(n int, id string) fakeapi.ToolUse {
-		return fakeapi.ToolUse{ID: fmt.Sprintf("toolu_r%d", n), Name: "mcp__owner__resolve_item", Input: `{"id":"` + id + `"}`}
-	}
 	want := func(t *testing.T, m api.Message, text string, lines ...string) {
 		t.Helper()
 		if m.Text != text || !slices.Equal(m.Brief.Lines, lines) {
@@ -371,21 +377,21 @@ func TestLedgerClosed(t *testing.T) {
 		}
 	}
 
-	d.script(resolve(1, lena), resolve(2, lena))
+	d.script(resolveCall(1, lena, "Invoice for Lena."), resolveCall(2, lena, "Invoice for Lena. You sent\nit."))
 	d.run(t, standup.ID)
 	t.Run("briefs.38 a run that closes an item and tells nothing leaves a brief of that line alone, also after a restart", func(t *testing.T) {
-		want(t, d.brief(t), "", "Closed: Lena waits for the invoice")
-		if got := d.r.bots(t)[0].Preview; got != "Closed: Lena waits for the invoice" {
+		want(t, d.brief(t), "", "Closed: Invoice for Lena. You sent it.")
+		if got := d.r.bots(t)[0].Preview; got != "Closed: Invoice for Lena. You sent it." {
 			t.Errorf("the sidebar preview %q, want the closed line", got)
 		}
 		d.r.quit(t)
 		d.r = start(d.t, d.home, d.fake)
 		d.briefs--
-		want(t, d.brief(t), "", "Closed: Lena waits for the invoice")
+		want(t, d.brief(t), "", "Closed: Invoice for Lena. You sent it.")
 	})
 
 	t.Run("briefs.38 a failed run closes nothing and says nothing", func(t *testing.T) {
-		use := resolve(3, p99)
+		use := resolveCall(3, p99, "p99 is back to normal.")
 		d.fake.Queue(fakeapi.Reply{Tool: &use}, fakeapi.Reply{Status: http.StatusForbidden})
 		d.r.runNow(t, standup.ID)
 		d.ended++
@@ -403,9 +409,9 @@ func TestLedgerClosed(t *testing.T) {
 		items := `[{"id":"` + p99 + `","summary":"p99 is back to normal","status":"resolved"},` +
 			`{"id":"gmail:t_new","summary":"answered before it was reported","status":"resolved"},` +
 			`{"id":"` + lena + `","summary":"Lena has the invoice","status":"resolved"}]`
-		d.script(d.owner("Two things closed.", items), resolve(4, p99), resolve(5, ops))
+		d.script(d.owner("Two things closed.", items), resolveCall(5, ops, "The deploy. It went out."))
 		d.run(t, standup.ID)
-		want(t, d.brief(t), "Two things closed.", "Closed: p99 on /charge", "Closed: deploy froze")
+		want(t, d.brief(t), "Two things closed.", "Closed: p99 is back to normal", "Closed: The deploy. It went out.")
 	})
 
 	t.Run("briefs.38 an item closed and reported open again in one run gives no line, and stays open", func(t *testing.T) {
@@ -421,8 +427,58 @@ func TestLedgerClosed(t *testing.T) {
 	})
 
 	t.Run("briefs.38 a run that half reads a source, closes an item and tells nothing says both", func(t *testing.T) {
-		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`), resolve(6, "gmail:t_back"))
+		d.script(d.slack("read_channel", `{"channel_id":"eng","limit":1}`), resolveCall(6, "gmail:t_back", "Forecast for Ines. She has it."))
 		d.run(t, standup.ID)
-		want(t, d.brief(t), "", _halfLine, "Closed: Ines waits again")
+		want(t, d.brief(t), "", _halfLine, "Closed: Forecast for Ines. She has it.")
+	})
+}
+
+func TestChatCloses(t *testing.T) {
+	t.Parallel()
+	d := newDiary(t)
+	const lena = "gmail:t_lena"
+	c := newChat(t, d.r, d.fake)
+	ask := func(t *testing.T, text string, uses ...fakeapi.ToolUse) []string {
+		t.Helper()
+		for _, use := range uses {
+			d.fake.Queue(fakeapi.Reply{Tool: &use})
+		}
+		c.ask(t, text, fakeapi.Reply{Text: "OK."})
+		reqs := d.fake.Requests()
+		return toolResults(t, reqs[len(reqs)-1])
+	}
+	list := fakeapi.ToolUse{ID: "toolu_list", Name: "mcp__owner__resolve_item", Input: `{}`}
+
+	t.Run("briefs.40 with no item open, resolve_item in the chat says so", func(t *testing.T) {
+		got := ask(t, "it's sent", list)
+		if want := []string{"no item is open: there is nothing to close"}; !slices.Equal(got, want) {
+			t.Errorf("resolve_item answered %q, want %q", got, want)
+		}
+	})
+
+	t.Run("briefs.40 resolve_item in the chat lists the open items, then closes one at once and leaves its line in the chat", func(t *testing.T) {
+		ledgerRow(t, d.home, d.r.bot, lena, "Lena waits for the invoice", "open", 3, 1)
+		list.ID = "toolu_list2"
+		got := ask(t, "I sent Lena the invoice", list, resolveCall(1, lena, " "),
+			resolveCall(2, lena, "Invoice for Lena. You said\nit's sent."), resolveCall(3, lena, "Again."))
+		if len(got) != 4 || !strings.Contains(got[0], "- "+lena+": first reported ") ||
+			!strings.HasSuffix(got[0], "Lena waits for the invoice\n</ledger>") {
+			t.Fatalf("resolve_item answered %q, want the open items first", got)
+		}
+		want := []string{
+			"say in `closed` what it was and why it's closed: nothing was closed",
+			`Closed. The owner sees "Closed: Invoice for Lena. You said it's sent." in the chat.`,
+			"no item is open: there is nothing to close",
+		}
+		if !slices.Equal(got[1:], want) {
+			t.Errorf("resolve_item answered %q, want %q", got[1:], want)
+		}
+		if got := column(t, d.home, "SELECT status FROM ledger"); !slices.Equal(got, []string{"resolved"}) {
+			t.Errorf("the item is %q, want resolved", got)
+		}
+		n := d.r.watch(t).until(t, "the first snapshot", first).Notices
+		if len(n) != 1 || n[0].Tool != "resolve_item" || n[0].File != "Invoice for Lena. You said it's sent." {
+			t.Errorf("notices %+v, want the closed line", n)
+		}
 	})
 }

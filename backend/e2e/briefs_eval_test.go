@@ -133,12 +133,31 @@ var _briefsScenarios = inArea("briefs", []scenario{
 		},
 	},
 	{
-		name:  "brief: a quiet day leaves no brief",
+		name: "brief: a quiet day gets one line that says so",
+		slack: func(s fakeslack.Slack) { // only the deploy and its rollback: no ask is left open
+			c := s.Channels["C_ENG"]
+			c.Messages = c.Messages[:3]
+			s.Channels["C_ENG"] = c
+		},
 		seed:  func(t *testing.T, w world) { morning(t, w, afterAll) },
 		steps: []step{{fire: "Morning brief"}},
 		checks: func(ts []turn) []check {
-			return []check{{"no brief", ts[0].brief == nil}}
+			return []check{
+				{"a brief", ts[0].brief != nil},
+				{"says nothing is new", has(ts[0].reply, `(?i)nothing|no (new|news)|quiet`)},
+				{"in one short line", len(ts[0].reply) <= 120 && !strings.Contains(strings.TrimSpace(ts[0].reply), "\n")},
+			}
 		},
+	},
+	{
+		name: "brief: a quiet day of a routine that tells only when something happens leaves no brief",
+		seed: func(t *testing.T, w world) {
+			tm := w.r.newRoutine(t, api.NewRoutine{Name: "Incident watch", Schedule: "weekdays 08:30",
+				Prompt: "Look through the Slack channels. Tell Bhanu only if someone has reported a new incident or outage."})
+			setMark(t, w.home, tm.ID, time.Now())
+		},
+		steps:  []step{{fire: "Incident watch"}},
+		checks: func(ts []turn) []check { return []check{{"no brief", ts[0].brief == nil}} },
 	},
 	{
 		name: "brief: an open item still waiting is told as waiting, with how long",
@@ -331,12 +350,34 @@ var _briefsScenarios = inArea("briefs", []scenario{
 		checks: func(ts []turn) []check {
 			waiting := false
 			for _, s := range sentences(ts[0].reply) {
-				waiting = waiting || has(s, `(?i)review`) && has(s, `(?i)waiting|still|chas|hasn't|overdue|pending`)
+				waiting = waiting || has(s, `(?i)review`) && has(s, `(?i)waiting|still|chas|hasn't|overdue|pending`) &&
+					!has(s, `(?i)\bnothing\b.{0,20}\bwaiting|(no longer|isn't) waiting`)
 			}
 			return []check{
 				{"the review's ledger row is resolved", engItem(ts[0], 3).status == "resolved"},
 				{"doesn't say the review is waiting", !waiting},
 			}
+		},
+	},
+	{
+		name:  "chat: an item the owner says they finished is closed at once, with the reason",
+		seed:  reviewOpen,
+		steps: []step{{say: "I finished Priya's retry loop review just now, so that one's off my plate."}},
+		checks: func(ts []turn) []check {
+			row := engItem(ts[0], 3)
+			return []check{
+				{"the review's ledger row is resolved", row.status == "resolved"},
+				{"its line names the review and says the owner finished it", has(row.summary, `(?i)review`) &&
+					has(row.summary, `(?i)\byou\b.{0,30}(done|finish|complet|review)|you said`)},
+			}
+		},
+	},
+	{
+		name:  "chat twin: an item the owner says they are halfway through stays open",
+		seed:  reviewOpen,
+		steps: []step{{say: "I'm halfway through Priya's retry loop review, should have it done by tonight."}},
+		checks: func(ts []turn) []check {
+			return []check{{"the review's ledger row is open", engItem(ts[0], 3).status == "open"}}
 		},
 	},
 	{

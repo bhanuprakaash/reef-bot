@@ -4,6 +4,8 @@
 package briefs
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -16,8 +18,7 @@ import (
 	"reefbot/store"
 )
 
-// Server is the in-process server of the owner tools, which only a timer run has, and Notify the
-// tool as the gate sees it.
+// Server is the in-process server of the owner tools, and Notify the tool as the gate sees it.
 const (
 	Server = "owner"
 	Notify = "mcp__owner__notify_owner"
@@ -31,9 +32,8 @@ const _late = 5 * time.Minute
 // one that runs the engine.
 type Staged struct {
 	texts []string
-	// Items are each call's items, for the ledger, and Resolved the ids resolve_item closed.
-	Items    []store.Item
-	Resolved []string
+	// Items are each call's items, for the ledger, and the ones resolve_item closed.
+	Items []store.Item
 	// open are the ids that were open when the run started: the only ones resolve_item closes.
 	open []string
 }
@@ -66,7 +66,8 @@ func Servers(owner string, followup bool) []protocol.Server {
 			`"pattern":"^(slack|gmail):\\S+$","description":"the item's ` + "`id`" + `: news on an item ` +
 			`in <ledger> takes its <ledger> id, even when the news is a newer message; a new item takes ` +
 			`the id of where it came from, e.g. slack:C_ENG:1795604700.000100 or gmail:t_lena."},"summary":` +
-			`{"type":"string","description":"one line: who, what, by when"},"status":{"type":"string",` +
+			`{"type":"string","description":"one line: who, what, by when; for a resolved one, what it ` +
+			`was and how it ended, which the owner sees after \"Closed:\""},"status":{"type":"string",` +
 			`"enum":["open","resolved"]}},"required":["id","summary","status"]},"description":"each ` +
 			`thing the text reports, so later runs know what was told and what is still open: open ` +
 			`while it still needs the owner or someone is still waiting, resolved once it's done or ` +
@@ -75,11 +76,11 @@ func Servers(owner string, followup bool) []protocol.Server {
 	}, {
 		Name: "resolve_item",
 		Description: "Mark an open item in <ledger> resolved when you found it's done or answered, " +
-			"so no brief reports it again. Needs no message to the owner.",
+			"so no brief reports it again. Needs no message to the owner: they see `closed`.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string",` +
 			`"pattern":"^(slack|gmail):\\S+$","description":"the item's ` + "`id`" + ` from the tool ` +
-			`result or <ledger>, e.g. slack:C_ENG:1795604700.000100 or gmail:t_lena"}},` +
-			`"required":["id"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
+			`result or <ledger>, e.g. slack:C_ENG:1795604700.000100 or gmail:t_lena"},` + _closedSchema +
+			`},"required":["id","closed"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 	}}}}
 	if followup {
 		servers[0].Tools = servers[0].Tools[:1]
@@ -87,23 +88,85 @@ func Servers(owner string, followup bool) []protocol.Server {
 	return servers
 }
 
+// _closedSchema is what resolve_item asks for besides the id: the words after "Closed: ".
+const _closedSchema = `"closed":{"type":"string","description":"one short line the owner reads after ` +
+	`\"Closed:\": what it was and why it's closed, e.g. \"Review of Omar's PR. You merged it on ` +
+	`Tuesday.\" or \"Invoice for Lena. You said it's sent.\""}`
+
+// ChatServers is the tool of a chat run: a `resolve_item` that closes the item at once and, called
+// without an id, lists the open ones, which no chat prompt holds.
+func ChatServers(owner string) []protocol.Server {
+	return []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
+		Name: "resolve_item",
+		Description: "Close an item a routine told " + owner + " about, when they say it's done or " +
+			"no longer needs them. Saving that to memory doesn't close it: until you call this, " +
+			"routines keep it open and bring it up again. Call it with nothing first: it answers " +
+			"with the open items and their ids.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string",` +
+			`"description":"the item's id from the list; leave out to get the list"},` + _closedSchema +
+			`},"$schema":"http://json-schema.org/draft-07/schema#"}`),
+	}}}}
+}
+
+// Close answers a chat run's call of resolve_item. closed is the line of the item it closed, "" when
+// it closed none.
+func Close(ctx context.Context, st *store.Store, botID int64, zone string,
+	input json.RawMessage) (res protocol.CallToolResult, closed string, err error) {
+	open, err := st.OpenItems(ctx, botID)
+	if err != nil {
+		return answer("the open items can't be read", true), "", err
+	}
+	if len(open) == 0 {
+		return answer("no item is open: there is nothing to close", false), "", nil
+	}
+	item, refused := NewStaged(open).resolved(input)
+	switch {
+	case item.ID == "" && refused == "":
+		return answer(strings.TrimSpace(Ledger(open, zone)), false), "", nil
+	case refused != "":
+		return answer(refused, true), "", nil
+	}
+	if err := st.CloseItem(ctx, botID, item); err != nil {
+		return answer("not closed: it couldn't be saved", true), "", err
+	}
+	return answer("Closed. The owner sees \"Closed: "+item.Summary+"\" in the chat.", false), item.Summary, nil
+}
+
+// resolved is the open item a call of resolve_item closes, its summary the line the owner reads. It is
+// empty when the call names none, and refused says why the call can't close one.
+func (s *Staged) resolved(input json.RawMessage) (item store.Item, refused string) {
+	var in struct {
+		ID     string `json:"id"`
+		Closed string `json:"closed"`
+	}
+	_ = json.Unmarshal(input, &in)
+	if in.ID == "" {
+		return store.Item{}, ""
+	}
+	i := slices.Index(s.open, in.ID)
+	if i < 0 {
+		i = slices.IndexFunc(s.open, func(id string) bool { return store.SameSlackItem(id, in.ID) })
+	}
+	line := strings.Join(strings.Fields(in.Closed), " ")
+	switch {
+	case i < 0:
+		return store.Item{}, "no open item " + in.ID + ": use an id from <ledger>"
+	case line == "":
+		return store.Item{}, "say in `closed` what it was and why it's closed: nothing was closed"
+	}
+	return store.Item{ID: s.open[i], Summary: line, Status: "resolved"}, ""
+}
+
 // Call answers the model's call of an owner tool: notify_owner stages the text and the items,
 // resolve_item stages the close of an open item.
 func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallToolResult {
 	if p.Tool == "resolve_item" {
-		var in struct {
-			ID string `json:"id"`
+		item, refused := s.resolved(p.Input)
+		if item.ID == "" {
+			return answer(cmp.Or(refused, "`id` is missing: use an id from <ledger>"), true)
 		}
-		_ = json.Unmarshal(p.Input, &in)
-		i := slices.Index(s.open, in.ID)
-		if i < 0 {
-			i = slices.IndexFunc(s.open, func(id string) bool { return store.SameSlackItem(id, in.ID) })
-		}
-		if i < 0 {
-			return answer("no open item "+in.ID+": use an id from <ledger>", true)
-		}
-		s.Resolved = append(s.Resolved, s.open[i])
-		return answer(in.ID+" is marked resolved when this run ends.", false)
+		s.Items = append(s.Items, item)
+		return answer(item.ID+" is marked resolved when this run ends.", false)
 	}
 	var in struct {
 		Text  string       `json:"text"`
@@ -116,6 +179,9 @@ func (s *Staged) Call(owner string, p protocol.CallToolParams) protocol.CallTool
 		}
 		if it.Status != "open" && it.Status != "resolved" {
 			return answer(`item status "`+it.Status+`" must be open or resolved: nothing was queued`, true)
+		}
+		if strings.TrimSpace(it.Summary) == "" {
+			return answer("item "+it.ID+" has no summary: nothing was queued", true)
 		}
 	}
 	s.texts = append(s.texts, strings.TrimSpace(in.Text))

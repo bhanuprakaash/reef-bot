@@ -78,6 +78,7 @@ func TestPrompt(t *testing.T) {
 			"Edit", "Glob", "Read", "Write",
 			"mcp__jobs__follow_up", "mcp__jobs__jobs", "mcp__jobs__start", "mcp__jobs__stop",
 			"mcp__memory__edit_memory", "mcp__memory__read_memory", "mcp__memory__remember",
+			"mcp__owner__resolve_item",
 			"mcp__progress__drop_progress", "mcp__progress__read_progress", "mcp__progress__save_progress",
 			"mcp__routines__set_routine", "mcp__setup__set_persona",
 			"mcp__skills__read_skill", "mcp__skills__set_skill",
@@ -131,6 +132,7 @@ var _toolCalls = []call{
 	scheduleCall("check fares", "2099-01-01 09:00", "Check fares."),
 	{"mcp__timers__list_timers", `{}`},
 	cancelCall("f2"),
+	{"mcp__owner__resolve_item", `{}`},
 	// After list_timers: a routine set at once would be listed there with a date that changes daily.
 	setRoutine("Brief", "daily 09:00", "Check the news.", ""),
 	startCall(_toolJob, "app"),
