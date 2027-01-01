@@ -104,6 +104,8 @@ func TestCloseItem(t *testing.T) {
 			if got, want := b.ledger(t), []string{"resolved Invoice. You said it's sent."}; !slices.Equal(got, want) {
 				t.Errorf("ledger %q, want %q", got, want)
 			}
+			// Times are kept to the millisecond, and a run that starts in the close's own counts as running.
+			time.Sleep(2 * time.Millisecond)
 			b.commit(t, b.claim(t, KindTimer), Item{ID: c.open, Summary: "Lena asks again", Status: "open"})
 			if got, want := b.ledger(t), []string{"open Lena asks again"}; !slices.Equal(got, want) {
 				t.Errorf("after a later routine's news the ledger is %q, want %q", got, want)
