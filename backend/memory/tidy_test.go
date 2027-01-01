@@ -135,7 +135,7 @@ func TestTidyCode(t *testing.T) {
 		m, home := newMemory(t)
 		const nested = "# People: who's who and how to reach them\n" +
 			"- Ravi Kumar\n  - prefers DMs\n- Lena Ortiz\n\n  - prefers DMs\n- Lena Ortiz\n\t- owns billing\n" +
-			"Aiko:\n- prefers DMs\n\n**Chen**\n- prefers DMs\n- Priya:\n- prefers DMs\n" +
+			"Aiko:\n- prefers DMs\n\n**Chen**\n- prefers DMs\n- Priya:\n- prefers DMs\n- **Omar:**\n- prefers DMs\n" +
 			"- 2026-10-01: Dana Li:\nprefers DMs\n- Omar\nowns billing\n- 2026-10-01: Dana Li:\nowns payments\n" +
 			"## Ravi\n- prefers DMs\n## Lena\n- prefers DMs\n"
 		put(t, filepath.Join(home, "memory", "people.md"), nested+"- prefers DMs\n## Lena\n")

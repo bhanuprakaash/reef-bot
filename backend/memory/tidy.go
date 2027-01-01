@@ -573,7 +573,7 @@ func withoutRepeats(lines []string, keep map[string]bool) []string {
 	var kept []string
 	for i, l := range lines {
 		plain := l != "" && !strings.HasPrefix(l, "- ") && !unicode.IsSpace(rune(l[0]))
-		if plain || strings.HasSuffix(strings.TrimSpace(l), ":") { // it says whose the next lines are
+		if plain || strings.HasSuffix(strings.TrimRight(l, "*_ \t\r"), ":") { // it says whose the next lines are
 			clear(seen)
 		}
 		rest := lines[i+1:]
