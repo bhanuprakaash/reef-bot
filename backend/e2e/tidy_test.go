@@ -764,6 +764,53 @@ func TestTidyRepeats(t *testing.T) {
 			t.Errorf("%d model calls, want none", n)
 		}
 	})
+
+	t.Run("memory.45 the tidy's model can't propose a declined repeat again, or change me.md in a pass not given it", func(t *testing.T) {
+		b := newTidyBot(t)
+		const (
+			ist = "- Sam wants times in IST.\n"
+			prs = "- Sam reviews PRs in the morning.\n"
+		)
+		in, _ := json.Marshal(map[string]string{"file": "me.md", "old": ist + ist, "new": ist})
+		propose := func() {
+			b.fake.Queue(fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_1", Name: "mcp__memory__edit_memory", Input: string(in)}},
+				fakeapi.Reply{Text: "Tidied."})
+		}
+		refused := func(want string) {
+			t.Helper()
+			reqs := b.fake.Requests()
+			if got := toolResults(t, reqs[len(reqs)-1]); !slices.Equal(got, []string{want}) {
+				t.Errorf("edit_memory answered %q, want %q", got, want)
+			}
+			if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 1 {
+				t.Errorf("%d cards, want the discarded one only", n)
+			}
+		}
+		b.sleep(t)
+		writeFile(t, b.shared("me.md"), _meHead+ist+ist)
+		writeFile(t, b.shared("people.md"), _peopleHead)
+		writeFile(t, b.own("loops.md"), _loopsHead)
+		writeFile(t, b.own("done.md"), _doneHead)
+		b.tidied(t, "me.md", "people.md", "loops.md", "done.md")
+		b.wake(t)
+		res := request(t, b.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", b.r.url, b.r.bot,
+			number(t, b.home, "SELECT id FROM cards")), `{"accept":false}`)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("discard: %d", res.StatusCode)
+		}
+
+		b.sleep(t)
+		writeFile(t, b.shared("me.md"), _meHead+ist+ist+prs)
+		propose()
+		b.wake(t)
+		refused("the owner was already asked about this repeated line of me.md: leave it as it is")
+
+		b.sleep(t)
+		writeFile(t, b.own("loops.md"), _loopsHead+"- 2026-12-01: Ines waits.\n")
+		propose()
+		b.wake(t)
+		refused("me.md is not one of the files to tidy now: leave it as it is")
+	})
 }
 
 func cmpOr(a, b string) string {

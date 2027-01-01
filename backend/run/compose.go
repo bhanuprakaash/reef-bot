@@ -1117,18 +1117,9 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(js
 
 // proposeRepeats makes the card that removes me.md's exact repeated lines, when it has any.
 func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now time.Time) error {
-	// A repeat that a card of any bot asks about, or that the owner declined, is left alone.
-	put, err := wk.store.WaitingOrDiscarded(ctx, api.CardMemory)
+	asked, err := wk.askedRepeats(ctx)
 	if err != nil {
 		return err
-	}
-	asked := map[string]bool{}
-	for _, card := range put {
-		if ch := cards.MemoryOf(card, card.Text); ch.File == "me.md" {
-			for _, l := range memory.DroppedRepeats(ch.Old, ch.Text) {
-				asked[l] = true
-			}
-		}
 	}
 	old, text, ok, err := wk.memory.MeRepeats(b.id, asked)
 	if err != nil || !ok {
@@ -1141,6 +1132,53 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 	ch := cards.MemoryChange{File: "me.md", Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
 	_, _, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, nil, false)
 	return err
+}
+
+// askedRepeats is the repeated lines of me.md that a waiting card of any bot would remove, or that the
+// owner declined to have removed: no tidy asks about them again.
+func (wk *Worker) askedRepeats(ctx context.Context) (map[string]bool, error) {
+	put, err := wk.store.WaitingOrDiscarded(ctx, api.CardMemory)
+	if err != nil {
+		return nil, err
+	}
+	asked := map[string]bool{}
+	for _, card := range put {
+		if ch := cards.MemoryOf(card, card.Text); ch.File == "me.md" {
+			for _, l := range memory.DroppedRepeats(ch.Old, ch.Text) {
+				asked[l] = true
+			}
+		}
+	}
+	return asked, nil
+}
+
+// tidyGate is gate for the tidy's model over files. Every bot's model is shown me.md, so its edit is
+// refused in a pass that is not given me.md, as is one that asks about a repeat again.
+func (wk *Worker) tidyGate(ctx context.Context, files []string,
+	gate func(protocol.CanUseToolParams) protocol.CanUseToolResult) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
+		var in struct {
+			File string `json:"file"`
+			Old  string `json:"old"`
+			New  string `json:"new"`
+		}
+		_ = json.Unmarshal(p.Input, &in)
+		if file, _ := memory.SharedName(in.File); p.ToolName != "mcp__memory__edit_memory" || file != "me.md" {
+			return gate(p)
+		}
+		if !slices.Contains(files, "me.md") {
+			return deny("me.md is not one of the files to tidy now: leave it as it is")
+		}
+		asked, err := wk.askedRepeats(ctx)
+		if err != nil {
+			wk.log.Warn("cards not read", "err", err)
+			return deny("could not propose the change to me.md")
+		}
+		if slices.ContainsFunc(memory.DroppedRepeats(in.Old, in.New), func(l string) bool { return asked[l] }) {
+			return deny("the owner was already asked about this repeated line of me.md: leave it as it is")
+		}
+		return gate(p)
+	}
 }
 
 // _tidyUSD is what one pass of the tidy's model may cost; the next pass has its own.
@@ -1170,8 +1208,9 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	overBudget := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers:      servers,
-		Gate:         wk.gate(ctx, b, c, servers, nil, nil, "", &outside, &routinesRead{names: map[string]bool{}}),
+		Servers: servers,
+		Gate: wk.tidyGate(ctx, files,
+			wk.gate(ctx, b, c, servers, nil, nil, "", &outside, &routinesRead{names: map[string]bool{}})),
 		MaxBudgetUSD: _tidyUSD,
 		Message: func(raw json.RawMessage) {
 			first(raw)
