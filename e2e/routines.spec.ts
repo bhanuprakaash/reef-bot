@@ -432,7 +432,7 @@ test("timers.40 When picks an hour and :00 to :45, Repeat picks Daily, Weekdays,
   await expect(dialog.getByRole("status", { name: "At" })).toHaveText("10:45");
   await expect(
     dialog.getByText(
-      /^Runs every Wednesday at 10:45 · next (today|Wed|Thu|Fri|Sat|Sun|Mon|Tue) 10:45$/,
+      /^Runs every Wednesday at 10:45 · next (today|Wed(, [A-Z][a-z]{2} \d{1,2})?) 10:45$/,
     ),
   ).toBeVisible();
   await settled(editor(page));
@@ -478,7 +478,7 @@ test("timers.38 a routine set to Weekly on Friday at 16:00 saves as fridays 16:0
   await expect(editor(page).getByRole("status", { name: "At" })).toHaveText("16:00");
   await expect(
     editor(page).getByText(
-      /^Runs every Friday at 16:00 · next (today|Fri|Sat|Sun|Mon|Tue|Wed|Thu) 16:00$/,
+      /^Runs every Friday at 16:00 · next (today|Fri(, [A-Z][a-z]{2} \d{1,2})?) 16:00$/,
     ),
   ).toBeVisible();
   await editor(page).getByRole("button", { name: "Save" }).click();

@@ -317,11 +317,13 @@ test("timers.76 a follow-up 6 days off or more shows its date, in its card's lin
   await expect(bot(page, "Both are set.")).toBeVisible();
   await openPanel(page);
   const next = section(page, "Up next");
-  const near = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}:\d{2}/;
-  const far = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}/;
+  const near = /(Mon|Tue|Wed|Thu|Fri|Sat|Sun) \d{1,2}:\d{2}/;
+  const far = /(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}/;
+  await expect(next).toHaveText(new RegExp(`near${near.source}[^]*far${far.source}`));
   for (const at of [near, far]) {
-    await expect(next.getByText(at)).toHaveCount(1);
-    await expect(page.locator("[data-card]").filter({ hasText: at })).toHaveCount(1);
+    const card = page.locator("[data-card]").filter({ hasText: at });
+    await card.getByRole("button", { name: "Show", exact: true }).click();
+    await expect(card.getByText(new RegExp(`^${at.source} · once$`))).toBeVisible();
   }
   await page.screenshot({ path: "test-results/followup-dates.png" });
 });
