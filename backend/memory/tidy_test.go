@@ -173,6 +173,39 @@ func TestTidyCode(t *testing.T) {
 			t.Errorf("<known> lacks the archive's line %q:\n%s", want, snap.Known)
 		}
 	})
+
+	t.Run("memory.17 a roll cut short before done.md is written adds no line to an archive twice", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		own := func(name string) string { return filepath.Join(home, "bots", "7", "memory", name) }
+		const (
+			head = "# Done: closed loops and how they closed\n"
+			aiko = "- 2026-09-14: Sent Aiko the retry budget.\n"
+			chen = "- 2026-10-31: Chen got the on-call swap.\n"
+			dara = "- 2026-09-20: Dara's flaky test fixed.\n"
+		)
+		put(t, own("done.md"), head+aiko+chen)
+		if err := os.Mkdir(own("done.md.tmp"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.TidyCode(7, _now, _zone, nil); err == nil {
+			t.Fatal("the roll wrote done.md, want it cut short")
+		}
+		if err := os.Remove(own("done.md.tmp")); err != nil {
+			t.Fatal(err)
+		}
+		put(t, own("done.md"), head+aiko+chen+dara)
+
+		if err := m.TidyCode(7, _now, _zone, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		same(t, "done.md", text(t, own("done.md")), head)
+		same(t, "done/2026-09.md", text(t, own("done/2026-09.md")),
+			"# Done in 2026-09: closed loops archived from done.md\n"+aiko+dara)
+		same(t, "done/2026-10.md", text(t, own("done/2026-10.md")),
+			"# Done in 2026-10: closed loops archived from done.md\n"+chen)
+	})
 }
 
 func TestTidyClaim(t *testing.T) {

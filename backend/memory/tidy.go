@@ -443,7 +443,13 @@ func (m *Memory) rollDone(botID int64, now time.Time, loc *time.Location) error 
 		if err != nil {
 			return fmt.Errorf("read done/%s.md: %w", month, err)
 		}
-		if err := write(archive, text+strings.Join(moved[month], "\n")+"\n"); err != nil {
+		// A crash before done.md is written leaves a line in both files.
+		have := strings.Split(text, "\n")
+		add := slices.DeleteFunc(moved[month], func(l string) bool { return slices.Contains(have, l) })
+		if len(add) == 0 {
+			continue
+		}
+		if err := write(archive, text+strings.Join(add, "\n")+"\n"); err != nil {
 			return err
 		}
 	}
