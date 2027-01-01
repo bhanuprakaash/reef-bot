@@ -1219,7 +1219,7 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 }
 
 // FailTimer fails a timer run as Fail does and leaves its row in the same transaction, which tells
-// the owner why it couldn't run, unless said is Quiet; a routine deleted or paused while it ran gets
+// the owner why it couldn't run, unless said is Quiet; a timer deleted or paused while it ran gets
 // no row and no outcome (see routinePosts).
 func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said Said) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
