@@ -32,7 +32,8 @@ func LockHome(home string) (io.Closer, error) {
 
 // StopUnfinished readies the database at path, a copy, to be a home's again: Open would take up what
 // it had left to do, spending money and acting a second time. Its jobs, runs and waiting messages
-// are stopped. A card's or job's end waits for the owner's next message, and timers stay as they were.
+// are stopped, and the next chat run starts a new session. A card's or job's end waits for the
+// owner's next message, and timers stay as they were.
 func StopUnfinished(ctx context.Context, path string) (err error) {
 	path, err = filepath.Abs(path)
 	if err != nil {
@@ -63,7 +64,9 @@ func StopUnfinished(ctx context.Context, path string) (err error) {
 				AND run_id IN (SELECT id FROM runs WHERE ended_at IS NULL)`,
 			`UPDATE events SET payload = json_set(payload, '$.held', json('true'))
 				WHERE source IN ('job', 'start') AND run_id IS NULL`,
-			`UPDATE runs SET ended_at = ?1, error = 'stopped' WHERE ended_at IS NULL`,
+			// No session is resumed: claude's own record of it holds what was said after the copy.
+			`UPDATE runs SET session_id = NULL, error = iif(ended_at IS NULL, 'stopped', error),
+				ended_at = COALESCE(ended_at, ?1)`,
 			// A message no run has taken reads as stopped once it is on a stopped run.
 			`INSERT INTO runs (bot_id, started_at, ended_at, error)
 				SELECT DISTINCT bot_id, ?1, ?1, 'stopped' FROM events WHERE source = 'chat' AND run_id IS NULL`,

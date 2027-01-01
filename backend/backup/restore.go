@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"reefbot/store"
@@ -96,6 +97,9 @@ func (b *Backups) Restore(ctx context.Context, name string) error {
 	if err := b.room([]string{copies[i].path}); err != nil {
 		return err
 	}
+	if err := sameDisk(b.home, b.home+"-worktrees"); err != nil {
+		return err
+	}
 	staged := filepath.Join(b.home, "backups", _restoring+strconv.FormatInt(time.Now().UnixMilli(), 10))
 	tmp := staged + ".tmp"
 	defer func() { _ = os.RemoveAll(tmp) }()
@@ -109,6 +113,23 @@ func (b *Backups) Restore(ctx context.Context, name string) error {
 		return fmt.Errorf("stage the copy: %w", err)
 	}
 	b.staged = true
+	return nil
+}
+
+// sameDisk fails when worktrees is there but on another disk than home, as when home is a link to one:
+// it can't be renamed into home, and a restore that can't finish keeps reefd from starting.
+func sameDisk(home, worktrees string) error {
+	var h, w syscall.Stat_t
+	err := syscall.Stat(worktrees, &w)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err = errors.Join(err, syscall.Stat(home, &h)); err != nil {
+		return fmt.Errorf("find the disks: %w", err)
+	}
+	if h.Dev != w.Dev {
+		return fmt.Errorf("%s is on another disk than %s", worktrees, home)
+	}
 	return nil
 }
 

@@ -237,7 +237,8 @@ func TestRestore(t *testing.T) {
 			SELECT column1, 1, column1, 'code', '{}', '/r', column2, column3, '', '', 0, 0, 0 FROM (VALUES
 				('queued', 'queued', NULL), ('running', 'running', NULL), ('pushing', 'running', 'pushing'),
 				('interrupted', 'interrupted', NULL), ('asking', 'needs_input', NULL), ('done', 'done', NULL))`,
-			`INSERT INTO runs (id, bot_id, started_at, kind) VALUES (1, 1, 0, 'chat'), (2, 1, 0, 'timer')`,
+			`INSERT INTO runs (id, bot_id, started_at, ended_at, kind, session_id) VALUES
+				(1, 1, 0, NULL, 'chat', 'open'), (2, 1, 0, NULL, 'timer', NULL), (3, 1, 0, 5, 'chat', 'ended')`,
 			`INSERT INTO events (bot_id, source, source_id, payload, run_id, attempts, created_at) VALUES
 				(1, 'chat', 'running', '{}', 1, 1, 0), (1, 'card', 'card taken', '{}', 1, 1, 0),
 				(1, 'job', 'job taken', '{}', 1, 1, 0), (1, 'timer', 'fire taken', '{}', 2, 1, 0),
@@ -288,6 +289,11 @@ func TestRestore(t *testing.T) {
 		if got := rows(path, `SELECT id FROM runs WHERE ended_at IS NULL`); len(got) != 0 {
 			t.Errorf("runs %q are open", got)
 		}
+		// What is said after the copy is in claude's record of its sessions, so none may be resumed.
+		got = rows(path, `SELECT concat_ws(' ', id, session_id, error) FROM runs WHERE id = 3 OR session_id IS NOT NULL`)
+		if !slices.Equal(got, []string{"3"}) {
+			t.Errorf("runs with a session, and the ended one: %q, want only 3, as it ended", got)
+		}
 		day := filepath.Join(home, "backups/daily/2026-12-10/reef.db")
 		got = rows(day, `SELECT state FROM jobs WHERE id = 'running'`)
 		if !slices.Equal(got, []string{"running"}) {
@@ -336,6 +342,16 @@ func TestRestore(t *testing.T) {
 		}
 
 		b.SetFree(1 << 40)
+		// The jobs' folders on another disk can't be moved into the home.
+		if err := os.Symlink("/dev", home+"-worktrees"); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Restore(t.Context(), "2026-12-10"); err == nil {
+			t.Error("a restore was staged that no start could finish")
+		}
+		if err := os.Remove(home + "-worktrees"); err != nil {
+			t.Fatal(err)
+		}
 		if err := b.Restore(t.Context(), "2026-12-10"); err != nil {
 			t.Fatal(err)
 		}
