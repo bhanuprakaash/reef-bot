@@ -150,7 +150,7 @@ var _briefsScenarios = inArea("briefs", []scenario{
 		},
 	},
 	{
-		name: "brief: a quiet day of a routine that tells only when something happens leaves no brief",
+		name: "brief: a quiet day leaves no brief",
 		seed: func(t *testing.T, w world) {
 			tm := w.r.newRoutine(t, api.NewRoutine{Name: "Incident watch", Schedule: "weekdays 08:30",
 				Prompt: "Look through the Slack channels. Tell Bhanu only if someone has reported a new incident or outage."})

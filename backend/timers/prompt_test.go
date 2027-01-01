@@ -21,7 +21,7 @@ func TestPrompt_quiet(t *testing.T) {
 			{api.TimerFollowup, "", false},
 		} {
 			got := Prompt("Sam", store.Fire{Kind: c.kind, Name: "x", Schedule: c.schedule, Prompt: "Read Slack."}, "", nil)
-			says := strings.Contains(got, "if nothing changed, tell them that in one short line")
+			says := strings.Contains(got, "if nothing is, tell them so in one short line")
 			quiet := strings.Contains(got, "if nothing changed, finish without calling it")
 			if says != c.says || quiet == c.says {
 				t.Errorf("%s %q is told %q, want to say a quiet run: %v", c.kind, c.schedule, got, c.says)

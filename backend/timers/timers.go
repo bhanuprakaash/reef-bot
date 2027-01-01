@@ -76,8 +76,8 @@ func Prompt(owner string, f store.Fire, skills string, gone []string) string {
 	reach := "call notify_owner only when there is something worth telling them; if nothing changed, " +
 		"finish without calling it."
 	if f.Kind == api.TimerRoutine && !_every.MatchString(f.Schedule) {
-		reach = "tell them what's worth telling with notify_owner; if nothing changed, tell them that " +
-			"in one short line, e.g. \"Nothing new in Slack.\" Only when the task below is to tell them " +
+		reach = "call notify_owner with only what is worth telling them, never what they already dealt " +
+			"with; if nothing is, tell them so in one short line, e.g. \"Nothing new in Slack.\" Only when the task below is to tell them " +
 			"if or when something happens, and it didn't, finish without calling it."
 	}
 	return "[" + store.Label(f.Kind, f.Name) + ". " + owner + " isn't in the chat: " + reach + "]\n" + notices.String() + skills + f.Prompt
