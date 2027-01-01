@@ -916,7 +916,14 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 func (wk *Worker) said(ctx context.Context, b *bot, c store.Claim) (string, error) {
 	if c.Timer == nil {
 		events, err := wk.heldSkips(ctx, c)
-		return eventsText(events), err
+		if err != nil {
+			return "", err
+		}
+		loc, err := time.LoadLocation(c.Timezone)
+		if err != nil {
+			return "", fmt.Errorf("time zone %q: %w", c.Timezone, err)
+		}
+		return eventsText(events, c.Started, loc), nil
 	}
 	loaded, gone, err := wk.skills.Loaded(c.Bot, c.Owner, c.Timer.Skills)
 	if err != nil {

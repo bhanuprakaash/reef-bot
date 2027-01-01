@@ -341,6 +341,38 @@ func TestSessions(t *testing.T) {
 		}
 	})
 
+	t.Run("sessions.22 a message a limit held for hours has the time it was sent, and the next one has none", func(t *testing.T) {
+		t.Parallel()
+		fake, home := fakeapi.New(t), t.TempDir()
+		r := start(t, home, fake, append(_retryEnv,
+			"ANTHROPIC_API_KEY=", "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-fake")...)
+		if res := r.patch(t, r.bot, `{"timezone":"Asia/Kolkata"}`); res.StatusCode != http.StatusOK {
+			t.Fatalf("set zone: %d", res.StatusCode)
+		}
+		feed := r.watch(t)
+		fake.Queue(rateLimited(3*time.Second), fakeapi.Reply{Text: "Set."}, fakeapi.Reply{Text: "Hi."})
+		r.send(t, "m1", "remind me in 30 minutes to call Priya")
+		feed.until(t, "the message waits for the reset", waiting)
+		sent := time.Now().Add(-3 * time.Hour)
+		if _, err := openDB(t, home).Exec("UPDATE events SET created_at = ?", sent.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		feed.until(t, "the held message is answered", committed(2))
+		r.send(t, "m2", "thanks")
+		feed.until(t, "the next one is answered", committed(4))
+
+		kolkata, _ := time.LoadLocation("Asia/Kolkata")
+		want := "(Asia/Kolkata)]\\n[Sent: " + sent.In(kolkata).Format("Mon, Jan 2, 2006, 15:04") +
+			" GMT+5:30 (Asia/Kolkata). Times in it count from then]\\nremind me in 30 minutes to call Priya"
+		requests := fake.Requests()
+		if got := string(requests[len(requests)-2]); !strings.Contains(got, want) {
+			t.Errorf("the held message's request has no %q", want)
+		}
+		if got := string(requests[len(requests)-1]); !strings.Contains(got, `(Asia/Kolkata)]\nthanks`) {
+			t.Error("the next message doesn't follow [Now: …] directly")
+		}
+	})
+
 	t.Run("sessions.8 a resumed run names a memory file changed since its session saw it, another bot's write included", func(t *testing.T) {
 		t.Parallel()
 		fake, home := fakeapi.New(t), t.TempDir()
