@@ -21,7 +21,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"modernc.org/sqlite"
@@ -380,16 +379,9 @@ func Open(ctx context.Context, home string) (*Store, error) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return nil, fmt.Errorf("create home: %w", err)
 	}
-	lock, err := os.OpenFile(filepath.Join(home, _lockFile), os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := LockHome(home)
 	if err != nil {
-		return nil, fmt.Errorf("create lock file: %w", err)
-	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = lock.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, fmt.Errorf("%w: %s", ErrLocked, home)
-		}
-		return nil, fmt.Errorf("lock home: %w", err)
+		return nil, err
 	}
 	// SQLite creates a missing file as 0644 and gives its -wal and -shm files the same mode.
 	path := filepath.Join(home, _dbFile)

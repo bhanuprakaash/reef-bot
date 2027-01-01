@@ -1,4 +1,4 @@
-import { type ReactNode, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 
 // The one dialog shell: a native <dialog> (Escape, focus and the backdrop come with it). It takes the
 // focus itself as it opens: left to the browser that is Close, which WebKit then draws with the focus
@@ -7,11 +7,14 @@ export function Modal({
   label,
   onClose,
   className = "max-w-md",
+  held = false,
   children,
 }: {
   label: string;
   onClose: () => void;
   className?: string;
+  // Escape and the backdrop leave it open.
+  held?: boolean;
   children: ReactNode;
 }) {
   // A click that starts and ends outside the box closes it; a drag out of a field doesn't.
@@ -20,6 +23,14 @@ export function Modal({
     const r = el.getBoundingClientRect();
     return x < r.left || x > r.right || y < r.top || y > r.bottom;
   };
+  // The key is refused, not the dialog's cancel, which a second Escape in a row gets past; and at the
+  // window, since a button that becomes disabled drops the focus out of the dialog.
+  useEffect(() => {
+    if (!held) return;
+    const keep = (e: KeyboardEvent) => e.key === "Escape" && e.preventDefault();
+    window.addEventListener("keydown", keep);
+    return () => window.removeEventListener("keydown", keep);
+  }, [held]);
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a native dialog; this is the backdrop's click
     <dialog
@@ -43,6 +54,7 @@ export function Modal({
       }}
       onClick={(e) => {
         if (
+          !held &&
           downOutside.current &&
           e.target === e.currentTarget &&
           outside(e.currentTarget, e.clientX, e.clientY)

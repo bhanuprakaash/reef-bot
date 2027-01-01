@@ -1,6 +1,7 @@
 package backup_test
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"io/fs"
@@ -17,6 +18,23 @@ import (
 	"reefbot/backup"
 	"reefbot/store"
 )
+
+var _discard = slog.New(slog.DiscardHandler)
+
+// holds checks that home and its job's folder hold now, and the newest copy from before a restore
+// holds kept.
+func holds(t *testing.T, when, home, now, kept string) {
+	t.Helper()
+	for dir, want := range map[string]map[string]string{
+		home:                {"memory/me.md": now},
+		home + "-worktrees": {"j1/work.txt": now},
+		filepath.Join(home, "backups", newest(t, home)): {"memory/me.md": kept, "job-folders/j1/work.txt": kept},
+	} {
+		if got := tree(t, dir); !maps.Equal(got, want) {
+			t.Errorf("%s: %s has %q, want %q", when, dir, got, want)
+		}
+	}
+}
 
 // staged is the folder of the restore that waits in home, "" when none does.
 func staged(t *testing.T, home string) string {
@@ -90,7 +108,7 @@ func twiceRestored(t *testing.T) string {
 	write(t, job, "b")
 	write(t, filepath.Join(home, "logs/reefd.log"), "log")
 	restore(t, home, "2026-12-10")
-	if err := backup.Finish(home); err != nil {
+	if err := backup.Finish(home, _discard); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, me); got != "a" {
@@ -112,7 +130,7 @@ func TestRestore(t *testing.T) {
 		// As a reefd that crashed leaves it; SQLite would read it into the restored database.
 		write(t, filepath.Join(home, "reef.db-wal"), "crashed")
 
-		if err := backup.Finish(home); err != nil {
+		if err := backup.Finish(home, _discard); err != nil {
 			t.Fatal(err)
 		}
 
@@ -135,7 +153,7 @@ func TestRestore(t *testing.T) {
 		}
 		// A daily copy has no job's folder, so restoring one leaves none.
 		restore(t, home, "2026-12-10")
-		if err := backup.Finish(home); err != nil {
+		if err := backup.Finish(home, _discard); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Lstat(job); !errors.Is(err, fs.ErrNotExist) {
@@ -150,8 +168,9 @@ func TestRestore(t *testing.T) {
 		for n := 0; ; n++ {
 			home := twiceRestored(t)
 			done := 0
+			// Nothing is moved after the cut, as by a process that is gone.
 			err := backup.FinishWith(home, func(from, to string) error {
-				if n == 0 {
+				if done == n {
 					return errCut
 				}
 				err := os.Rename(from, to)
@@ -159,32 +178,17 @@ func TestRestore(t *testing.T) {
 					return errCut
 				}
 				return err
-			})
+			}, _discard)
 			if err != nil && !errors.Is(err, errCut) {
 				t.Fatalf("cut after %d: %v", n, err)
 			}
 			cut := err != nil
 			for range 2 { // the next start, and the one after changes nothing
-				if err := backup.Finish(home); err != nil {
+				if err := backup.Finish(home, _discard); err != nil {
 					t.Fatalf("cut after %d: %v", n, err)
 				}
 			}
-			for what, c := range map[string]struct{ dir, text string }{
-				"the home":      {home, "b"},
-				"the job":       {home + "-worktrees", "b"},
-				"what was kept": {filepath.Join(home, "backups", newest(t, home)), "c"},
-			} {
-				want := map[string]string{"memory/me.md": c.text}
-				switch what {
-				case "the job":
-					want = map[string]string{"j1/work.txt": c.text}
-				case "what was kept":
-					want["job-folders/j1/work.txt"] = c.text
-				}
-				if got := tree(t, c.dir); !maps.Equal(got, want) {
-					t.Errorf("cut after %d: %s has %q, want %q", n, what, got, want)
-				}
-			}
+			holds(t, "cut after "+strconv.Itoa(n), home, "b", "c")
 			if got := staged(t, home); got != "" {
 				t.Errorf("cut after %d: %s is left", n, got)
 			}
@@ -202,13 +206,131 @@ func TestRestore(t *testing.T) {
 		}
 	})
 
+	t.Run("backup.16 a cut while what was moved goes back leaves the home whole", func(t *testing.T) {
+		t.Parallel()
+		errStuck, errCut := errors.New("stuck"), errors.New("cut")
+		// The k-th move fails, and m of those that undo the swap are made before the cut.
+		for k := 1; k <= 4; k++ {
+			for m := 0; ; m++ {
+				when := "move " + strconv.Itoa(k) + " failed, cut after " + strconv.Itoa(m)
+				home := twiceRestored(t)
+				moves, cut := 0, false
+				err := backup.FinishWith(home, func(from, to string) error {
+					switch moves++; {
+					case moves == k:
+						return errStuck
+					case moves > k+m:
+						cut = true
+						return errCut
+					}
+					return os.Rename(from, to)
+				}, _discard)
+				if cut != (err != nil) {
+					t.Fatalf("%s: %v", when, err)
+				}
+				for range 2 {
+					if err := backup.Finish(home, _discard); err != nil {
+						t.Fatalf("%s: %v", when, err)
+					}
+				}
+				// Restored whole by the next start, or as it was before the restore.
+				now, kept := "c", "b"
+				if cut && read(t, filepath.Join(home, "memory/me.md")) == "b" {
+					now, kept = "b", "c"
+				}
+				holds(t, when, home, now, kept)
+				if got := staged(t, home); got != "" {
+					t.Errorf("%s: %s is left", when, got)
+				}
+				if !cut {
+					break
+				}
+			}
+		}
+	})
+
+	t.Run("backup.26 a move that fails before all is set aside is undone, and the start goes on", func(t *testing.T) {
+		t.Parallel()
+		errStuck := errors.New("stuck")
+		// memory, the database and the jobs' folders out, then the copy's name.
+		for k := 1; k <= 4; k++ {
+			when := "move " + strconv.Itoa(k) + " failed"
+			home := twiceRestored(t)
+			var log bytes.Buffer
+			moves := 0
+			err := backup.FinishWith(home, func(from, to string) error {
+				if moves++; moves == k {
+					return errStuck
+				}
+				return os.Rename(from, to)
+			}, slog.New(slog.NewTextHandler(&log, nil)))
+			if err != nil {
+				t.Fatalf("%s: %v", when, err)
+			}
+			holds(t, when, home, "c", "b")
+			left, err := filepath.Glob(filepath.Join(home, "backups", "*"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(left) != 2 { // daily, and the copy from before the earlier restore
+				t.Errorf("%s: backups has %q", when, left)
+			}
+			if !strings.Contains(log.String(), "err=stuck") {
+				t.Errorf("%s: the log says %q", when, log.String())
+			}
+		}
+		// A move back that fails too, and a move that fails once all is set aside.
+		for when, fails := range map[string]func(move int) bool{
+			"nothing moves from the 3rd move on": func(move int) bool { return move >= 3 },
+			"the 5th move failed":                func(move int) bool { return move == 5 },
+		} {
+			home := twiceRestored(t)
+			moves := 0
+			err := backup.FinishWith(home, func(from, to string) error {
+				if moves++; fails(moves) {
+					return errStuck
+				}
+				return os.Rename(from, to)
+			}, _discard)
+			if !errors.Is(err, errStuck) {
+				t.Errorf("%s: Finish ended with %v, want %v", when, err, errStuck)
+			}
+			if err := backup.Finish(home, _discard); err != nil {
+				t.Fatalf("%s: %v", when, err)
+			}
+			holds(t, when, home, "b", "c")
+		}
+	})
+
+	t.Run("backup.27 a half-staged restore that can't be removed is passed over", func(t *testing.T) {
+		t.Parallel()
+		home := t.TempDir()
+		shut := filepath.Join(home, "backups/restoring-1700000000000.tmp/shut")
+		write(t, filepath.Join(shut, "in"), "x")
+		if err := os.Chmod(shut, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(shut, 0o700) })
+		var log bytes.Buffer
+
+		var err error
+		bound(t, func() { err = backup.Finish(home, slog.New(slog.NewTextHandler(&log, nil))) })
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(log.String(), filepath.Join(shut, "in")) {
+			t.Errorf("the log does not name what stayed: %q", log.String())
+		}
+	})
+
 	t.Run("backup.16 a locked home is refused, and a half-staged restore is dropped", func(t *testing.T) {
 		t.Parallel()
 		home, st, _ := open(t)
 		half := filepath.Join(home, "backups/restoring-1700000000000.tmp")
 		write(t, filepath.Join(half, "memory/me.md"), "half")
 
-		if err := backup.Finish(home); !errors.Is(err, store.ErrLocked) {
+		if err := backup.Finish(home, _discard); !errors.Is(err, store.ErrLocked) {
 			t.Fatalf("Finish on a locked home: %v", err)
 		}
 		read(t, filepath.Join(half, "memory/me.md"))
@@ -216,7 +338,7 @@ func TestRestore(t *testing.T) {
 		if err := st.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if err := backup.Finish(home); err != nil {
+		if err := backup.Finish(home, _discard); err != nil {
 			t.Fatal(err)
 		}
 		if got := names(t, filepath.Join(home, "backups")); len(got) != 0 {
@@ -421,6 +543,71 @@ func TestRestore(t *testing.T) {
 		}
 		if got := names(t, filepath.Join(dir, "daily")); len(got) != 7 {
 			t.Errorf("daily copies %q, want 7", got)
+		}
+	})
+
+	t.Run("backup.24 old copies with folders a job made read-only are removed", func(t *testing.T) {
+		t.Parallel()
+		home, _, b := open(t)
+		dir := filepath.Join(home, "backups")
+		before := "before-restore-" + strconv.FormatInt(_noon.AddDate(0, 0, -31).UnixMilli(), 10)
+		for _, path := range []string{"daily/2026-12-01", before + "/job-folders/j1"} {
+			shut := filepath.Join(dir, path, "shut")
+			write(t, filepath.Join(shut, "in"), "x")
+			if err := os.Chmod(shut, 0o555); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(shut, 0o700) })
+		}
+		for i := 2; i <= 7; i++ {
+			write(t, filepath.Join(dir, "daily/2026-12-0"+strconv.Itoa(i), "reef.db"), "x")
+		}
+
+		var err error
+		bound(t, func() { err = b.Daily(t.Context(), _noon) })
+
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := names(t, dir); !slices.Equal(got, []string{"daily"}) {
+			t.Errorf("backups has %q, want daily alone", got)
+		}
+		want := []string{"2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07",
+			"2026-12-10"}
+		if got := names(t, filepath.Join(dir, "daily")); !slices.Equal(got, want) {
+			t.Errorf("daily copies %q, want %q", got, want)
+		}
+	})
+
+	t.Run("backup.25 a copy that can't be removed is logged, not told as a failed copy", func(t *testing.T) {
+		t.Parallel()
+		home, st, _ := open(t)
+		var log bytes.Buffer
+		b := backup.New(home, st, slog.New(slog.NewTextHandler(&log, nil)))
+		dir := filepath.Join(home, "backups")
+		before := filepath.Join(dir, "before-restore-"+strconv.FormatInt(_noon.AddDate(0, 0, -31).UnixMilli(), 10))
+		write(t, filepath.Join(before, "reef.db"), "x")
+		for i := 1; i <= 7; i++ {
+			write(t, filepath.Join(dir, "daily/2026-12-0"+strconv.Itoa(i), "reef.db"), "x")
+		}
+		b.SetRemove(func(string) error { return errors.New("stuck") })
+
+		// The second day starts with what the first could not remove.
+		for i := range 2 {
+			if err := b.Daily(t.Context(), _noon.AddDate(0, 0, i)); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.Failed(); got != "" {
+				t.Errorf("failed %q, want none", got)
+			}
+		}
+
+		read(t, filepath.Join(dir, "daily/2026-12-11/reef.db"))
+		for _, path := range []string{before, filepath.Join(dir, "daily/2026-12-01.tmp")} {
+			read(t, filepath.Join(path, "reef.db"))
+		}
+		if got := strings.Count(log.String(), `msg="old copy not removed" err=stuck`); got < 4 {
+			t.Errorf("%d removals logged, want each: %s", got, log.String())
 		}
 	})
 

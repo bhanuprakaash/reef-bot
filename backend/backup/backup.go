@@ -53,7 +53,7 @@ type Backups struct {
 
 // New is the daily copies of home, whose database st holds open.
 func New(home string, st *store.Store, log *slog.Logger) *Backups {
-	return &Backups{home: home, st: st, log: log, free: freeSpace, remove: os.RemoveAll}
+	return &Backups{home: home, st: st, log: log, free: freeSpace, remove: removeAll}
 }
 
 // Run makes the day's copy now if there is none, then looks again every hour until ctx is done.
@@ -92,7 +92,8 @@ func Said(err error, otherwise string) string {
 func (b *Backups) Daily(ctx context.Context, now time.Time) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	err := errors.Join(b.removeExpired(now), b.copyDay(ctx, now))
+	b.removeExpired(now)
+	err := b.copyDay(ctx, now)
 	switch {
 	case ctx.Err() != nil: // a quit is no failure
 	case err != nil:
@@ -113,9 +114,7 @@ func (b *Backups) copyDay(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("create backup folder: %w", err)
 	}
 	// A crash leaves the .tmp of the day it was on.
-	if err := b.removeOld(dir, ".tmp", 0); err != nil {
-		return err
-	}
+	b.removeOld(dir, ".tmp", 0)
 	tmp := day + ".tmp"
 	// A failed copy goes at once: left on a full disk, it would fail reefd's own writes.
 	defer func() { _ = os.RemoveAll(tmp) }()
@@ -125,7 +124,8 @@ func (b *Backups) copyDay(ctx context.Context, now time.Time) error {
 	if err := os.Rename(tmp, day); err != nil {
 		return fmt.Errorf("save copy: %w", err)
 	}
-	return b.removeOld(dir, "", _keep)
+	b.removeOld(dir, "", _keep)
+	return nil
 }
 
 func (b *Backups) copyTo(ctx context.Context, dst string) error {
@@ -286,11 +286,24 @@ func copyFile(ctx context.Context, log *slog.Logger, src, dst string) error {
 	return errors.Join(err, out.Close())
 }
 
-// removeOld removes the folders in dir named <date><suffix>, but the newest keep.
-func (b *Backups) removeOld(dir, suffix string, keep int) error {
+// removeAll removes path and what it holds, also where a job made folders read-only.
+func removeAll(path string) error {
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() {
+			_ = os.Chmod(p, 0o700) // nothing is removed from a read-only folder
+		}
+		return nil
+	})
+	return os.RemoveAll(path)
+}
+
+// removeOld removes the folders in dir named <date><suffix>, but the newest keep. What it can't remove
+// is only logged: the day's copy does not depend on it.
+func (b *Backups) removeOld(dir, suffix string, keep int) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return fmt.Errorf("list copies: %w", err)
+		b.log.Warn("old copies not removed", "err", err)
+		return
 	}
 	var dated []string
 	for _, e := range entries {
@@ -306,13 +319,13 @@ func (b *Backups) removeOld(dir, suffix string, keep int) error {
 			// A removal cut off must not leave part of a copy that looks whole. Under .tmp, the next day's
 			// copy finishes it.
 			if err := os.Rename(path, path+".tmp"); err != nil {
-				return fmt.Errorf("remove old copy: %w", err)
+				b.log.Warn("old copy not removed", "err", err)
+				continue
 			}
 			path += ".tmp"
 		}
 		if err := b.remove(path); err != nil {
-			return fmt.Errorf("remove old copy: %w", err)
+			b.log.Warn("old copy not removed", "err", err)
 		}
 	}
-	return nil
 }

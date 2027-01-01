@@ -339,12 +339,12 @@ carry instructions.
 ## Distribution
 
 - **Owner only, Apple Silicon, ad-hoc signed.** The owner starts and approves each release on GitHub.
-- **reefd copies the home each day and keeps 7,** as the backup from before an update holds the database alone: memory,
-  skills and artifacts had no copy. It names what it leaves out, so a new folder is copied. A copy leaves 1 GB free:
-  a full disk ends reefd, whose next start would copy again.
-- **A restore is staged while reefd runs and swapped in by the next start,** before the database opens, by renames, so a
-  start finishes one cut off at any step. What it replaces stays 30 days, with the jobs' folders, which a start removes
-  when no job row names them. The staged copy's unfinished work is stopped, or it would spend money and push again.
+- **reefd copies the home each day and keeps 7,** as the backup from before an update holds only the database. It names
+  what it leaves out, so a new folder is copied. It leaves 1 GB free: a full disk ends reefd, and it would copy again.
+- **A restore is staged while reefd runs and swapped in by the next start,** before the database opens, by renames: a
+  start finishes one cut off, and undoes one that fails early. What it replaces stays 30 days, with the jobs' folders,
+  which a start removes when no job row names them. The copy's unfinished work is stopped, or it would spend and push
+  again. Timers stay, as on a Mac off since the copy: a due reminder runs once more, and nothing is sent or pushed.
 - **The updater's private key is only in the owner's hands and GitHub's `release` environment,** never in
   the repo or `~/.reef`: who holds it can update every install. No job that builds the app can read it,
   nor the owner's Claude token for the AI tester, which each run gets only once the owner approves it.

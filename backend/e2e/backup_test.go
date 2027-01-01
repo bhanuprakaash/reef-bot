@@ -13,6 +13,7 @@ import (
 
 	"reefbot/api"
 	"reefbot/internal/fakeapi"
+	"reefbot/internal/fakeslack"
 )
 
 // dayCopy waits for a reefd started on home to have made its daily copy.
@@ -187,6 +188,37 @@ func TestBackup(t *testing.T) {
 		r.watch(t).until(t, "the run commits", committed(6))
 		if got := len(c.fake.Requests()); got != calls+1 {
 			t.Errorf("the restored home made %d model calls for the new message, want 1", got-calls)
+		}
+	})
+
+	t.Run("backup.13 a reminder that came due since the copy runs once more", func(t *testing.T) {
+		t.Parallel()
+		s := newShelf(t, fakeslack.Config{})
+		_, tomorrow, _ := inDays(1)
+		newTalk(t, s.r, s.fake).say(t, scheduleCall("ping Ravi", tomorrow, "Has Ravi replied?"))
+		id := followups(s.r.watch(t).until(t, "the chat", committed(2)))[0].ID
+		var day string
+		s.r, day = copied(t, s.r)
+		s.r.quit(t)
+		// Its time comes after the copy: it runs in the home as it is, and is still to run in the copy.
+		due := time.Now()
+		setNext(t, filepath.Join(s.home, "backups", "daily", day), id, due)
+		setNext(t, s.home, id, due)
+		s.tell(nil, "Ravi replied.")
+		s.r = start(t, s.home, s.fake)
+		s.r.watch(t).until(t, "the reminder's brief", hasBriefs(1))
+		s.tell(nil, "Ravi replied.")
+
+		s.r = restore(t, s.r, day)
+
+		s.r.watch(t).until(t, "the reminder's brief, again", hasBriefs(1))
+		calls := len(s.fake.Requests())
+		s.restart(t)
+		if got := eventsOf(t, s.home, id); len(got) != 1 {
+			t.Errorf("the restored reminder's runs: %q, want one", got)
+		}
+		if got := len(s.fake.Requests()); got != calls {
+			t.Errorf("%d model calls after the next start, want %d", got, calls)
 		}
 	})
 

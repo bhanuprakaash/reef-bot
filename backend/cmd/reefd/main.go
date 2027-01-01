@@ -105,7 +105,7 @@ func serve(ctx context.Context) (err error) {
 	}()
 
 	// Before the database is opened: a restore swaps it.
-	if err := backup.Finish(*home); err != nil {
+	if err := backup.Finish(*home, log); err != nil {
 		return err
 	}
 	st, err := store.Open(ctx, *home)

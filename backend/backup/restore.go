@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -134,10 +135,11 @@ func sameDisk(home, worktrees string) error {
 }
 
 // Finish puts a staged restore in place of the home's data, before the home is opened, and keeps
-// what it replaces as a copy. A start cut off part way through is finished by the next.
-func Finish(home string) error { return finish(home, os.Rename) }
+// what it replaces as a copy. A start cut off part way through is finished by the next. An error
+// means the home can't be opened; a restore that fails while the data can still go back is logged.
+func Finish(home string, log *slog.Logger) error { return finish(home, os.Rename, log) }
 
-func finish(home string, rename func(from, to string) error) error {
+func finish(home string, rename func(from, to string) error, log *slog.Logger) error {
 	lock, err := store.LockHome(home)
 	if err != nil {
 		return err
@@ -153,23 +155,62 @@ func finish(home string, rename func(from, to string) error) error {
 		at, ok := stamped(name, _restoring)
 		switch {
 		case !ok:
-		case half: // the request that was staging it was cut off
-			err = os.RemoveAll(filepath.Join(dir, e.Name()))
+		case half: // it was cut off while it was staged, or dropped
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				log.Warn("half-staged restore not removed", "err", err)
+			}
 		default:
+			staged := filepath.Join(dir, e.Name())
 			before := filepath.Join(dir, _before+strconv.FormatInt(at.UnixMilli(), 10))
-			err = swap(home, filepath.Join(dir, e.Name()), before, rename)
-		}
-		if err != nil {
-			return fmt.Errorf("restore a backup: %w", err)
+			err := swap(home, staged, before, rename)
+			if err == nil {
+				continue
+			}
+			// Once before has its name, only finishing the swap gives the home all its data again.
+			if _, named := os.Lstat(before); !errors.Is(named, fs.ErrNotExist) {
+				return fmt.Errorf("restore a backup: %w", err)
+			}
+			if back := undo(home, staged, before+".tmp", rename); back != nil {
+				return fmt.Errorf("restore a backup: %w", errors.Join(err, back))
+			}
+			log.Warn("backup not restored, the data is as it was", "err", err)
 		}
 	}
 	return nil
 }
 
+// undo moves back what a swap moved to aside before it failed, and drops the staged copy.
+func undo(home, staged, aside string, rename func(from, to string) error) error {
+	entries, err := os.ReadDir(aside)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	for _, e := range entries {
+		if err := rename(filepath.Join(aside, e.Name()), inHome(home, e.Name())); err != nil {
+			return err
+		}
+	}
+	// Renamed first: a removal cut off must not leave part of a copy for the next start to swap in.
+	if err := rename(staged, staged+".tmp"); err != nil {
+		return err
+	}
+	_ = os.Remove(aside)
+	_ = os.RemoveAll(staged + ".tmp") // the next start removes what is left
+	return nil
+}
+
+// inHome is where the entry a copy names name goes back to.
+func inHome(home, name string) string {
+	if name == _jobFolders {
+		return home + "-worktrees" // package jobs keeps the jobs' folders there
+	}
+	return filepath.Join(home, name)
+}
+
 // swap moves the home's data to before and the staged data into the home. Every move is a rename,
 // and before is named only once all of the home's data is in it, so running it again finishes it.
 func swap(home, staged, before string, rename func(from, to string) error) error {
-	worktrees := home + "-worktrees" // package jobs keeps the jobs' folders there
+	worktrees := inHome(home, _jobFolders)
 	if _, err := os.Lstat(before); errors.Is(err, fs.ErrNotExist) {
 		tmp := before + ".tmp"
 		if err := os.MkdirAll(tmp, 0o700); err != nil {
@@ -201,30 +242,25 @@ func swap(home, staged, before string, rename func(from, to string) error) error
 		return err
 	}
 	for _, e := range entries {
-		to := filepath.Join(home, e.Name())
-		if e.Name() == _jobFolders {
-			to = worktrees
-		}
-		if err := rename(filepath.Join(staged, e.Name()), to); err != nil {
+		if err := rename(filepath.Join(staged, e.Name()), inHome(home, e.Name())); err != nil {
 			return err
 		}
 	}
 	return os.Remove(staged)
 }
 
-// removeExpired removes the copies from before a restore that are 30 days old.
-func (b *Backups) removeExpired(now time.Time) error {
+// removeExpired removes the copies from before a restore that are 30 days old, and logs what it can't.
+func (b *Backups) removeExpired(now time.Time) {
 	dir := filepath.Join(b.home, "backups")
 	entries, err := os.ReadDir(dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("list copies: %w", err)
+		b.log.Warn("old copies not removed", "err", err)
 	}
 	for _, e := range entries {
 		if at, ok := stamped(e.Name(), _before); ok && now.Sub(at) >= _keepBefore {
-			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-				return fmt.Errorf("remove old copy: %w", err)
+			if err := b.remove(filepath.Join(dir, e.Name())); err != nil {
+				b.log.Warn("old copy not removed", "err", err)
 			}
 		}
 	}
-	return nil
 }

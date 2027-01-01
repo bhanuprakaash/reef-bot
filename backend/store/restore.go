@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -15,7 +14,7 @@ import (
 )
 
 // LockHome takes the lock Open takes on home, for work on its files while no Store is open.
-func LockHome(home string) (io.Closer, error) {
+func LockHome(home string) (*os.File, error) {
 	lock, err := os.OpenFile(filepath.Join(home, _lockFile), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("create lock file: %w", err)
@@ -33,7 +32,10 @@ func LockHome(home string) (io.Closer, error) {
 // StopUnfinished readies the database at path, a copy, to be a home's again: Open would take up what
 // it had left to do, spending money and acting a second time. Its jobs, runs and waiting messages
 // are stopped, and the next chat run starts a new session. A card's or job's end waits for the
-// owner's next message, and timers stay as they were.
+// owner's next message. A job keeps its session, later turns and all: without one it takes no
+// follow-up. Timers stay as they were, as after a Mac that was off since the copy: a reminder that
+// came due since then runs once more rather than being lost, and a routine catches up by its usual
+// rule. Nothing is sent or pushed by it.
 func StopUnfinished(ctx context.Context, path string) (err error) {
 	path, err = filepath.Abs(path)
 	if err != nil {

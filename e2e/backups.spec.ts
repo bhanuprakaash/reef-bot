@@ -58,8 +58,9 @@ test("settings.40 Backups restores a copy after asking, and the chat shows the r
   );
   await expect(ask).toContainText("What you have now is set aside and listed here for 30 days.");
   await expect(ask).toContainText(
-    "Cards and reminders that waited then wait again, also ones you dealt with since.",
+    "Cards that waited then wait again, also ones you dealt with since.",
   );
+  await expect(ask).toContainText("Reminders and routines that came due since then run once more.");
   await expect(ask).toContainText("1 run will stop.");
   await expect(ask).toContainText("Reef restarts by itself.");
   await shot(page, "modal");
@@ -68,7 +69,23 @@ test("settings.40 Backups restores a copy after asking, and the chat shows the r
   await expect(buttons).toHaveCount(3);
 
   await buttons.last().click();
+  // While the copy is staged, nothing closes the dialog.
+  let stage = () => {};
+  const held = new Promise<void>((resolve) => {
+    stage = resolve;
+  });
+  await page.route("**/restore", async (route) => {
+    await held;
+    await route.continue();
+  });
   await ask.getByRole("button", { name: "Restore" }).click();
+  await expect(ask.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(5, 5);
+  await ask.getByRole("button", { name: "Close" }).click();
+  await expect(ask).toBeVisible();
+  stage();
   await expect(ask.getByRole("status")).toHaveText("Reef is restarting…");
   await expect(ask.getByRole("button", { name: "Restore" })).toHaveCount(0);
 

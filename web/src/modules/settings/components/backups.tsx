@@ -28,7 +28,10 @@ export function Backups() {
   });
   // Once it is taken, Reef restarts and the app loads this window again.
   const restore = useMutation({ mutationFn: (copy: Backup) => restoreBackup(copy.name) });
-  const close = () => setAsking(undefined);
+  // While the copy is staged the dialog stays, to say how it went.
+  const close = () => {
+    if (!restore.isPending) setAsking(undefined);
+  };
   return (
     <Page title="Backups">
       <p className="mt-3 text-13 text-ink-2">
@@ -82,7 +85,12 @@ export function Backups() {
         </div>
       )}
       {asking && (
-        <Modal label="Restore backup" onClose={close} className="max-w-100 p-0!">
+        <Modal
+          label="Restore backup"
+          onClose={close}
+          held={restore.isPending}
+          className="max-w-100 p-0!"
+        >
           <div className="flex min-w-0 flex-1 flex-col">
             <DialogHeader
               title="Restore backup"
@@ -100,9 +108,8 @@ export function Backups() {
                     Chats, memory, skills, artifacts and settings go back to how they were then.
                   </p>
                   <p>What you have now is set aside and listed here for 30 days.</p>
-                  <p>
-                    Cards and reminders that waited then wait again, also ones you dealt with since.
-                  </p>
+                  <p>Cards that waited then wait again, also ones you dealt with since.</p>
+                  <p>Reminders and routines that came due since then run once more.</p>
                   {asking.busy.runs + asking.busy.jobs > 0 && <p>{willStop(asking.busy)}.</p>}
                   <p>Reef restarts by itself.</p>
                   {restore.error && (
