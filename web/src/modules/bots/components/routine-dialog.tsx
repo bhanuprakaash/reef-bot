@@ -151,7 +151,7 @@ const ended: Record<string, string> = {
   told: "Done. Its message is in the chat.",
   quiet: "Done. It had nothing to tell you.",
   failed: "It failed. The chat says why.",
-  waiting: "Claude's limit is reached. It runs when the limit resets.",
+  waiting: "Claude's limit is reached. It runs when the limit is over.",
 };
 
 function RunStatus({ run, zone }: { run: RunNow; zone: string }) {

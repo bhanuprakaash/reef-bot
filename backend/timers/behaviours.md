@@ -84,6 +84,7 @@ lives with the evals, not here.
 - `timers.62` While a routine waits to run again after a Claude server error or for the internet, its dialog says when it tries again, not that it is running.
 - `timers.63` Reading a bot's timers, as every chat read does, doesn't slow down with its past runs: events are looked up by run.
 - `timers.64` While a Claude rate limit holds routines back, Run now on another one says when it tries again, not that it is running; a run already going still shows as running.
+- `timers.77` A Claude rate limit holds back the timer runs of the bots on the model that hit it, and no others. They run as soon as Claude answers a run of any bot on that model that started after the limit, also after a restart, and a bot's own run once it moves to another model; else they wait for the reset.
 - `timers.65` A `set_routine` that replaces an existing routine's instructions makes no card when its run was not shown that routine's: it is answered once with them as they are, so what the owner didn't ask to change stays word for word. After that answer, or `list_timers`, new instructions make a card.
 - `timers.66` A follow-up the bot cancels with `cancel_followup` leaves the notice "Cancelled follow-up: <name>" in the chat, which opens nothing; a call that cancels none (it already ran, an unknown id, a routine) leaves no notice.
 - `timers.67` After an outside read, or in a run with no owner's message, `set_routine` makes a routine card and writes nothing; the card shows a new routine, old → new, paused, removed or renamed.

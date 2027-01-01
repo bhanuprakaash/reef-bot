@@ -656,7 +656,7 @@ test("timers.64 while a rate limit holds one routine back, Run now on another sa
   await row(page, /Morning brief/).click();
   const status = editor(page).getByRole("status").filter({ hasText: /\S/ }).last();
   await editor(page).getByRole("button", { name: "Run now" }).click();
-  await expect(status).toHaveText("Claude's limit is reached. It runs when the limit resets.");
+  await expect(status).toHaveText("Claude's limit is reached. It runs when the limit is over.");
   await page.keyboard.press("Escape");
   await row(page, /Evening wrap-up/).click();
   await editor(page).getByRole("button", { name: "Run now" }).click();

@@ -89,7 +89,11 @@ func (wk *Worker) Watch(ctx context.Context, botID int64, emit func(Frame) error
 		if err != nil {
 			wk.log.Warn("artifacts not listed", "bot", b.id, "err", err)
 		}
-		if err := emit(Frame{Event: api.EventSnapshot, Data: snapshot(c, run, status, queued, wk.pool.cooldown(), mySkills, broken, files, made)}); err != nil {
+		cooling, err := wk.limitEnds(ctx, b.id)
+		if err != nil {
+			return err
+		}
+		if err := emit(Frame{Event: api.EventSnapshot, Data: snapshot(c, run, status, queued, cooling, mySkills, broken, files, made)}); err != nil {
 			return err
 		}
 		seen = version
@@ -192,7 +196,8 @@ func (wk *Worker) History(ctx context.Context, botID int64, id string) (api.Hist
 
 // snapshot builds what a watcher sees. The store says whether a run is open; the status sentence is
 // added only when it belongs to that run. queued says the chat loop waits for an engine slot, and so
-// does each pending message that is due, unless a run opened since queued was read. cooling is the pool's cooldown.
+// does each pending message that is due, unless a run opened since queued was read. cooling
+// is when the limit on the bot's model ends, zero when it has none.
 func snapshot(c store.Chat, runID int64, status string, queued bool, cooling time.Time, skills []api.Skill,
 	broken []api.BrokenSkill, files []api.MemoryFile, made []api.Artifact) api.Snapshot {
 	h := history(c)
@@ -278,12 +283,13 @@ func history(c store.Chat) api.History {
 }
 
 // APITimer is t as the web app sees it.
-func (wk *Worker) APITimer(t store.Timer) api.Timer {
-	return apiTimer(t, wk.pool.cooldown())
+func (wk *Worker) APITimer(ctx context.Context, t store.Timer) (api.Timer, error) {
+	cooling, err := wk.limitEnds(ctx, t.Bot)
+	return apiTimer(t, cooling), err
 }
 
-// apiTimer is t as the web app sees it. While Claude's rate limit holds every timer run back until
-// cooling, a fire about to run isn't running: it waits until then.
+// apiTimer is t as the web app sees it. While a limit on the bot's model holds its timer runs back
+// until cooling, a fire about to run isn't running: it waits until then.
 func apiTimer(t store.Timer, cooling time.Time) api.Timer {
 	if t.Queued && cooling.IsZero() {
 		t.Running = true

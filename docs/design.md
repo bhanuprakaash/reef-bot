@@ -324,9 +324,9 @@ carry instructions.
 - **Stop writes the run's end to the store first, then interrupts the engine,** so a crash between
   can't rerun a stopped message.
 - **A run waits for an engine slot before it is claimed,** so the wait is no part of its time limit
-  or its tries; a chat run or card click gets an engine slot before a waiting timer run, and one
-  bot's rate limit keeps every bot's timer runs from starting until its reset and a short random
-  spread after.
+  or its tries; a chat run or card click gets an engine slot before a waiting timer run, and a rate
+  limit keeps the timer runs of every bot on that model from starting until Claude answers on it or a
+  short random spread after its reset.
 - **Timers fire in one reefd-wide loop, every 10 seconds,** so a timer run that works or waits for an
   engine slot never delays a fire. A fire cut off 3 times since it last waited offline tells the
   owner; a tidy tells nothing.

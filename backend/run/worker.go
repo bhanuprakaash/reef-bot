@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -90,9 +91,12 @@ const (
 	_longWait = 5 * time.Minute
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
-	_outageLine    = "Claude's servers kept failing; try again later."
-	_chatLimit     = 10 * time.Minute
-	_offlineLine   = "there was no internet; it runs again at its next time."
+	// _spread is how long after a rate limit resets that the waiting timer runs start, at random, so
+	// they don't all hit the limit again together.
+	_spread      = 5 * time.Second
+	_outageLine  = "Claude's servers kept failing; try again later."
+	_chatLimit   = 10 * time.Minute
+	_offlineLine = "there was no internet; it runs again at its next time."
 	// _lostAsleep is claude's text for a connection that the Mac's sleep dropped. Only a follow-up
 	// waits for the internet on it: a routine that woke late would give up, though the internet is
 	// fine.
@@ -113,6 +117,7 @@ type Worker struct {
 	claude *claude.Checker
 	log    *slog.Logger
 	pool   pool // every run, and every Send, holds one of its engine slots while its engine lives
+	limits limits
 
 	mu   sync.Mutex // guards bots, ctx and worked
 	bots map[int64]*bot
@@ -285,7 +290,7 @@ func (wk *Worker) CompleteSlack(ctx context.Context, state, code, denied string)
 // SignOutSlack deletes Slack's token.
 func (wk *Worker) SignOutSlack() error { return wk.conn.SignOutSlack() }
 
-// wakeBot wakes the bot's runs: a job of it ended and left an event.
+// wakeBot wakes the bot's runs: a job of it ended and left an event, or its model changed.
 func (wk *Worker) wakeBot(id int64) {
 	if b, err := wk.bot(id); err == nil {
 		b.nudge()
@@ -366,6 +371,9 @@ func (wk *Worker) UpdateBot(ctx context.Context, id int64, req api.UpdateBot) (s
 	b, err := wk.store.UpdateBot(ctx, id, store.BotPatch(req), time.Now(), timers.Reslot)
 	if err == nil {
 		wk.listChanged()
+		if req.Model != nil {
+			wk.wakeBot(id) // the limit that held its runs may be the old model's
+		}
 	}
 	if errors.Is(err, store.ErrPinned) {
 		return b, ownerError(fmt.Sprintf("You can pin up to %d bots. Unpin one first.", api.MostPinned))
@@ -565,7 +573,7 @@ func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 		if err != nil {
 			return nil // ctx is done
 		}
-		c, err := wk.store.Claim(ctx, b.id, kind)
+		c, err := wk.claim(ctx, b.id, kind)
 		if kind == store.KindChat {
 			b.setQueued(false) // after the claim, so no watcher reads a claimed message as still pending
 		}
@@ -590,6 +598,21 @@ func (wk *Worker) claimLoop(ctx context.Context, b *bot, kind string) error {
 			return err
 		}
 	}
+}
+
+// claim is the store's Claim, but while a limit holds the bot's model it claims no timer event and Next
+// is when the limit ends.
+func (wk *Worker) claim(ctx context.Context, botID int64, kind string) (store.Claim, error) {
+	if kind == store.KindTimer {
+		held, err := wk.limitEnds(ctx, botID)
+		if err != nil {
+			return store.Claim{}, err
+		}
+		if !held.IsZero() {
+			return store.Claim{Next: held.Add(rand.N(_spread))}, nil
+		}
+	}
+	return wk.store.Claim(ctx, botID, kind)
 }
 
 // run does one claimed run and ends it in the store: committed with the reply, failed with why
@@ -648,8 +671,12 @@ func (wk *Worker) run(ctx context.Context, b *bot, c store.Claim) error {
 		spec := wk.spec(runCtx, b, c, pl, tools, &outside, names)
 		spec.Message = first
 		online := sync.OnceFunc(func() { wk.backOnline(ctx, b, c) })
+		answered := sync.OnceFunc(func() { wk.answered(ctx, c) })
 		res, err = engine.Run(runCtx, wk.engineFor(c), spec,
-			func(u engine.Update) { online(); b.update(c.RunID, u, names) })
+			func(u engine.Update) { online(); answered(); b.update(c.RunID, u, names) })
+		if err == nil {
+			answered()
+		}
 		wk.addCost(ctx, b, c.RunID, res.CostUSD-pl.Spent)
 		wk.addUsage(ctx, b, c.RunID, res, pl.Turn)
 	}
@@ -704,6 +731,33 @@ func (wk *Worker) backOnline(ctx context.Context, b *bot, c store.Claim) {
 	if err := wk.store.BackOnline(context.WithoutCancel(ctx), c.RunID); err != nil {
 		wk.log.Warn("run still marked offline", "bot", b.id, "run", c.RunID, "err", err)
 	}
+}
+
+// answered ends the limit on the run's model, now that Claude answered on it, and wakes what it held. A
+// store error is logged, as the run's outcome matters more.
+func (wk *Worker) answered(ctx context.Context, c store.Claim) {
+	ended := wk.limits.answered(c.Model, c.Started)
+	released, err := wk.store.EndLimit(context.WithoutCancel(ctx), c.Model, c.Started)
+	if err != nil {
+		wk.log.Warn("limited runs still held", "model", c.Model, "err", err)
+	}
+	if !ended && !released {
+		return
+	}
+	wk.mu.Lock()
+	defer wk.mu.Unlock()
+	for _, b := range wk.bots {
+		b.nudge()
+	}
+}
+
+// limitEnds is when the limit on the bot's model ends, zero when it has none.
+func (wk *Worker) limitEnds(ctx context.Context, botID int64) (time.Time, error) {
+	model, err := wk.store.Model(ctx, botID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return wk.limits.until(model), nil
 }
 
 // addCost records what part of a run cost; a store error is logged, as the run's outcome matters
@@ -783,9 +837,10 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			if !until.After(now) {
 				until = now.Add(_resetFallback)
 			}
-			wk.pool.cool(until)
+			wk.limits.hit(c.Model, now, until)
 			wk.redraw()
-			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
+			return wk.store.Defer(ctx, c.RunID,
+				store.Wait{Until: until, Reason: reason, Limited: now, Model: c.Model})
 		case c.Timer != nil && (_noInternet.MatchString(reason) ||
 			c.Timer.Kind == api.TimerFollowup && strings.Contains(reason, _lostAsleep)):
 			if !tooLate(c.Timer, now) {
@@ -810,7 +865,8 @@ func tooLate(f *store.Fire, now time.Time) bool {
 	return err == nil && s.Late(f.Due, now)
 }
 
-// redraw tells every bot's watchers to look again: a cooldown holds back the routines of them all.
+// redraw tells every bot's watchers to look again: a limit holds back the routines of every bot on its
+// model.
 func (wk *Worker) redraw() {
 	wk.mu.Lock()
 	defer wk.mu.Unlock()
