@@ -52,7 +52,7 @@ func TestTidyCode(t *testing.T) {
 	t.Run("memory.45 only an edit that takes a copy of a repeated line of me.md drops a repeat", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)
-		const body = "# Me\n- IST\n- PRs\n- IST\nAiko:\n- DMs\nChen:\n- DMs\n- Pune"
+		const body = "# Me\n- IST\n- PRs\n- IST  \nAiko:\n- DMs\nChen:\n- DMs\n- Pune"
 		for _, e := range []struct {
 			old, with string
 			want      bool

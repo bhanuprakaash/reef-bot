@@ -761,7 +761,7 @@ func TestTidyRepeats(t *testing.T) {
 		}
 		equal(t, "the new card's text", text, strings.TrimSuffix(ist+ist+short, "\n"))
 
-		night(ist + ist + ist)
+		night(ist + strings.TrimSuffix(ist, "\n") + "  \n" + ist)
 		if n := cards(); n != 3 {
 			t.Fatalf("%d cards after one more copy of the declined line, want one more", n)
 		}

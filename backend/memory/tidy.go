@@ -510,10 +510,8 @@ func (m *Memory) DropsRepeat(botID int64, old, with string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read me.md: %w", err)
 	}
-	trim := func(s string) string { return strings.TrimRightFunc(s, unicode.IsSpace) }
-	now := trim(body)
-	repeats := Repeats(now, strings.Join(withoutRepeats(strings.Split(now, "\n"), nil), "\n"))
-	for l := range Repeats(now, trim(replaced(body, old, with))) {
+	repeats := Repeats(body, strings.Join(withoutRepeats(strings.Split(body, "\n"), nil), "\n"))
+	for l := range Repeats(body, replaced(body, old, with)) {
 		if repeats[l] > 0 {
 			return true, nil
 		}
@@ -532,10 +530,13 @@ func Repeats(old, text string) map[string]int {
 func countLines(text string) map[string]int {
 	n := map[string]int{}
 	for _, l := range strings.Split(text, "\n") {
-		n[l]++
+		n[trimEnd(l)]++
 	}
 	return n
 }
+
+// trimEnd is line without the spaces at its end, which nobody sees: they make no two lines differ.
+func trimEnd(line string) string { return strings.TrimRightFunc(line, unicode.IsSpace) }
 
 // ClearDeleted removes the folders in deleted/ that Retire made more than 30 days before now, by
 // the time in their names: a folder's own times are no guide, since a rename keeps the old ones.
@@ -578,10 +579,11 @@ func withoutRepeats(lines []string, keep map[string]bool) []string {
 		rest := lines[i+1:]
 		next := slices.IndexFunc(rest, func(r string) bool { return strings.TrimSpace(r) != "" })
 		if strings.HasPrefix(l, "- ") && (next < 0 || strings.TrimLeft(rest[next], " \t") == rest[next]) {
-			if seen[l] && !keep[l] {
+			said := trimEnd(l)
+			if seen[said] && !keep[said] {
 				continue
 			}
-			seen[l] = true
+			seen[said] = true
 		}
 		kept = append(kept, l)
 	}
