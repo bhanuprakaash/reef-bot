@@ -35,11 +35,11 @@ func TestMiddayZone(t *testing.T) {
 // dailyAt is the schedule `daily HH:MM` whose slot is at, in the bot's zone.
 func dailyAt(at time.Time) string { return "daily " + at.In(zone()).Format("15:04") }
 
-// lateLine is the line a brief that fired late, at ran (unix ms), for the slot at starts with.
-func lateLine(slot time.Time, ran int64) string {
-	slot, fired := slot.In(zone()), time.UnixMilli(ran).In(zone())
+// lateLine is the line of a routine that fired late for the slot at slot, and whose run started at started.
+func lateLine(slot, started time.Time) string {
+	slot, started = slot.In(zone()), started.In(zone())
 	return fmt.Sprintf("Late: ran at %d:%02d, due at %d:%02d; Reef wasn't running or the Mac was asleep",
-		fired.Hour(), fired.Minute(), slot.Hour(), slot.Minute())
+		started.Hour(), started.Minute(), slot.Hour(), slot.Minute())
 }
 
 func TestRoutinesFire(t *testing.T) {
@@ -221,7 +221,7 @@ func TestMissedSlots(t *testing.T) {
 			t.Fatalf("message %+v has no brief", late)
 		}
 		wantBrief(t, late, now, "Two PRs wait.", api.Brief{Timer: every.ID, Kind: api.TimerRoutine,
-			Name: "Every thirty", Lines: []string{lateLine(slot, late.Brief.Ran)}})
+			Name: "Every thirty", Lines: []string{lateLine(slot, startedAt(t, s.home))}})
 		want := `[Routine "Every thirty".` + " Sam" + _howToReach + "Poll Slack."
 		if prompt := said(s.fake.Prompts())[2]; prompt != want {
 			t.Errorf("the run was asked %q, want %q", prompt, want)
