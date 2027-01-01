@@ -139,7 +139,7 @@ A card is a stored change a bot asked for, which the owner answers with a click 
 bot does anything with lasting or outside effect, but for that draft PR and those web searches.
 
 - **A waiting card's call never runs.** The gate denies it, stores the card and returns fixed JSON:
-  `pending_approval`, its kind and, but for `me.md`, a routine or a later persona, what was read.
+  `pending_approval`, its kind, what was read (not for `me.md`, a routine, a later persona) and that a send replaced an older one.
 - **A click flips pending to answered in one conditional write, committed before the action,** so a second
   click does nothing. The action runs on reefd's context, so a closed page can't cut it off; a Send's
   engine runs on its bot's, so deleting the bot stops it and waits for it before the bot leaves the store,

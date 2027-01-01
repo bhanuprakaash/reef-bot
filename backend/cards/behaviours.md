@@ -41,7 +41,7 @@ lives with the evals, not here.
 - `cards.36` A research job card clicked after the bot's Web is turned off fails "Not done — Web is off for this bot" and starts no job.
 - `cards.37` A send card clicked after Slack is turned off for its bot fails "Not done — Slack is off for this bot" and sends nothing.
 - `cards.38` A new session's first message lists the pending cards in `<cards>`: those from the last 14 days, at most the 20 newest, in at most 4 KB, and one line counting the pending cards left out.
-- `cards.43` A held card's result is `{"status":"pending_approval","action":"<card kind>","visible_to_owner":true}`, the same for a send, a me.md change, a persona, a routine (also its removal), a follow-up, a skill and a job; a card already waiting, one declined and one already proposed keep their sentences.
+- `cards.43` A held card's result is `{"status":"pending_approval","action":"<card kind>","visible_to_owner":true}`, the same for a send, a me.md change, a persona, a routine (also its removal), a follow-up, a skill and a job, but for what `cards.72` and `cards.80` add; a card already waiting, one declined and one already proposed keep their sentences.
 - `cards.44` ~~A held result of a card that waits only for what the session read adds `"read": [...]` naming it, in this order: slack, github, research, artifact, web; a source read in an earlier run of the session counts.~~ Retired: two more sources; replaced by `cards.55`.
 - `cards.45` A card shows under the reply of the run that made it, not above it; while that run works it shows under the owner's message, and a card being edited when the reply arrives stays open with its text.
 - `cards.46` While a card's answer is on its way its other buttons stay in place, disabled, so the row doesn't change under the pointer.
@@ -77,3 +77,4 @@ lives with the evals, not here.
 - `cards.76` A card the owner clicked has no Show and no Undo.
 - `cards.77` A routine card that applied at once and names a source that is off has Turn on while it can be undone.
 - `cards.78` A send card to the owner's own Slack id says "You" and the id, with no warning, also when nothing has been read from Slack; when the bot wrote another person's name it warns with that name, and an id Slack gave no name for still says the name isn't checked.
+- `cards.80` A held send whose card replaced an older pending one (`cards.6`) adds `"replaced_older_card":true` to its result, so the bot doesn't ask the owner to discard the old card.
