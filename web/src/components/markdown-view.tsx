@@ -32,10 +32,11 @@ const allowed = [
 
 const cell = "border-b border-line px-3 py-2 text-left align-top";
 
-// A table too wide for its place scrolls, so none of its words is cut in two to make it fit.
+// A table too wide for its place scrolls, so none of its words is cut in two to make it fit. flex-none
+// as for pre below.
 export const tableParts: Components = {
   table: ({ node: _, ...props }) => (
-    <div className="overflow-x-auto">
+    <div className="flex-none overflow-x-auto">
       <table className="w-full border-collapse text-13 [overflow-wrap:normal]" {...props} />
     </div>
   ),
@@ -102,9 +103,10 @@ export function MarkdownView({
             <blockquote className="border-l-2 border-line-2 pl-3 text-ink-2" {...props} />
           ),
           hr: ({ node: _, ...props }) => <hr className="my-1 border-line-2" {...props} />,
+          // flex-none: a long line's scrollbar takes its height from the last line in WebKit otherwise.
           pre: ({ node: _, ...props }) => (
             <pre
-              className="overflow-x-auto rounded-lg bg-s2 px-3 py-2 font-mono text-13 [&_code]:bg-transparent [&_code]:p-0"
+              className="flex-none overflow-x-auto rounded-lg bg-s2 px-3 py-2 font-mono text-13 [&_code]:bg-transparent [&_code]:p-0"
               {...props}
             />
           ),

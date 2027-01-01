@@ -664,3 +664,16 @@ test("timers.64 while a rate limit holds one routine back, Run now on another sa
   await expect(row(page, /Evening wrap-up/)).not.toContainText("Running");
   await page.screenshot({ path: "test-results/routine-dialog-limit.png" });
 });
+
+test("briefs.40 the badge over a deleted routine's brief is no button", async ({ page, reef }) => {
+  await open(page, reef);
+  const reefBot = await botId(page, reef, "Reef");
+  await runNow(page, reef, reefBot, await makeRoutine(page, reef, reefBot));
+  await reef.release();
+  const badge = log(page).getByRole("button", { name: "Open Morning brief routine" });
+  await badge.click();
+  await editor(page).getByRole("button", { name: "Delete" }).click();
+  await editor(page).getByRole("button", { name: "Delete" }).click();
+  await expect(badge).toHaveCount(0);
+  await expect(log(page).getByText(/^Morning brief · /)).toBeVisible();
+});

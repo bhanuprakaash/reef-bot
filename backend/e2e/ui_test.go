@@ -146,6 +146,7 @@ func TestUI(t *testing.T) {
 		"cards.50": func(*testing.T, *fakeslack.Server) {},
 		"cards.60": func(*testing.T, *fakeslack.Server) {},
 		"cards.61": func(*testing.T, *fakeslack.Server) {},
+		"cards.79": func(*testing.T, *fakeslack.Server) {},
 		"cards.76": func(*testing.T, *fakeslack.Server) {},
 		"cards.78": func(*testing.T, *fakeslack.Server) {},
 		"cards.77": func(*testing.T, *fakeslack.Server) {},
@@ -192,6 +193,7 @@ func TestUI(t *testing.T) {
 		"timers.62": func(*testing.T, *fakeslack.Server) {},
 		"timers.64": func(*testing.T, *fakeslack.Server) {},
 		"briefs.26": func(*testing.T, *fakeslack.Server) {},
+		"briefs.40": func(*testing.T, *fakeslack.Server) {},
 		"briefs.6":  func(*testing.T, *fakeslack.Server) {},
 	}
 	withGitHub := map[string]func(t *testing.T, home string, gh *fakegithub.Server){
@@ -413,6 +415,11 @@ func TestUI(t *testing.T) {
 			return proposal(fakeapi.Reply{Tool: &sent, Pause: release}, fakeapi.Reply{Text: "Sent."})(release)
 		}},
 		{"cards.56", nil},
+		{"cards.79", func(release chan struct{}) []fakeapi.Reply {
+			noon := fakeapi.ToolUse{ID: "toolu_2", Name: "mcp__send__send_message",
+				Input: `{"channel":"eng","to":"Eng team","text":"Shipping 4.2 at noon"}`}
+			return append(proposal()(release), fakeapi.Reply{Tool: &noon}, fakeapi.Reply{Text: "It says noon now."})
+		}},
 		{"cards.61", func(release chan struct{}) []fakeapi.Reply {
 			out := proposal()(release)
 			out[1].Text = "Sent it to the eng team."
@@ -585,6 +592,7 @@ func TestUI(t *testing.T) {
 		}},
 		{"timers.66", nil},
 		{"briefs.26", brief},
+		{"briefs.40", brief},
 		{"briefs.6", func(release chan struct{}) []fakeapi.Reply {
 			return append(brief(release), fakeapi.Reply{Status: http.StatusForbidden})
 		}},
@@ -633,6 +641,7 @@ func TestUI(t *testing.T) {
 			return append(asks(write)(release), held, fakeapi.Reply{Text: "Noted."}, held, held)
 		}},
 		{"dialog.2", nil},
+		{"dialog.3", nil},
 		{"motion.8", nil},
 		{"motion.9", nil},
 		{"setup.13", asks(write, voice, remind, more)},

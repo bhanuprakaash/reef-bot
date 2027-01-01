@@ -7,4 +7,4 @@ export const badge =
   "motion-state inline-flex h-6 items-center gap-1.5 rounded-full bg-(--bot)/12 px-2.25 text-meta text-(--bot) hover:bg-(--bot)/20";
 // The centred line over a brief that opens its routine; --bot is its colour.
 export const briefBadge =
-  "motion-state inline-flex items-center gap-1.5 self-center text-meta text-(--bot) hover:opacity-80";
+  "motion-state inline-flex items-center gap-1.5 self-center text-meta text-(--bot)";
