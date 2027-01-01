@@ -1219,18 +1219,37 @@ func (s *Store) CommitTimer(ctx context.Context, runID int64, prompt string, sai
 }
 
 // FailTimer fails a timer run as Fail does and leaves its row in the same transaction, which tells
-// the owner why it couldn't run; a routine deleted or paused while it ran gets no row and no outcome
-// (see routinePosts).
+// the owner why it couldn't run, unless said is Quiet; a routine deleted or paused while it ran gets
+// no row and no outcome (see routinePosts).
 func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said Said) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &reason); err != nil {
 			return err
 		}
-		if err := setOutcome(ctx, tx, runID, _failed); err != nil {
+		if err := setOutcome(ctx, tx, runID, _failed); err != nil || said.Quiet {
 			return err
 		}
 		return addBrief(ctx, tx, runID, "", said, Meta{})
 	})
+}
+
+// Repeats is whether the run's timer already told the owner that a run failed with reason, and no
+// run of any bot has ended well since. A Run now never repeats: the owner asked, so they get an answer.
+func (s *Store) Repeats(ctx context.Context, runID int64, reason string) (bool, error) {
+	var repeats bool
+	// Ids of deleted timers are used again, so an older timer's events don't count.
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events fire
+		JOIN timers t ON t.id = fire.payload->>'timer'
+		JOIN events e ON e.source = 'timer' AND e.payload->>'timer' = t.id AND e.created_at >= t.created_at
+		JOIN runs r ON r.id = e.run_id JOIN outbox o ON o.run_id = r.id
+		WHERE fire.run_id = ? AND fire.source = 'timer' AND fire.source_id NOT LIKE '%:now:%'
+		AND r.error = ? AND r.id >
+		(SELECT COALESCE(max(id), 0) FROM runs WHERE ended_at IS NOT NULL AND error IS NULL))`,
+		runID, reason).Scan(&repeats)
+	if err != nil {
+		return false, fmt.Errorf("find earlier failure: %w", err)
+	}
+	return repeats, nil
 }
 
 // setOutcome records how the run's timer fire ended; a run with no timer event, or a routine's that

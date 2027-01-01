@@ -993,7 +993,7 @@ func timerBlocks(c store.Claim, marks map[string]time.Time, open []store.Reporte
 
 // fail ends the run failed with reason. A timer run also leaves its error row in the same
 // transaction, so the chat shows why it couldn't run, unless its routine was deleted or paused while
-// it ran.
+// it ran, or already said that there is no internet.
 func (wk *Worker) fail(ctx context.Context, c store.Claim, reason string) error {
 	if c.Timer == nil {
 		return wk.store.Fail(ctx, c.RunID, reason)
@@ -1002,7 +1002,14 @@ func (wk *Worker) fail(ctx context.Context, c store.Claim, reason string) error 
 	if reason == _outageLine {
 		text = briefs.Outage(c.Timer.Kind)
 	}
-	return wk.store.FailTimer(ctx, c.RunID, reason, store.Said{Error: text})
+	said := store.Said{Error: text}
+	if reason == _offlineLine {
+		var err error
+		if said.Quiet, err = wk.store.Repeats(ctx, c.RunID, reason); err != nil {
+			return err
+		}
+	}
+	return wk.store.FailTimer(ctx, c.RunID, reason, said)
 }
 
 // stopped ends a run the owner stopped. A timer run leaves its error box when fail would.
