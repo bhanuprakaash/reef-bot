@@ -764,7 +764,7 @@ func TestSlack(t *testing.T) {
 		got = c.say(t, call{_setPersona, `{"text":"You watch #eng and #ops for Sam."}`})
 		// The pending persona card is in <known>, so the run is sent it again, in the same session.
 		reqs := fake.Requests()
-		if texts := userTexts(t, reqs[len(reqs)-1]); len(texts) != 2 || !strings.HasSuffix(texts[1], "\n</known>\n\ngo") ||
+		if texts := userTexts(t, reqs[len(reqs)-1]); len(texts) != 2 || !strings.HasSuffix(_nowLine.ReplaceAllString(texts[1], ""), "\n</known>\n\ngo") ||
 			!strings.Contains(texts[1], `change the persona to "You watch #eng for Sam."`) {
 			t.Errorf("want the session's second message to send <known> again with the pending persona card and end with %q, got %d messages: %q", "go", len(texts), texts)
 		}

@@ -103,6 +103,8 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 	if err != nil {
 		return Plan{}, err
 	}
+	// On every message, also a resumed session's: its first one's time can be hours old.
+	events = "[Now: " + Stamp(now, loc) + "]\n" + events
 	system := systemPrompt(c)
 	sum := sha256.Sum256(append([]byte(system+"\x00"), tools...))
 	p := Plan{System: system, Hash: hex.EncodeToString(sum[:]),
@@ -141,8 +143,7 @@ func Build(ctx context.Context, st *store.Store, mem *memory.Memory, botID int64
 		return Plan{}, err
 	}
 	p.Outside = carried(p.Outside, exchanges)
-	p.Prompt = "<known>\n" + snap.Known + known + "\n</known>\n\n" + recentChat(c.Owner, exchanges) +
-		"[Now: " + Stamp(now, loc) + "]\n" + events
+	p.Prompt = "<known>\n" + snap.Known + known + "\n</known>\n\n" + recentChat(c.Owner, exchanges) + events
 	return p, nil
 }
 
