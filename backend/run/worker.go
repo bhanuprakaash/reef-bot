@@ -86,6 +86,8 @@ const (
 	// _poll is how often every bot's due timers are fired, and the longest a run's loop waits for an
 	// event that waits before it looks at the clock again.
 	_poll = 10 * time.Second
+	// _longWait is how long a message may wait for its run before the run is told when it was sent.
+	_longWait = 5 * time.Minute
 	// _resetFallback is the wait for a rate limit with no reset time in the future.
 	_resetFallback = 60 * time.Second
 	_outageLine    = "Claude's servers kept failing; try again later."
@@ -731,8 +733,10 @@ func (wk *Worker) addUsage(ctx context.Context, b *bot, runID int64, res engine.
 
 // eventsText is what the run's events say to the model: the updates, one to a line, then the
 // owner's messages, a blank line between each, then the lines of the jobs that ended and of a job
-// the owner just set, one to a line.
-func eventsText(events []store.Event) string {
+// the owner just set, one to a line. A message that waited over _longWait says when it was sent, as
+// [Now: …] is the run's time and "in 30 minutes" counts from the owner's. Later sessions read the line
+// again in <recent_chat>, so it must stay true.
+func eventsText(events []store.Event, started time.Time, loc *time.Location) string {
 	var updates, messages, wakes []string
 	for _, e := range events {
 		switch e.Source {
@@ -741,6 +745,9 @@ func eventsText(events []store.Event) string {
 		case "job", "start":
 			wakes = append(wakes, e.Text)
 		default:
+			if !e.Held && started.Sub(e.At) > _longWait {
+				e.Text = "[Sent: " + prompt.Stamp(e.At, loc) + ". Times in it count from then]\n" + e.Text
+			}
 			messages = append(messages, e.Text)
 		}
 	}

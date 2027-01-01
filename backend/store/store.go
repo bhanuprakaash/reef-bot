@@ -134,6 +134,8 @@ type Event struct {
 	ID     int64
 	Source string // "chat", "card", "job", "start" or "timer"
 	Text   string
+	// At is when it was stored: an owner message's, when they sent it.
+	At time.Time
 	// Question is the id of the setup question an owner message answers, 0 for none.
 	Question int64
 	// Held is an owner message that skips a setup question while another one waits for its answer.
@@ -1023,7 +1025,7 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT id, source, COALESCE(payload->>'text', ''), not_before,
-			COALESCE(payload->>'held', 0), COALESCE(payload->>'question', 0)
+			COALESCE(payload->>'held', 0), COALESCE(payload->>'question', 0), created_at
 			FROM events WHERE bot_id = ? AND run_id IS NULL ORDER BY id`, botID)
 		if err != nil {
 			return fmt.Errorf("list pending: %w", err)
@@ -1036,9 +1038,11 @@ func (s *Store) Claim(ctx context.Context, botID int64, kind string) (Claim, err
 			var e Event
 			var notBefore sql.NullInt64
 			var held bool
-			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &held, &e.Question); err != nil {
+			var at int64
+			if err := rows.Scan(&e.ID, &e.Source, &e.Text, &notBefore, &held, &e.Question, &at); err != nil {
 				return fmt.Errorf("scan event: %w", err)
 			}
+			e.At = time.UnixMilli(at)
 			if (e.Source == "timer") != (kind == KindTimer) {
 				continue
 			}

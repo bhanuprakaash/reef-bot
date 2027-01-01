@@ -16,6 +16,25 @@ import (
 	"reefbot/store"
 )
 
+func TestEventsText_sent(t *testing.T) {
+	t.Parallel()
+	t.Run("sessions.22 only the owner's words that waited over 5 minutes say when they were sent", func(t *testing.T) {
+		t.Parallel()
+		now := time.Date(2027, 1, 1, 17, 0, 0, 0, time.UTC)
+		got := eventsText([]store.Event{
+			{Source: "card", Text: "[Update: Sam clicked Set]", At: now.Add(-time.Hour)},
+			{Source: "chat", Text: "[Sam passed over question 1]", Held: true, At: now.Add(-time.Hour)},
+			{Source: "chat", Text: "in 30 minutes", At: now.Add(-_longWait - time.Second)},
+			{Source: "chat", Text: "thanks", At: now.Add(-_longWait)},
+		}, now, time.UTC)
+		want := "[Update: Sam clicked Set]\n\n[Sam passed over question 1]\n\n" +
+			"[Sent: Fri, Jan 1, 2027, 16:54 UTC (UTC). Times in it count from then]\nin 30 minutes\n\nthanks"
+		if got != want {
+			t.Errorf("text %q, want %q", got, want)
+		}
+	})
+}
+
 func TestFinish(t *testing.T) {
 	t.Parallel()
 
