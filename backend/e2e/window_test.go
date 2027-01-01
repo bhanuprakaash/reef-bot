@@ -46,7 +46,7 @@ func TestWindow(t *testing.T) {
 	}
 	scr := newScreen(t)
 
-	t.Run("the first start asks for a name, finds claude and opens the first bot; from then on Reef opens at login until Settings says no", func(t *testing.T) {
+	t.Run("mac.1 the first start asks for a name, finds claude and opens the first bot; from then on Reef opens at login until Settings says no", func(t *testing.T) {
 		w := newWindow(t, scr, nil)
 		w.open(t)
 		w.click(t, "AXTextField", "Your name")
@@ -71,7 +71,7 @@ func TestWindow(t *testing.T) {
 		})
 	})
 
-	t.Run("a chat sends on Return, takes a paste and a second line, stops a reply, and opens a link in the browser", func(t *testing.T) {
+	t.Run("mac.2 a chat sends on Return, takes a paste and a second line, stops a reply, and opens a link in the browser", func(t *testing.T) {
 		w := newWindow(t, scr, func(*testing.T, *reefd) {})
 		w.open(t)
 		w.fake.Queue(fakeapi.Reply{Text: "Read [the guide](https://example.com/guide) first."})
@@ -98,7 +98,7 @@ func TestWindow(t *testing.T) {
 		}
 	})
 
-	t.Run("closing the window keeps Reef running, the Dock and the menu bar icon show it again, and Cmd+Q ends it with the chat kept", func(t *testing.T) {
+	t.Run("mac.3 closing the window keeps Reef running, the Dock and the menu bar icon show it again, and Cmd+Q ends it with the chat kept", func(t *testing.T) {
 		w := newWindow(t, scr, func(*testing.T, *reefd) {})
 		w.open(t)
 		w.fake.Queue(fakeapi.Reply{Text: "Kept."})
@@ -126,7 +126,7 @@ func TestWindow(t *testing.T) {
 		w.ended(t)
 	})
 
-	t.Run("a start at login shows no window until the owner opens it", func(t *testing.T) {
+	t.Run("mac.4 a start at login shows no window until the owner opens it", func(t *testing.T) {
 		w := newWindow(t, scr, func(*testing.T, *reefd) {})
 		w.open(t, "--hidden")
 		time.Sleep(3 * time.Second)
@@ -137,7 +137,7 @@ func TestWindow(t *testing.T) {
 		w.find(t, "AXTextArea", "Message")
 	})
 
-	t.Run("a dead reefd comes back with the chat; one that can't start says why, and Try now starts it once it can", func(t *testing.T) {
+	t.Run("mac.5 a dead reefd comes back with the chat; one that can't start says why, and Try now starts it once it can", func(t *testing.T) {
 		w := newWindow(t, scr, func(*testing.T, *reefd) {})
 		w.open(t)
 		w.fake.Queue(fakeapi.Reply{Text: "Before the crash."})
@@ -184,7 +184,7 @@ func TestWindow(t *testing.T) {
 		}
 	})
 
-	t.Run("a new bot is made and chatted with, and the owner goes back to the first", func(t *testing.T) {
+	t.Run("mac.6 a new bot is made and chatted with, and the owner goes back to the first", func(t *testing.T) {
 		w := newWindow(t, scr, func(*testing.T, *reefd) {})
 		w.open(t)
 		w.click(t, "AXButton", "New bot")
@@ -199,7 +199,7 @@ func TestWindow(t *testing.T) {
 		w.find(t, "AXLink", "Open Reef's profile")
 	})
 
-	t.Run("Escape closes a menu and not the dialog under it, and closing Settings keeps the name being typed", func(t *testing.T) {
+	t.Run("mac.7 Escape closes a menu and not the dialog under it, and closing Settings keeps the name being typed", func(t *testing.T) {
 		w := newWindow(t, scr, func(t *testing.T, r *reefd) {
 			if res := r.patch(t, r.bot, `{"persona":"You help Sam."}`); res.StatusCode != http.StatusOK {
 				t.Fatalf("persona: %d", res.StatusCode)
@@ -228,7 +228,7 @@ func TestWindow(t *testing.T) {
 		w.until(t, "the persona has the new name", func() bool { return w.persona(t, w.bot) == "You help Alex." })
 	})
 
-	t.Run("Tab goes to a dialog's first control", func(t *testing.T) {
+	t.Run("mac.8 Tab goes to a dialog's first control", func(t *testing.T) {
 		w := newWindow(t, scr, func(*testing.T, *reefd) {})
 		w.open(t)
 		w.click(t, "AXButton", "New bot")
@@ -240,7 +240,7 @@ func TestWindow(t *testing.T) {
 		})
 	})
 
-	t.Run("Slack signs in from Settings through the browser, and a card's Send posts its message once", func(t *testing.T) {
+	t.Run("mac.9 Slack signs in from Settings through the browser, and a card's Send posts its message once", func(t *testing.T) {
 		w := newWindow(t, scr, func(*testing.T, *reefd) {})
 		slack := fakeslack.New(t, fakeslack.Config{})
 		w.env = append(w.env, slack.Env()...)
@@ -271,7 +271,7 @@ func TestWindow(t *testing.T) {
 		}
 	})
 
-	t.Run("a routine is made in the side panel, and Run now brings its brief", func(t *testing.T) {
+	t.Run("mac.10 a routine is made in the side panel, and Run now brings its brief", func(t *testing.T) {
 		w := newWindow(t, scr, func(*testing.T, *reefd) {})
 		w.open(t)
 		w.click(t, "AXButton", "Show side panel")
@@ -290,7 +290,7 @@ func TestWindow(t *testing.T) {
 		w.see(t, "Sam is waiting on the on-call swap.")
 	})
 
-	t.Run("a code job works in its sandbox, and its end reaches the chat", func(t *testing.T) {
+	t.Run("mac.11 a code job commits on its own branch, and its end reaches the chat", func(t *testing.T) {
 		repo := newRepo(t)
 		w := newWindow(t, scr, func(t *testing.T, r *reefd) {
 			if res := r.patch(t, r.bot, `{"coding":"code"}`); res.StatusCode != http.StatusOK {
@@ -313,7 +313,7 @@ func TestWindow(t *testing.T) {
 		equal(t, "the job's commit", gitIn(t, repo, "log", "--format=%s", "reef/"+id), "Add a.txt\ninit")
 	})
 
-	t.Run("a page the bot made is drawn with its script in the window, and Show in Finder selects its file", func(t *testing.T) {
+	t.Run("mac.12 an HTML artifact is drawn with its script in the window, and Show in Finder selects its file", func(t *testing.T) {
 		var page string
 		w := newWindow(t, scr, func(t *testing.T, r *reefd) {
 			page = filepath.Join(r.artifactsDir(), "dashboard.html")

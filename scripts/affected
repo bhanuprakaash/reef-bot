@@ -15,7 +15,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-}
 
-shared='^(Makefile|scripts/|backend/(go\.(mod|sum)|store|protocol|api|engine|internal|server|cmd|prompt)/|backend/run/(compose|policy|pool)\.go$|engine/|web/src/(components|app|lib|utils|types)/|web/src/[^/]+$|e2e/(package\.json|playwright\.config\.ts|tsconfig\.json|[a-z]+\.ts)$|(package\.json|bun\.lock))'
+shared='^(Makefile|scripts/|backend/(go\.(mod|sum)|store|protocol|api|engine|internal|server|cmd|prompt)/|backend/run/(compose|policy|pool)\.go$|engine/|web/src/(components|app|lib|utils|types)/|web/src/[^/]+$|desktop/src-tauri/(tauri\.conf\.json|icons/32x32\.png)$|e2e/(package\.json|playwright\.config\.ts|tsconfig\.json|[a-z]+\.ts)$|(package\.json|bun\.lock))'
 ignored='(^docs/|^\.github/|^\.claude/|\.gitignore$|^[^/]+\.(md|html)$)'
 
 base=${BASE:-$(git merge-base HEAD origin/main)}
@@ -72,15 +72,16 @@ done)
 re="^(${re%|})"
 
 # Only the top-level tests that hold a selected id run: one that holds none still runs its own setup.
+# window_test.go is left out: its tests run only in mac-app.yml.
 # Each id a test claims, after the last func line above it; TestUI holds the Playwright titles.
 tops=$({
 	awk 'match($0, /^func [A-Za-z0-9_]+\(/) { fn = substr($0, 6, RLENGTH - 6) }
-		match($0, /"[a-z]+\.[0-9]+ /) { print fn, substr($0, RSTART + 1, RLENGTH - 2) }' backend/e2e/*_test.go
+		match($0, /"[a-z]+\.[0-9]+ /) { print fn, substr($0, RSTART + 1, RLENGTH - 2) }' $(ls backend/e2e/*_test.go | grep -v /window_test.go)
 	grep -ohE "^test\(\"[a-z]+\.[0-9]+ " e2e/*.spec.ts | sed -E 's/^test\("(.*) $/TestUI \1/'
 } | while read -r fn id; do
 	if [[ ${id/%/_} =~ $re ]]; then echo "$fn"; fi
 done | sort -u)
-if grep -qv '^Test' <<<"$tops"; then
+if [ -n "$tops" ] && grep -qv '^Test' <<<"$tops"; then
 	run="/$re" # an id claimed outside a Test func: every top-level test, filtered by subtest
 elif [ -n "$tops" ]; then
 	run="^($(tr '\n' '|' <<<"$tops" | sed 's/|$//'))\$/$re"
@@ -88,12 +89,15 @@ else
 	run=
 fi
 echo "affected: ids ${ids:-none}; packages ${pkgs:-none}"
-[ "$mode" = --list ] && echo "go test -run '$run'" && exit 0
+if [ "$mode" = --list ]; then
+	if [ -n "$run" ]; then echo "go test -run '$run'"; else echo "no e2e test to run here"; fi
+	exit 0
+fi
 
 engine=$PWD/engine/dist/reef-engine
 make -s engine/dist/reef-engine
 [ -n "$pkgs" ] && REEF_ENGINE=$engine scripts/gotest affected-unit -count=1 ${pkgs}
-[ -z "$run" ] && echo "affected: no e2e test holds these ids" && exit 0
+[ -z "$run" ] && echo "affected: no e2e test to run here (the Mac app window's run in mac-app.yml)" && exit 0
 if [ "$mode" = --quick ]; then
 	exec env REEF_ENGINE="$engine" scripts/gotest affected -count=1 -timeout=240s -run "$run" ./e2e
 fi
