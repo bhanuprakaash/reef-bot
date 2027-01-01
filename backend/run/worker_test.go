@@ -14,6 +14,7 @@ import (
 	"reefbot/prompt"
 	"reefbot/skills"
 	"reefbot/store"
+	"reefbot/timers"
 )
 
 func TestEventsText_sent(t *testing.T) {
@@ -83,8 +84,8 @@ func TestLimits(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			var l limits
 			reset := time.Now().Add(10 * time.Second)
-			l.hit("opus", reset)
-			l.hit("opus", reset.Add(-5*time.Second))
+			l.hit("opus", time.Now(), reset)
+			l.hit("opus", time.Now(), reset.Add(-5*time.Second))
 			if got := l.until("opus"); !got.Equal(reset) {
 				t.Errorf("opus is held until %v, want %v", got, reset)
 			}
@@ -103,7 +104,7 @@ func TestLimits(t *testing.T) {
 			var l limits
 			before := time.Now()
 			time.Sleep(time.Second)
-			l.hit("opus", time.Now().Add(time.Hour))
+			l.hit("opus", time.Now(), time.Now().Add(time.Hour))
 			time.Sleep(time.Second)
 			if l.answered("opus", before) || l.until("opus").IsZero() {
 				t.Error("a run from before the limit ended it")
@@ -136,7 +137,7 @@ func TestClaim_limit(t *testing.T) {
 			t.Fatal(err)
 		}
 		reset := time.Now().Add(time.Hour)
-		wk.limits.hit(model, reset)
+		wk.limits.hit(model, time.Now(), reset)
 		c, err := wk.claim(t.Context(), id, store.KindTimer)
 		if err != nil || c.RunID != 0 || c.Next.Before(reset) || c.Next.After(reset.Add(_spread)) {
 			t.Fatalf("claim = %+v, %v, want none until the reset and at most %s after", c, err, _spread)
@@ -151,6 +152,49 @@ func TestClaim_limit(t *testing.T) {
 		wk.limits.by[model] = modelLimit{until: time.Now()} // the wall clock moved on in the sleep
 		if c, err = wk.claim(t.Context(), id, store.KindTimer); err != nil || c.RunID == 0 {
 			t.Errorf("claim = %+v, %v, want the run once the reset has passed", c, err)
+		}
+	})
+}
+
+func TestEnd_limit(t *testing.T) {
+	t.Parallel()
+	t.Run("timers.77 a bot moved to another model while its timer run hit the old one's limit is not held", func(t *testing.T) {
+		t.Parallel()
+		wk, id := worker(t)
+		r, err := wk.store.CreateRoutine(t.Context(), id, store.NewRoutine{
+			Name: "Standup", Schedule: "daily 09:00", Prompt: "Read."})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := wk.store.RunNow(t.Context(), id, r.ID, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		for _, tt := range []struct {
+			model string // what the bot moves to during the run, if any
+			held  bool
+		}{{"opus", false}, {"", true}} {
+			c, err := wk.claim(t.Context(), id, store.KindTimer)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("claim = %+v, %v, want the routine's run", c, err)
+			}
+			if tt.model != "" {
+				if _, err := wk.store.UpdateBot(t.Context(), id, store.BotPatch{Model: &tt.model}, time.Now(), timers.Reslot); err != nil {
+					t.Fatal(err)
+				}
+			}
+			limit := &engine.APIError{Kind: _rateLimit, ResetsAt: time.Now().Add(time.Hour), Message: "limit"}
+			if err := wk.end(t.Context(), c, limit); err != nil {
+				t.Fatal(err)
+			}
+			next, err := wk.store.Claim(t.Context(), id, store.KindTimer)
+			if err != nil || (next.RunID == 0) != tt.held {
+				t.Errorf("moved to %q: claim = %+v, %v, want held %t", tt.model, next, err, tt.held)
+			}
+			if !tt.held { // put it back for the next case
+				if err := wk.store.Defer(t.Context(), next.RunID, store.Wait{Until: time.Now()}); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	})
 }

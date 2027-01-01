@@ -1075,7 +1075,7 @@ func tidying(c store.Claim) bool {
 // pass and the roll of done.md run, repeats in me.md become a card, deleted bots' folders older
 // than 30 days go, and the model, with read_memory and edit_memory alone, tidies the claimed files in
 // passes (memory.TidyPasses). Nothing reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
-// happens: a rate-limited tidy is put back until its reset, any other failure is not retried. The
+// happens: a rate-limited tidy is put back until the limit ends, any other failure is not retried. The
 // claim on the shared files is given back however the tidy ends.
 func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(json.RawMessage)) error {
 	now := time.Now()

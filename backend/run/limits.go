@@ -15,16 +15,16 @@ type limits struct {
 
 type modelLimit struct{ hit, until time.Time }
 
-// hit records that the model is refused until until. An earlier until doesn't shorten a later one.
+// hit records that the model was refused at now, until until. An earlier until doesn't shorten a later one.
 // until loses its monotonic reading, which stops while the Mac sleeps, so the wall clock ends it.
-func (l *limits) hit(model string, until time.Time) {
+func (l *limits) hit(model string, now, until time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.by == nil {
 		l.by = map[string]modelLimit{}
 	}
 	m := l.by[model]
-	m.hit = time.Now()
+	m.hit = now
 	if until = until.Round(0); until.After(m.until) {
 		m.until = until
 	}

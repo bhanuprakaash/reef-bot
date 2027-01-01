@@ -837,9 +837,10 @@ func (wk *Worker) end(ctx context.Context, c store.Claim, runErr error) error {
 			if !until.After(now) {
 				until = now.Add(_resetFallback)
 			}
-			wk.limits.hit(c.Model, until)
+			wk.limits.hit(c.Model, now, until)
 			wk.redraw()
-			return wk.store.Defer(ctx, c.RunID, store.Wait{Until: until, Reason: reason})
+			return wk.store.Defer(ctx, c.RunID,
+				store.Wait{Until: until, Reason: reason, Limited: now, Model: c.Model})
 		case c.Timer != nil && (_noInternet.MatchString(reason) ||
 			c.Timer.Kind == api.TimerFollowup && strings.Contains(reason, _lostAsleep)):
 			if !tooLate(c.Timer, now) {

@@ -265,12 +265,16 @@ const _asTold = `concat_ws(char(10) || char(10),
 // one that ended in a wait did not, and quits in a long outage would add up to it. ServerError adds
 // one to the events' server-error waits. With neither it nor Offline set, a routine's last outcome
 // becomes waiting, which the owner reads as Claude's limit; Offline clears one left by a limit before
-// it. Offline is recorded on a timer event until its next wait or BackOnline.
+// it. Offline is recorded on a timer event until its next wait or BackOnline. Limited is when Claude
+// refused the run's Model, zero for any other wait; a timer event of a bot that has moved to another
+// model since doesn't wait.
 type Wait struct {
 	Until       time.Time
 	Reason      string // the run's error
 	ServerError bool
 	Offline     bool
+	Limited     time.Time
+	Model       string
 }
 
 // Message is one line of the chat: an owner's event or a bot's outbox row.
@@ -1542,7 +1546,7 @@ func (s *Store) Fail(ctx context.Context, runID int64, reason string) error {
 }
 
 // Defer ends the run without a reply and puts its events back to pending, to be claimed again at
-// w.Until, unless they may not run again (see goesBack). ErrRunEnded when it already ended.
+// w.Until, or sooner (see Wait and EndLimit), unless they may not run again (see goesBack). ErrRunEnded when it already ended.
 func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := endRun(ctx, tx, runID, &w.Reason); err != nil {
@@ -1566,15 +1570,17 @@ func (s *Store) Defer(ctx context.Context, runID int64, w Wait) error {
 			}
 		}
 		var limited *int64 // when Claude's limit put it back; EndLimit ends that wait alone
-		if !w.Offline && !w.ServerError {
-			limited = new(nowMs())
+		if !w.Limited.IsZero() {
+			limited = new(w.Limited.UnixMilli())
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL, not_before = ?,
+		_, err = tx.ExecContext(ctx, `UPDATE events SET run_id = NULL,
+			not_before = CASE WHEN source = 'timer' AND ? IS NOT NULL
+				AND ? <> (SELECT model FROM bots WHERE id = events.bot_id) THEN NULL ELSE ? END,
 			attempts = CASE WHEN ? THEN 0 ELSE attempts - 1 END, waits = waits + ?,
 			payload = CASE source WHEN 'timer'
 				THEN json_set(payload, '$.offline', json(?), '$.limited', ?) ELSE payload END
 			WHERE run_id = ?`,
-			w.Until.UnixMilli(), w.Offline, w.ServerError, strconv.FormatBool(w.Offline), limited, runID)
+			limited, w.Model, w.Until.UnixMilli(), w.Offline, w.ServerError, strconv.FormatBool(w.Offline), limited, runID)
 		if err != nil {
 			return fmt.Errorf("requeue events: %w", err)
 		}
