@@ -760,6 +760,11 @@ func TestTidyRepeats(t *testing.T) {
 			t.Fatal(err)
 		}
 		equal(t, "the new card's text", text, strings.TrimSuffix(ist+ist+short, "\n"))
+
+		night(ist + ist + ist)
+		if n := cards(); n != 3 {
+			t.Fatalf("%d cards after one more copy of the declined line, want one more", n)
+		}
 		if n := len(b.fake.Requests()); n != 0 {
 			t.Errorf("%d model calls, want none", n)
 		}
@@ -785,10 +790,10 @@ func TestTidyRepeats(t *testing.T) {
 		}
 
 		b.sleep(t)
-		writeFile(t, b.shared("me.md"), _meHead+ist+prs+ist)
-		b.fake.Queue(tidyMe(ist+prs+ist, ist+prs), tidyMe(prs+ist, prs), fakeapi.Reply{Text: "Tidied."})
+		writeFile(t, b.shared("me.md"), _meHead+ist+prs+strings.TrimSuffix(ist, "\n")+"  \n")
+		b.fake.Queue(tidyMe(ist+prs, prs), tidyMe(prs+strings.TrimSuffix(ist, "\n"), prs), fakeapi.Reply{Text: "Tidied."})
 		b.wake(t)
-		const no = "the owner was already asked about this repeated line of me.md: leave it as it is"
+		const no = "the owner has their own card for a repeated line of me.md: leave it as it is"
 		for i, req := range b.fake.Requests()[1:] {
 			if got := toolResults(t, req); !slices.Equal(got, []string{no}) {
 				t.Errorf("edit %d answered %q, want %q", i+1, got, no)
@@ -824,7 +829,7 @@ func TestTidyRepeats(t *testing.T) {
 		setNext(t, b.home, timer, b.base.Add(-time.Minute))
 		timerRunsEnded(t, b.home, b.fake, 1)
 		got := toolResults(t, b.fake.Requests()[2])
-		if want := "another bot is tidying me.md: leave it as it is"; !slices.Equal(got, []string{want}) {
+		if want := "another bot has me.md to tidy tonight: leave it as it is"; !slices.Equal(got, []string{want}) {
 			t.Errorf("edit_memory answered %q, want %q", got, want)
 		}
 		if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 0 {

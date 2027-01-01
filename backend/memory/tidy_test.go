@@ -49,6 +49,28 @@ const _zone = "Asia/Kolkata"
 func TestTidyCode(t *testing.T) {
 	t.Parallel()
 
+	t.Run("memory.45 only an edit that takes a copy of a repeated line of me.md drops a repeat", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		const body = "# Me\n- IST\n- PRs\n- IST\nAiko:\n- DMs\nChen:\n- DMs\n- Pune"
+		for _, e := range []struct {
+			old, with string
+			want      bool
+		}{
+			{"- PRs\n- IST", "- PRs", true},
+			{"- IST\n- PRs", "- times in IST\n- PRs", true},
+			{"- PRs", "- reviews PRs", false},
+			{"Chen:\n- DMs", "Chen:", false},
+			{"- Pune", "- Pune\n- IST", false},
+		} {
+			put(t, filepath.Join(home, "memory", "me.md"), body)
+			got, err := m.DropsRepeat(7, e.old, e.with)
+			if err != nil || got != e.want {
+				t.Errorf("%q to %q: %t, %v, want %t", e.old, e.with, got, err, e.want)
+			}
+		}
+	})
+
 	t.Run("memory.16 the code pass drops exact repeats, marks a loop dated 15 days ago once and deletes no loop", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)

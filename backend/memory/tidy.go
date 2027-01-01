@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -470,8 +471,9 @@ func (m *Memory) HoldsMe(botID int64) bool {
 // MeRepeats is me.md's repeated entries as one change for a card: old is the file under its
 // first line, text the same without the repeats. ok is false when there are none. Code can't write
 // the owner's file, and edit_memory can't name one of two equal lines.
-// The lines of asked all stay.
-func (m *Memory) MeRepeats(botID int64, asked map[string]bool) (old, text string, ok bool, err error) {
+//
+// A line of asked stays while it is there no more often than that.
+func (m *Memory) MeRepeats(botID int64, asked map[string]int) (old, text string, ok bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
@@ -487,16 +489,20 @@ func (m *Memory) MeRepeats(botID int64, asked map[string]bool) (old, text string
 		return "", "", false, nil
 	}
 	lines := strings.Split(rest, "\n")
-	kept := withoutRepeats(lines, asked)
+	keep := map[string]bool{}
+	for l, n := range countLines(rest) {
+		keep[l] = n <= asked[l]
+	}
+	kept := withoutRepeats(lines, keep)
 	if len(kept) == len(lines) {
 		return "", "", false, nil
 	}
 	return strings.Join(lines, "\n"), strings.Join(kept, "\n"), true, nil
 }
 
-// DropsRepeat is whether the edit of me.md, from old to with, takes out a copy of a repeated line of
-// asked. It looks at the whole file: old may hold only one of the copies.
-func (m *Memory) DropsRepeat(botID int64, old, with string, asked map[string]bool) (bool, error) {
+// DropsRepeat is whether the edit of me.md, from old to with, takes out a copy MeRepeats would ask
+// about or was told to keep. It looks at the whole file: old may hold only one of the copies.
+func (m *Memory) DropsRepeat(botID int64, old, with string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	path, _, _ := m.file(botID, "me.md")
@@ -504,27 +510,29 @@ func (m *Memory) DropsRepeat(botID int64, old, with string, asked map[string]boo
 	if err != nil {
 		return false, fmt.Errorf("read me.md: %w", err)
 	}
-	return slices.ContainsFunc(DroppedLines(body, replaced(body, old, with)), func(l string) bool {
-		return asked[l] && countLine(body, l) > 1
-	}), nil
-}
-
-// DroppedLines is the "- " lines text has fewer times than old.
-func DroppedLines(old, text string) []string {
-	var out []string
-	for _, l := range strings.Split(old, "\n") {
-		if strings.HasPrefix(l, "- ") && countLine(text, l) < countLine(old, l) {
-			out = append(out, l)
+	trim := func(s string) string { return strings.TrimRightFunc(s, unicode.IsSpace) }
+	now := trim(body)
+	repeats := Repeats(now, strings.Join(withoutRepeats(strings.Split(now, "\n"), nil), "\n"))
+	for l := range Repeats(now, trim(replaced(body, old, with))) {
+		if repeats[l] > 0 {
+			return true, nil
 		}
 	}
-	return out
+	return false, nil
 }
 
-func countLine(text, line string) (n int) {
+// Repeats is the "- " lines old has more than once and text fewer times than old, each with how often
+// old has it.
+func Repeats(old, text string) map[string]int {
+	was, is := countLines(old), countLines(text)
+	maps.DeleteFunc(was, func(l string, n int) bool { return !strings.HasPrefix(l, "- ") || n < 2 || is[l] >= n })
+	return was
+}
+
+func countLines(text string) map[string]int {
+	n := map[string]int{}
 	for _, l := range strings.Split(text, "\n") {
-		if l == line {
-			n++
-		}
+		n[l]++
 	}
 	return n
 }

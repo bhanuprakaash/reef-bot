@@ -1139,18 +1139,18 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 	return err
 }
 
-// askedRepeats is the lines of me.md that a waiting card of any bot would take out, or that the owner
-// declined to have taken out: no tidy asks again about a repeat of one.
-func (wk *Worker) askedRepeats(ctx context.Context) (map[string]bool, error) {
+// askedRepeats is the repeated lines of me.md that a waiting card of any bot would take a copy of, or
+// that the owner declined, each with how often it was there: no tidy asks about that repeat again.
+func (wk *Worker) askedRepeats(ctx context.Context) (map[string]int, error) {
 	put, err := wk.store.WaitingOrDiscarded(ctx, api.CardMemory)
 	if err != nil {
 		return nil, err
 	}
-	asked := map[string]bool{}
+	asked := map[string]int{}
 	for _, card := range put {
 		if ch := cards.MemoryOf(card, card.Text); ch.File == "me.md" {
-			for _, l := range memory.DroppedLines(ch.Old, ch.Text) {
-				asked[l] = true
+			for l, n := range memory.Repeats(ch.Old, ch.Text) {
+				asked[l] = max(asked[l], n)
 			}
 		}
 	}
@@ -1158,8 +1158,9 @@ func (wk *Worker) askedRepeats(ctx context.Context) (map[string]bool, error) {
 }
 
 // tidyGate is gate for the tidy's model. Every bot's model is shown me.md, so an edit of it is refused
-// when another bot's tidy has the file, and when it asks about a repeat again.
-func (wk *Worker) tidyGate(ctx context.Context, botID int64,
+// when another bot's tidy has the file, and when it takes a copy of a repeat, which proposeRepeats asks
+// about, once.
+func (wk *Worker) tidyGate(botID int64,
 	gate func(protocol.CanUseToolParams) protocol.CanUseToolResult) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
 	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
 		var in struct {
@@ -1172,19 +1173,15 @@ func (wk *Worker) tidyGate(ctx context.Context, botID int64,
 			return gate(p)
 		}
 		if !wk.memory.HoldsMe(botID) {
-			return deny("another bot is tidying me.md: leave it as it is")
+			return deny("another bot has me.md to tidy tonight: leave it as it is")
 		}
-		asked, err := wk.askedRepeats(ctx)
-		again := false
-		if err == nil {
-			again, err = wk.memory.DropsRepeat(botID, in.Old, in.New, asked)
-		}
+		repeat, err := wk.memory.DropsRepeat(botID, in.Old, in.New)
 		if err != nil {
 			wk.log.Warn("me.md change not checked", "bot", botID, "err", err)
 			return deny("could not propose the change to me.md")
 		}
-		if again {
-			return deny("the owner was already asked about this repeated line of me.md: leave it as it is")
+		if repeat {
+			return deny("the owner has their own card for a repeated line of me.md: leave it as it is")
 		}
 		return gate(p)
 	}
@@ -1218,7 +1215,7 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
 		Servers: servers,
-		Gate: wk.tidyGate(ctx, b.id,
+		Gate: wk.tidyGate(b.id,
 			wk.gate(ctx, b, c, servers, nil, nil, "", &outside, &routinesRead{names: map[string]bool{}})),
 		MaxBudgetUSD: _tidyUSD,
 		Message: func(raw json.RawMessage) {
