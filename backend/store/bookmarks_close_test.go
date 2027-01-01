@@ -139,4 +139,15 @@ func TestCloseItem(t *testing.T) {
 			t.Errorf("closed for the message: %q, %v, want %q", got, err, want)
 		}
 	})
+
+	t.Run("briefs.40 an item whose line can't be saved stays open", func(t *testing.T) {
+		t.Parallel()
+		b := waiting(t, stamp)
+		if closed, err := b.CloseItem(t.Context(), b.chat+1, b.bot, Item{ID: stamp, Summary: "Invoice."}); closed || err == nil {
+			t.Errorf("CloseItem = %v, %v, want an error", closed, err)
+		}
+		if got, want := b.ledger(t), []string{"open Lena waits"}; !slices.Equal(got, want) {
+			t.Errorf("ledger %q, want %q", got, want)
+		}
+	})
 }

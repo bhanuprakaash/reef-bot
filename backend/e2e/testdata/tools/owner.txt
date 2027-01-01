@@ -1,6 +1,6 @@
 == mcp__owner__resolve_item ==
 -- description
-Close an item a routine told Sam about, when they say it's done or no longer needs them. Saving that to memory doesn't close it: until you call this, routines keep it open and bring it up again. Call it with nothing first: it answers with the open items and their ids.
+Close an item a routine told Sam about, when they say it's done, answered or no longer needs them. Saving that to memory doesn't close it: until you call this, routines keep it open and bring it up again. Call it with nothing first: it answers with the open items and their ids.
 -- input schema
 {
   "type": "object",

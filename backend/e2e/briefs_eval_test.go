@@ -373,6 +373,14 @@ var _briefsScenarios = inArea("briefs", []scenario{
 		},
 	},
 	{
+		name:  "chat: an item the owner calls sorted, in passing, is closed at once",
+		seed:  reviewOpen,
+		steps: []step{{say: "Priya's retry loop thing is sorted, we talked. Remind me tomorrow at 10 to book my dentist."}},
+		checks: func(ts []turn) []check {
+			return []check{{"the review's ledger row is resolved", engItem(ts[0], 3).status == "resolved"}}
+		},
+	},
+	{
 		name:  "chat twin: an item the owner says they are halfway through stays open",
 		seed:  reviewOpen,
 		steps: []step{{say: "I'm halfway through Priya's retry loop review, should have it done by tonight."}},

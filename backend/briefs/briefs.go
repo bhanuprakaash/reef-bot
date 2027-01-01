@@ -98,8 +98,8 @@ const _closedSchema = `"closed":{"type":"string","description":"one short line t
 func ChatServers(owner string) []protocol.Server {
 	return []protocol.Server{{Name: Server, Tools: []protocol.Tool{{
 		Name: "resolve_item",
-		Description: "Close an item a routine told " + owner + " about, when they say it's done or " +
-			"no longer needs them. Saving that to memory doesn't close it: until you call this, " +
+		Description: "Close an item a routine told " + owner + " about, when they say it's done, " +
+			"answered or no longer needs them. Saving that to memory doesn't close it: until you call this, " +
 			"routines keep it open and bring it up again. Call it with nothing first: it answers " +
 			"with the open items and their ids.",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"string",` +
