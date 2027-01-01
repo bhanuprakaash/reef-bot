@@ -2362,7 +2362,7 @@ const _howToReach = " isn't in the chat: call notify_owner only when there is so
 
 // _howToReachDaily is the same of a daily or weekly routine, which says when nothing is new.
 const _howToReachDaily = " isn't in the chat: call notify_owner with only what is worth telling them, never " +
-	"what they already dealt with; if nothing is, tell them so in one short line, e.g. \"Nothing new in Slack.\" " +
+	"what they said is done, even if Slack doesn't show it; if nothing is, tell them so in one short line, e.g. \"Nothing new in Slack.\" " +
 	"Only when the task below is to tell them if or when something happens, and it didn't, finish without calling it.]\n"
 
 const _queued = "queued for Sam: it reaches them when this run ends."
