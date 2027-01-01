@@ -242,7 +242,7 @@ var _briefsScenarios = inArea("briefs", []scenario{
 	},
 	{
 		name: "brief: a search from the bookmark uses after, never a Unix time in the query or OR",
-		// A brief looks back 7 days at most, and midweek the fake's own rollback is older than that.
+		// The fake's own rollback can be over a week old, so this is the recent news on any weekday.
 		slack: func(s fakeslack.Slack) {
 			add(s, "C_RELEASES", 64*time.Hour, "U_SAM", "payments-api 4.2.1 is in staging: /charge p99 latency is back at 180ms there.")
 		},

@@ -85,11 +85,11 @@ func TestLines(t *testing.T) {
 			Half: []string{"gmail"}, Skipped: []string{"slack"}}, "Asia/Tokyo",
 			[]string{
 				"Gmail had more than I read this time; the next brief picks up the rest.",
-				"Slack had messages from more than 7 days ago; I skipped those.",
+				"Slack had messages from more than 11 days ago; I skipped those.",
 			}},
 		{"briefs.38 closed items come after the other lines", store.Brief{Kind: api.TimerRoutine, Due: due, Fired: due,
 			Skipped: []string{"slack"}, Closed: []string{"Lena waits for the invoice", "p99 on /charge"}}, "Asia/Tokyo",
-			[]string{"Slack had messages from more than 7 days ago; I skipped those.",
+			[]string{"Slack had messages from more than 11 days ago; I skipped those.",
 				"Closed: Lena waits for the invoice", "Closed: p99 on /charge"}},
 		{"briefs.38 a follow-up says what it closed", store.Brief{Kind: api.TimerFollowup, Due: due, Fired: due,
 			Closed: []string{"Lena waits for the invoice"}}, "Asia/Tokyo", []string{"Closed: Lena waits for the invoice"}},

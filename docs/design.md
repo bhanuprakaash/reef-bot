@@ -123,7 +123,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   Each routine has one per source and one per Slack channel (`slack:<channel>`). A channel's own
   bookmark moves when that channel was read back to its `oldest` and paged to the end, even when its
   source is half read. Nothing moves per page.
-- **No run reads from more than 7 days back,** after a pause, a sleep or an outage; the brief of
+- **No run reads from more than 11 days back,** after a pause, a sleep or an outage; the brief of
   a run that read the source says that older messages were skipped. A fixed bound beats a backlog that never clears.
 - **`<ledger>` is bounded at read time:** open items last reported in the past 30 days, the 50 most
   recent, at most 8 KB. Nothing is deleted. A chat run with an owner message can list and close them.

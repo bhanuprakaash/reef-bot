@@ -113,11 +113,13 @@ func TestReads_skipped(t *testing.T) {
 		tool string
 		want []string
 	}{
-		{"briefs.31 a bookmark older than 7 days is skipped", _started.Add(-7*_day - time.Minute), "read_channel", []string{"slack"}},
-		{"briefs.31 a bookmark older than 7 days is skipped by a search of private messages too", _started.Add(-7*_day - time.Minute),
+		{"briefs.31 a bookmark older than 11 days is skipped", _started.Add(-11*_day - time.Minute), "read_channel", []string{"slack"}},
+		{"briefs.31 a bookmark older than 11 days is skipped by a search of private messages too", _started.Add(-11*_day - time.Minute),
 			"search_public_and_private", []string{"slack"}},
-		{"briefs.31 a bookmark of 7 days is not", _started.Add(-7 * _day), "read_channel", nil},
-		{"briefs.31 a source the run read no messages of is not", _started.Add(-7*_day - time.Minute), "search_channels", nil},
+		{"briefs.31 a bookmark of 11 days is not", _started.Add(-11 * _day), "read_channel", nil},
+		{"briefs.31 a weekly routine's last run is not, when this one is 3.5 days late", _started.Add(-10*_day - 12*time.Hour - time.Minute),
+			"read_channel", nil},
+		{"briefs.31 a source the run read no messages of is not", _started.Add(-11*_day - time.Minute), "search_channels", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -146,11 +148,11 @@ func TestBookmarks_since(t *testing.T) {
 		{"briefs.29 a channel reads from its own bookmark when it is newer", marks, "C_ENG", _started.Add(-_day)},
 		{"briefs.29 a channel reads from its source's when that is newer", marks, "C_OLD", _started.Add(-3 * _day)},
 		{"briefs.29 a channel with no bookmark reads from its source's", marks, "C_NEW", _started.Add(-3 * _day)},
-		{"briefs.31 a bookmark of 10 days reads from 7 days back",
-			map[string]time.Time{"slack": _started.Add(-10 * _day)}, "", _started.Add(-7 * _day)},
-		{"briefs.31 a channel's bookmark of 10 days reads from 7 days back",
-			map[string]time.Time{"slack": _started.Add(-9 * _day), "slack:C_ENG": _started.Add(-10 * _day)}, "C_ENG",
-			_started.Add(-7 * _day)},
+		{"briefs.31 a bookmark of 12 days reads from 11 days back",
+			map[string]time.Time{"slack": _started.Add(-12 * _day)}, "", _started.Add(-11 * _day)},
+		{"briefs.31 a channel's bookmark of 12 days reads from 11 days back",
+			map[string]time.Time{"slack": _started.Add(-13 * _day), "slack:C_ENG": _started.Add(-12 * _day)}, "C_ENG",
+			_started.Add(-11 * _day)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

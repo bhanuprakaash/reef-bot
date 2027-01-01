@@ -82,23 +82,23 @@ func TestLookBack(t *testing.T) {
 	d := newDiary(t)
 	standup := d.r.newRoutine(t, api.NewRoutine{Name: "Standup", Schedule: "weekdays 09:00", Prompt: "Summarise Slack."})
 
-	t.Run("briefs.31 a bookmark older than 7 days reads from 7 days before the run's start and the brief says what was skipped", func(t *testing.T) {
-		setMark(t, d.home, standup.ID, time.Now().Add(-10*_day))
+	t.Run("briefs.31 a bookmark older than 11 days reads from 11 days before the run's start and the brief says what was skipped", func(t *testing.T) {
+		setMark(t, d.home, standup.ID, time.Now().Add(-12*_day))
 		d.script(d.slack("read_channel", `{"channel_id":"eng"}`), d.owner("Two PRs wait.", `[]`))
 		text := d.run(t, standup.ID)
-		wantMarks(t, text, markLine(lastStart(t, d.home)-7*_day.Milliseconds()))
-		wantLines(t, d.brief(t), "Two PRs wait.", "Slack had messages from more than 7 days ago; I skipped those.")
+		wantMarks(t, text, markLine(lastStart(t, d.home)-11*_day.Milliseconds()))
+		wantLines(t, d.brief(t), "Two PRs wait.", "Slack had messages from more than 11 days ago; I skipped those.")
 	})
 
 	t.Run("briefs.31 a quiet run that skipped a source still leaves a brief with just that line", func(t *testing.T) {
-		setMark(t, d.home, standup.ID, time.Now().Add(-10*_day))
+		setMark(t, d.home, standup.ID, time.Now().Add(-12*_day))
 		d.script(d.slack("read_channel", `{"channel_id":"eng"}`))
 		d.run(t, standup.ID)
-		wantLines(t, d.brief(t), "", "Slack had messages from more than 7 days ago; I skipped those.")
+		wantLines(t, d.brief(t), "", "Slack had messages from more than 11 days ago; I skipped those.")
 	})
 
 	t.Run("briefs.31 a quiet run that didn't read the source leaves no brief, however old its bookmark", func(t *testing.T) {
-		setMark(t, d.home, standup.ID, time.Now().Add(-10*_day))
+		setMark(t, d.home, standup.ID, time.Now().Add(-12*_day))
 		d.quiet()
 		d.run(t, standup.ID)
 		d.noBrief(t)

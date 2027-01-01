@@ -77,7 +77,7 @@ const _marksClose = "\n</bookmarks>"
 
 const _day = 24 * time.Hour
 
-// _mark is a routine's bookmark inside the 7 days a run reads back.
+// _mark is a routine's bookmark inside the 11 days a run reads back.
 var _mark = time.Now().Add(-3 * _day).Truncate(time.Minute)
 
 // diary is a shelf whose routine runs a test counts, to run one and wait for it to end.
