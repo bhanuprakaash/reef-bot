@@ -603,8 +603,13 @@ func TestRestore(t *testing.T) {
 		}
 
 		read(t, filepath.Join(dir, "daily/2026-12-11/reef.db"))
-		for _, path := range []string{before, filepath.Join(dir, "daily/2026-12-01.tmp")} {
-			read(t, filepath.Join(path, "reef.db"))
+		read(t, filepath.Join(dir, "daily/2026-12-01.tmp/reef.db"))
+		copies, err := b.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(copies, func(c backup.Copy) bool { return c.BeforeRestore }) {
+			t.Errorf("a copy whose removal was cut off is listed: %+v", copies)
 		}
 		if got := strings.Count(log.String(), `msg="old copy not removed" err=stuck`); got < 4 {
 			t.Errorf("%d removals logged, want each: %s", got, log.String())

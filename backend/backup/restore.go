@@ -258,7 +258,13 @@ func (b *Backups) removeExpired(now time.Time) {
 	}
 	for _, e := range entries {
 		if at, ok := stamped(e.Name(), _before); ok && now.Sub(at) >= _keepBefore {
-			if err := b.remove(filepath.Join(dir, e.Name())); err != nil {
+			path := filepath.Join(dir, e.Name())
+			// First, as List has no copy without one: part of a copy must not be restored.
+			err := os.Remove(filepath.Join(path, "reef.db"))
+			if err == nil || errors.Is(err, fs.ErrNotExist) {
+				err = b.remove(path)
+			}
+			if err != nil {
 				b.log.Warn("old copy not removed", "err", err)
 			}
 		}

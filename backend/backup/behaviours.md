@@ -26,6 +26,6 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `backup.22` A file that goes while the copy is made is left out.
 - `backup.23` A removal of an old copy cut off leaves no part of it under its date, and the next day's copy finishes it.
 - `backup.24` Old copies are removed also where a job made their folders read-only.
-- `backup.25` A copy that can't be removed is logged, and today's copy is not told as failed.
+- `backup.25` A copy that can't be removed is logged and not listed, and today's copy is not told as failed.
 - `backup.26` A restore that fails before the data is all set aside moves it back, is dropped and logged, and `reefd` starts on what it had; when it can't move it back, or fails later, the start fails.
 - `backup.27` A half-staged restore that can't be removed is logged, and the start goes on.
