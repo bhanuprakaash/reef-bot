@@ -559,7 +559,7 @@ export interface SkillRequest {
  * heading mark, and how many lines it has.
  */
 export interface MemoryFile {
-  name: string; // "loops.md", "done.md", "progress/p1.md", "done/2026-10.md"
+  name: string; // "loops.md", "restaurants.md", "done.md", "progress/p1.md", "done/2026-10.md"
   about: string;
   lines: number /* int */;
 }

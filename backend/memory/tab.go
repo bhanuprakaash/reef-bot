@@ -7,15 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
 
 // ErrNoFile is returned for a name that is not one of the files Files lists.
 var ErrNoFile = errors.New("no such memory file")
-
-var _archive = regexp.MustCompile(`^\d{4}-\d{2}\.md$`)
 
 // File is one of the bot's own files as the Memory tab lists it. Name is a file in the bot's folder
 // ("loops.md", "restaurants.md"), "progress/p1.md" or "done/2026-10.md".

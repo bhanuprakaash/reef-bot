@@ -39,6 +39,7 @@ var (
 		{"done.md", "# Done: closed loops and how they closed\n"},
 	}
 	_archived   = regexp.MustCompile(`(?i)^done/(\d{4}-\d{2})(?:\.md)?$`)
+	_archive    = regexp.MustCompile(`^\d{4}-\d{2}\.md$`)
 	_blankLines = regexp.MustCompile(`\n\n+`)
 	_heading    = regexp.MustCompile(`^#\s*`)
 	_digits     = regexp.MustCompile(`^\d+$`)
