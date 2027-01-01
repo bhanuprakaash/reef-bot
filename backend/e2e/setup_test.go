@@ -538,6 +538,26 @@ Web: Not connected yet
 		feed.until(t, "the first run on the job commits", committed(4))
 	})
 
+	t.Run("briefs.40 a run with no message of the owner, such as the one Set starts, closes nothing", func(t *testing.T) {
+		t.Parallel()
+		r, fake, feed := newBot(t)
+		card := propose(t, r, fake, feed, "m1", "You remind Sam to plan the day.", 3)
+		const lena = "gmail:t_lena"
+		ledgerRow(t, r.home, r.bot, lena, "Lena waits for the invoice", "open", 3, 1)
+		use := resolveCall(1, lena, "Invoice for Lena. Sent.")
+		fake.Queue(fakeapi.Reply{Tool: &use}, fakeapi.Reply{Text: "Shall I do that at 9?"})
+		set(t, r, card.ID)
+		feed.until(t, "the first run on the job commits", committed(4))
+		reqs := fake.Requests()
+		want := []string{"only Sam's own message can close an item, and this run has none"}
+		if got := toolResults(t, reqs[len(reqs)-1]); len(got) == 0 || !slices.Equal(got[len(got)-1:], want) {
+			t.Errorf("resolve_item answered %q, want %q", got, want)
+		}
+		if got := column(t, r.home, "SELECT status FROM ledger"); !slices.Equal(got, []string{"open"}) {
+			t.Errorf("the item is %q, want open", got)
+		}
+	})
+
 	// needing has a new bot propose a job that uses needs, with only Slack on, and returns the card.
 	needing := func(t *testing.T, r *reefd, fake *fakeapi.Server, feed *feed, needs string) api.Card {
 		t.Helper()
