@@ -26,7 +26,7 @@ lives with the evals, not here.
 ## Nightly tidy
 
 - `memory.15` Each bot has a system tidy timer at 03:00 in its zone; it isn't in `<timers>`, `list_timers` or Work, and no tool changes or cancels it.
-- `memory.16` A code pass runs on every tidy with no model call: a repeated whole entry goes from `people.md`, `loops.md` and `done.md`, that is a line starting `- ` with nothing indented under it, equal to an earlier such line with no heading or other unindented text between them, and every other line stays; a loop dated 15 or more days ago gets `[stale: open since <date>]`, once; no loop is deleted.
+- `memory.16` A code pass runs on every tidy with no model call: a repeated whole entry goes from `people.md`, `loops.md` and `done.md`, that is a line starting `- ` with nothing indented under it, equal to an earlier such line with no heading, line ending in a colon or other unindented text between them, and every other line stays; a loop dated 15 or more days ago gets `[stale: open since <date>]`, once; no loop is deleted.
 - `memory.17` `done.md` keeps the last 30 days in the bot's zone; older dated lines move to `done/YYYY-MM.md` by their date, under its first line; a line the archive already has is not added again, so a roll cut short before `done.md` is written repeats nothing; undated lines stay; a second roll the same day moves nothing; `read_memory` reads `done/YYYY-MM.md`.
 - `memory.18` Repeated entries in `me.md`, as `memory.16` counts them, make one memory card (the whole file without them) and no write; the same repeats on a later night make no second card while it is pending or after it was discarded.
 - `memory.19` With no tidied file changed since the last tidy, there is no model call.

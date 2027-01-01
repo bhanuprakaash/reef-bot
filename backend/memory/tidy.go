@@ -494,22 +494,39 @@ func (m *Memory) MeRepeats(botID int64, asked map[string]bool) (old, text string
 	return strings.Join(lines, "\n"), strings.Join(kept, "\n"), true, nil
 }
 
-// DroppedRepeats is the lines old has more than once and text has fewer times.
-func DroppedRepeats(old, text string) []string {
-	was, now := map[string]int{}, map[string]int{}
-	for _, l := range strings.Split(old, "\n") {
-		was[l]++
+// DropsRepeat is whether the edit of me.md, from old to with, takes out a copy of a repeated line of
+// asked. It looks at the whole file: old may hold only one of the copies.
+func (m *Memory) DropsRepeat(botID int64, old, with string, asked map[string]bool) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	path, _, _ := m.file(botID, "me.md")
+	body, err := readFile(path)
+	if err != nil {
+		return false, fmt.Errorf("read me.md: %w", err)
 	}
-	for _, l := range strings.Split(text, "\n") {
-		now[l]++
-	}
+	return slices.ContainsFunc(DroppedLines(body, replaced(body, old, with)), func(l string) bool {
+		return asked[l] && countLine(body, l) > 1
+	}), nil
+}
+
+// DroppedLines is the "- " lines text has fewer times than old.
+func DroppedLines(old, text string) []string {
 	var out []string
-	for l, n := range was {
-		if n > 1 && now[l] < n {
+	for _, l := range strings.Split(old, "\n") {
+		if strings.HasPrefix(l, "- ") && countLine(text, l) < countLine(old, l) {
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+func countLine(text, line string) (n int) {
+	for _, l := range strings.Split(text, "\n") {
+		if l == line {
+			n++
+		}
+	}
+	return n
 }
 
 // ClearDeleted removes the folders in deleted/ that Retire made more than 30 days before now, by
@@ -540,13 +557,14 @@ func (m *Memory) ClearDeleted(now time.Time) error {
 }
 
 // withoutRepeats is lines without each repeated whole entry: a "- " line with nothing indented under
-// it, equal to an earlier one with no heading or other plain line between them. Any other equal line
-// may be a fact about someone else, and no copy is kept of what this drops. The lines of keep all stay.
+// it, equal to an earlier one with no heading, label or other plain line between them. Any other equal
+// line may be a fact about someone else, and no copy is kept of what this drops. The lines of keep all stay.
 func withoutRepeats(lines []string, keep map[string]bool) []string {
 	seen := map[string]bool{}
 	var kept []string
 	for i, l := range lines {
-		if l != "" && !strings.HasPrefix(l, "- ") && !unicode.IsSpace(rune(l[0])) {
+		plain := l != "" && !strings.HasPrefix(l, "- ") && !unicode.IsSpace(rune(l[0]))
+		if plain || strings.HasSuffix(strings.TrimSpace(l), ":") { // it says whose the next lines are
 			clear(seen)
 		}
 		rest := lines[i+1:]

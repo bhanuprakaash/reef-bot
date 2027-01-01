@@ -785,19 +785,21 @@ func TestTidyRepeats(t *testing.T) {
 		}
 
 		b.sleep(t)
-		writeFile(t, b.shared("me.md"), _meHead+ist+ist+prs)
-		b.fake.Queue(tidyMe(ist+ist+prs, ist+prs), fakeapi.Reply{Text: "Tidied."})
+		writeFile(t, b.shared("me.md"), _meHead+ist+prs+ist)
+		b.fake.Queue(tidyMe(ist+prs+ist, ist+prs), tidyMe(prs+ist, prs), fakeapi.Reply{Text: "Tidied."})
 		b.wake(t)
-		got := toolResults(t, b.fake.Requests()[1])
-		if want := "the owner was already asked about this repeated line of me.md: leave it as it is"; !slices.Equal(got, []string{want}) {
-			t.Errorf("edit_memory answered %q, want %q", got, want)
+		const no = "the owner was already asked about this repeated line of me.md: leave it as it is"
+		for i, req := range b.fake.Requests()[1:] {
+			if got := toolResults(t, req); !slices.Equal(got, []string{no}) {
+				t.Errorf("edit %d answered %q, want %q", i+1, got, no)
+			}
 		}
 		if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 1 {
 			t.Errorf("%d cards, want the discarded one only", n)
 		}
 	})
 
-	t.Run("memory.45 while one bot's tidy has me.md, another's model can't propose a change to it", func(t *testing.T) {
+	t.Run("memory.45 while one bot's tidy has me.md, another's makes no card of it, in code or by its model", func(t *testing.T) {
 		b := newTidyBot(t)
 		first, second := b.r.bot, b.r.create(t, "Second")
 		const noon = "- Sam prefers meetings before noon.\n"
@@ -816,6 +818,8 @@ func TestTidyRepeats(t *testing.T) {
 		b.fake.Queue(fakeapi.Reply{Text: "Reading.", Pause: release}, tidyMe(noon, ""), fakeapi.Reply{Text: "Tidied."})
 		b.rouse(t)
 		answering(t, b.fake, 1)
+		const ist = "- Sam wants times in IST.\n"
+		writeFile(t, b.shared("me.md"), _meHead+noon+ist+ist)
 		timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", second)
 		setNext(t, b.home, timer, b.base.Add(-time.Minute))
 		timerRunsEnded(t, b.home, b.fake, 1)

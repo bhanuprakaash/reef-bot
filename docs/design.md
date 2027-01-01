@@ -64,8 +64,8 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   In code, an edit of `loops.md`, `done.md` or `people.md` that drops a link or a `[stale…]` mark is
   refused, as is one that takes out a dated line of `loops.md` or `done.md` or a person of
   `people.md` with no trace. Before an edit, the file as it was before the night's first one is kept
-  in `before-tidy/` beside it. Each pass has a cost limit and a file over 32 KB is a pass of its own,
-  so one big file can't starve the rest.
+  in `before-tidy/` beside it. Its `me.md` card is refused while another bot tidies that file, or when it
+  asks again about a repeat. Each pass has a cost limit; a file over 32 KB has its own, to not starve the rest.
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a
   test home never touches the owner's.
 - **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and

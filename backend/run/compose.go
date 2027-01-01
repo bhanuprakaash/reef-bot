@@ -1139,8 +1139,8 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 	return err
 }
 
-// askedRepeats is the repeated lines of me.md that a waiting card of any bot would remove, or that the
-// owner declined to have removed: no tidy asks about them again.
+// askedRepeats is the lines of me.md that a waiting card of any bot would take out, or that the owner
+// declined to have taken out: no tidy asks again about a repeat of one.
 func (wk *Worker) askedRepeats(ctx context.Context) (map[string]bool, error) {
 	put, err := wk.store.WaitingOrDiscarded(ctx, api.CardMemory)
 	if err != nil {
@@ -1149,7 +1149,7 @@ func (wk *Worker) askedRepeats(ctx context.Context) (map[string]bool, error) {
 	asked := map[string]bool{}
 	for _, card := range put {
 		if ch := cards.MemoryOf(card, card.Text); ch.File == "me.md" {
-			for _, l := range memory.DroppedRepeats(ch.Old, ch.Text) {
+			for _, l := range memory.DroppedLines(ch.Old, ch.Text) {
 				asked[l] = true
 			}
 		}
@@ -1175,11 +1175,15 @@ func (wk *Worker) tidyGate(ctx context.Context, botID int64,
 			return deny("another bot is tidying me.md: leave it as it is")
 		}
 		asked, err := wk.askedRepeats(ctx)
+		again := false
+		if err == nil {
+			again, err = wk.memory.DropsRepeat(botID, in.Old, in.New, asked)
+		}
 		if err != nil {
-			wk.log.Warn("cards not read", "err", err)
+			wk.log.Warn("me.md change not checked", "bot", botID, "err", err)
 			return deny("could not propose the change to me.md")
 		}
-		if slices.ContainsFunc(memory.DroppedRepeats(in.Old, in.New), func(l string) bool { return asked[l] }) {
+		if again {
 			return deny("the owner was already asked about this repeated line of me.md: leave it as it is")
 		}
 		return gate(p)
