@@ -2040,12 +2040,14 @@ func userTexts(t *testing.T, req json.RawMessage) []string {
 // _nowLine is the time a chat message has right before its words.
 var _nowLine = regexp.MustCompile(`(?m)^\[Now: .*\]\n`)
 
-// resumed holds the chat session's message n to said, without its one [Now: …] line.
+// resumed holds the chat session's message n to said, without its one [Now: …] line, which comes after
+// any <known> and <since_last_turn>.
 func resumed(t *testing.T, texts []string, n int, said string) {
 	t.Helper()
 	if len(texts) != n || len(_nowLine.FindAllString(texts[n-1], -1)) != 1 ||
+		strings.Contains(texts[n-1][_nowLine.FindStringIndex(texts[n-1])[1]:], "\n</") ||
 		_nowLine.ReplaceAllString(texts[n-1], "") != said {
-		t.Errorf("want a resumed session's message %d %q with its [Now: …] line, got %d messages: %q",
+		t.Errorf("want a resumed session's message %d %q with its [Now: …] line before its words, got %d messages: %q",
 			n, said, len(texts), texts)
 	}
 }

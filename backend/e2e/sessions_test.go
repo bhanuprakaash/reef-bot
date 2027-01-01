@@ -320,7 +320,7 @@ func TestSessions(t *testing.T) {
 		}
 	})
 
-	t.Run("sessions.21 a resumed session's message has the time it is sent at, right before its words", func(t *testing.T) {
+	t.Run("sessions.21 a resumed session's message has the time its run starts, right before its words", func(t *testing.T) {
 		t.Parallel()
 		fake, home := fakeapi.New(t), t.TempDir()
 		r := start(t, home, fake)
