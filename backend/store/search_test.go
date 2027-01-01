@@ -36,6 +36,8 @@ func TestSearchChat(t *testing.T) {
 		say(bot, "Call the PLUMBER tomorrow.", "Noted.")
 		say(bot, "ÉMILE fixed it.", "Good.")
 		say(bot, "Unrelated.", "The plumber again.")
+		say(bot, "HR wants the form, and the PRs are open.", "Filed.")
+		say(bot, "Three went through a problem.", "Solved.")
 		say(other.ID, "The plumber quoted 99 for the tap.", "Cheap.")
 		now := time.Now()
 		if _, err := s.CreateRoutine(t.Context(), bot, NewRoutine{Name: "Watch", Schedule: "every 30m",
@@ -67,6 +69,9 @@ func TestSearchChat(t *testing.T) {
 			{"a word twice counts once", []string{"noted", "noted"}, 10, []string{"Noted."}},
 			{"any case beyond ASCII", []string{"Émile"}, 10, []string{"Good."}},
 			{"% and _ are only themselves", []string{"%", "_"}, 10, nil},
+			{"a short word only as a whole one", []string{"hr"}, 10, []string{"Filed."}},
+			{"or with an s", []string{"pr"}, 10, []string{"Filed."}},
+			{"a longer one inside another", []string{"roblem"}, 10, []string{"Solved."}},
 			{"no such word", []string{"landlord"}, 10, nil},
 		} {
 			found, err := s.SearchChat(t.Context(), bot, q.words, q.n)

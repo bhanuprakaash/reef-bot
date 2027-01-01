@@ -23,6 +23,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"modernc.org/sqlite"
 
@@ -1494,7 +1496,8 @@ type Found struct {
 
 // SearchChat returns up to n of the bot's exchanges that hold any of words, in any case: those with
 // more of them first, then the newest. A brief is searched by its reply, as its prompt was never in
-// the chat. The words are matched here, not in SQL, whose lower() knows only ASCII.
+// the chat. A word of up to 3 letters must stand alone or with an s, as "hr" is in "three". The words
+// are matched here, not in SQL, whose lower() knows only ASCII.
 func (s *Store) SearchChat(ctx context.Context, botID int64, words []string, n int) ([]Found, error) {
 	all, err := s.newest(ctx, botID, -1)
 	if err != nil {
@@ -1511,9 +1514,13 @@ func (s *Store) SearchChat(ctx context.Context, botID int64, words []string, n i
 			text = f.Say + "\n" + f.Reply
 		}
 		text = strings.ToLower(text)
+		alone := map[string]bool{}
+		for _, w := range strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) }) {
+			alone[w] = true
+		}
 		count := 0
 		for w := range unique {
-			if strings.Contains(text, w) {
+			if alone[w] || alone[w+"s"] || utf8.RuneCountInString(w) > 3 && strings.Contains(text, w) {
 				count++
 			}
 		}
