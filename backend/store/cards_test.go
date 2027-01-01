@@ -232,6 +232,10 @@ func TestChat_cardsOutlivingTheWindow(t *testing.T) {
 		if _, _, err := s.MoveCard(t.Context(), bot, ended.ID, "pending", "discarded", "", "", told); err != nil {
 			t.Fatal(err)
 		}
+		// Ended before the window: a fast computer writes the messages in the same millisecond.
+		if _, err := s.db.ExecContext(t.Context(), "UPDATE cards SET updated_at = updated_at - 1 WHERE id = ?", ended.ID); err != nil {
+			t.Fatal(err)
+		}
 		for i := range 45 {
 			if err := s.AddMessage(t.Context(), bot, fmt.Sprintf("n%d", i), "more"); err != nil {
 				t.Fatal(err)
