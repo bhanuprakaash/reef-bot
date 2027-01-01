@@ -279,7 +279,7 @@ func Lines(b store.Brief, zone string) []string {
 	}
 	skipped := slices.DeleteFunc(slices.Clone(b.Skipped), func(s string) bool { return slices.Contains(b.Failed, s) })
 	if len(skipped) > 0 {
-		lines = append(lines, names(skipped)+" had messages from more than 7 days ago; I skipped those.")
+		lines = append(lines, names(skipped)+" had messages from more than 11 days ago; I skipped those.")
 	}
 	for _, summary := range b.Closed {
 		lines = append(lines, "Closed: "+summary)

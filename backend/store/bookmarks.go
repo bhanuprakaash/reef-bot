@@ -16,8 +16,9 @@ import (
 const FirstWindow = 24 * time.Hour
 
 // LookBack is the furthest back a routine's run reads a source or a channel, whatever its bookmark
-// says: after a long pause or an outage a run skips what is older.
-const LookBack = 7 * 24 * time.Hour
+// says: after a long pause or an outage a run skips what is older. It covers a weekly routine's whole
+// week: 7 days, and the half interval its slot may be late.
+const LookBack = 11 * 24 * time.Hour
 
 const (
 	// _ledgerAge is how long after it was last reported an open item stays in a run's ledger, and
