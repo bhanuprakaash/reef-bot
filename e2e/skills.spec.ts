@@ -153,12 +153,14 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   page,
   reef,
 }) => {
+  test.setTimeout(90_000); // three chat runs, each slow to start on a busy machine
   await open(page, reef);
   const bot = await botId(page, reef);
   await makeSkill(page, reef, bot, "status-update");
   await makeSkill(page, reef, bot, "delegate-code");
   await makeSkill(page, reef, bot, "weekly-notes");
   const card = await ask(page, "Brief me every weekday at 4 with my status update");
+  await reef.answering(1);
 
   await expect(card).toContainText("New routine");
   await expect(card).toContainText("Weekly status");
@@ -190,6 +192,7 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
 
   const cards = page.locator("[data-card]");
   await ask(page, "Weekly status needs no skills now");
+  await reef.answering(4);
   await expect(cards).toHaveCount(2);
   const drop = cards.last();
   await expect(drop).toContainText("Change routine");
@@ -198,6 +201,7 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await expect(drop.getByText("weekly-notes")).toHaveCount(0);
 
   await ask(page, "Weekly status should follow my weekly notes");
+  await reef.answering(6);
   await expect(cards).toHaveCount(3);
   const swap = cards.last();
   await expect(swap.locator("s")).toHaveText(["status-update", "delegate-code"]);
