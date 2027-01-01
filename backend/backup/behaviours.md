@@ -13,3 +13,6 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `backup.9` A started `reefd` makes the day's copy, and a `reefd` started on the copy shows the chat and the memory.
 - `backup.10` A copy that would leave less than 1 GB free, counting the database and the files, is not made, and says how much must be free.
 - `backup.11` A commit a bot makes while its artifacts are copied leaves the copied repo whole: nothing in it names a missing object.
+- `backup.21` A file or folder that can't be read is left out and its path logged, and the rest is copied; a copy that can't be written fails.
+- `backup.22` A file that goes while the copy is made is left out.
+- `backup.23` A removal of an old copy cut off leaves no part of it under its date, and the next day's copy finishes it.

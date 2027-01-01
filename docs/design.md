@@ -29,12 +29,10 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   It turns off `claude`'s reminder to update the user, for every engine: a chat run that ended on
   such an update lost its answer.
 - **`backend/store` owns every SQL statement.** `run/compose.go` is the one file in `run` that knows
-  the features (tools, `<known>`, the gate, hooks); gate and `<known>` order live there, with no
-  registry hiding them.
+  the features (tools, `<known>`, the gate, hooks); gate and `<known>` order live there, with no registry hiding them.
 - **Other packages reach a bot by storing an event and waking it,** never by adding code to `run`,
   which would otherwise grow with every feature. Import rules live in `scripts/rules`.
-- **Go structs in `backend/protocol` and `backend/api` are the wire contract;** `tygo` generates the
-  `.gen.ts` types.
+- **Go structs in `backend/protocol` and `backend/api` are the wire contract;** `tygo` generates the `.gen.ts` types.
 
 ## Storage
 
@@ -344,7 +342,9 @@ carry instructions.
 ## Distribution
 
 - **Owner only, Apple Silicon, ad-hoc signed.** The owner starts and approves each release on GitHub.
-- **reefd copies the home each day and keeps 7.** It names what it leaves out, so a new folder is copied.
+- **reefd copies the home each day and keeps 7,** as the backup from before an update holds the database alone: memory,
+  skills and artifacts had no copy. It names what it leaves out, so a new folder is copied. A copy leaves 1 GB free:
+  a full disk ends reefd, whose next start would copy again.
 - **The updater's private key is only in the owner's hands and GitHub's `release` environment,** never in
   the repo or `~/.reef`: who holds it can update every install. No job that builds the app can read it,
   nor the owner's Claude token for the AI tester, which each run gets only once the owner approves it.
