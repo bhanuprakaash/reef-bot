@@ -1233,28 +1233,6 @@ func (s *Store) FailTimer(ctx context.Context, runID int64, reason string, said 
 	})
 }
 
-// Repeats is whether the run's timer already told the owner that a run failed with reason, and since
-// then no run of any bot reached Claude and the owner pressed no Run now of it, this run included:
-// they get an answer, even when the next slot took the place of theirs (see FireDue).
-func (s *Store) Repeats(ctx context.Context, runID int64, reason string) (bool, error) {
-	var repeats bool
-	// Ids of deleted timers are used again, so an older timer's events don't count. A run that costs
-	// nothing says nothing of the internet: a tidy with nothing to do ends well without it.
-	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events fire
-		JOIN timers t ON t.id = fire.payload->>'timer'
-		JOIN events e ON e.source = 'timer' AND e.payload->>'timer' = t.id AND e.created_at >= t.created_at
-		JOIN runs told ON told.id = e.run_id JOIN outbox o ON o.run_id = told.id
-		WHERE fire.run_id = ? AND fire.source = 'timer' AND told.error = ?
-		AND NOT EXISTS (SELECT 1 FROM runs WHERE usd > 0 AND ended_at > told.ended_at)
-		AND NOT EXISTS (SELECT 1 FROM events ask WHERE ask.source = 'timer' AND ask.run_id > told.id
-			AND ask.payload->>'timer' = t.id AND ask.source_id LIKE '%:now:%'))`,
-		runID, reason).Scan(&repeats)
-	if err != nil {
-		return false, fmt.Errorf("find earlier failure: %w", err)
-	}
-	return repeats, nil
-}
-
 // setOutcome records how the run's timer fire ended; a run with no timer event, or a routine's that
 // can't post (see routinePosts), changes nothing.
 func setOutcome(ctx context.Context, tx *sql.Tx, runID int64, outcome string) error {
@@ -1346,6 +1324,28 @@ func addBrief(ctx context.Context, tx *sql.Tx, runID int64, prompt string, said 
 		return fmt.Errorf("store brief: %w", err)
 	}
 	return nil
+}
+
+// Repeats is whether the run's timer already told the owner that a run failed with reason, and since
+// then no run of any bot reached Claude and the owner pressed no Run now of it, this run included:
+// they get an answer, even when the next slot took the place of theirs (see FireDue).
+func (s *Store) Repeats(ctx context.Context, runID int64, reason string) (bool, error) {
+	var repeats bool
+	// Ids of deleted timers are used again, so an older timer's events don't count. A run that costs
+	// nothing says nothing of the internet: a tidy with nothing to do ends well without it.
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM events fire
+		JOIN timers t ON t.id = fire.payload->>'timer'
+		JOIN events e ON e.source = 'timer' AND e.payload->>'timer' = t.id AND e.created_at >= t.created_at
+		JOIN runs told ON told.id = e.run_id JOIN outbox o ON o.run_id = told.id
+		WHERE fire.run_id = ? AND fire.source = 'timer' AND told.error = ?
+		AND NOT EXISTS (SELECT 1 FROM runs WHERE usd > 0 AND ended_at > told.ended_at)
+		AND NOT EXISTS (SELECT 1 FROM events ask WHERE ask.source = 'timer' AND ask.run_id > told.id
+			AND ask.payload->>'timer' = t.id AND ask.source_id LIKE '%:now:%'))`,
+		runID, reason).Scan(&repeats)
+	if err != nil {
+		return false, fmt.Errorf("find earlier failure: %w", err)
+	}
+	return repeats, nil
 }
 
 // LastRun returns the bot's last ended chat run, a zero Last when it has none: a timer run never
