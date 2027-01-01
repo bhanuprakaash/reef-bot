@@ -146,7 +146,10 @@ func TestEnd_offlineNote(t *testing.T) {
 	t.Run("timers.74 a routine tells of one offline gap once, and a Run now, another routine, a deleted one's id and the next gap get their own note", func(t *testing.T) {
 		t.Parallel()
 		wk, id := worker(t)
+		wk.waits = []time.Duration{time.Minute}
 		now, slots := time.Now(), 0
+		offline := &engine.APIError{Kind: "server_error",
+			Message: "API Error: Unable to connect to API (FailedToOpenSocket)"}
 		routine := func(name string) store.Timer {
 			t.Helper()
 			r, err := wk.store.CreateRoutine(t.Context(), id, store.NewRoutine{
@@ -184,8 +187,7 @@ func TestEnd_offlineNote(t *testing.T) {
 			if err != nil || c.RunID == 0 {
 				t.Fatalf("Claim = %+v, %v, want the fire", c, err)
 			}
-			if err := wk.end(t.Context(), c, &engine.APIError{Kind: "server_error",
-				Message: "API Error: Unable to connect to API (FailedToOpenSocket)"}); err != nil {
+			if err := wk.end(t.Context(), c, offline); err != nil {
 				t.Fatal(err)
 			}
 			if r, err = wk.store.Routine(t.Context(), id, name); err != nil || r.LastOutcome != "failed" {
@@ -209,37 +211,70 @@ func TestEnd_offlineNote(t *testing.T) {
 			}
 		}
 
+		chat := func(msg string) store.Claim {
+			t.Helper()
+			if err := wk.store.AddMessage(t.Context(), id, msg, "hello"); err != nil {
+				t.Fatal(err)
+			}
+			c, err := wk.store.Claim(t.Context(), id, store.KindChat)
+			if err != nil || c.RunID == 0 {
+				t.Fatalf("Claim = %+v, %v, want the message", c, err)
+			}
+			return c
+		}
+		replied := func(c store.Claim) {
+			t.Helper()
+			time.Sleep(2 * time.Millisecond) // times are stored in ms
+			if err := wk.store.Commit(t.Context(), c.RunID, "hello", "Hi.", store.Meta{}, store.Session{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
 		for range 3 {
 			gaveUp("Poll", false)
 		}
 		notes("three slots offline", 1)
+		replied(chat("m1")) // as a tidy with nothing to do ends well, with no call to Claude
+		gaveUp("Poll", false)
+		notes("a run that needed no internet, then a slot", 1)
 		gaveUp("Standup", false)
 		notes("another routine's slot", 2)
 		if err := wk.store.DeleteTimer(t.Context(), id, standup.ID); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(2 * time.Millisecond) // times are stored in ms: Retro must be newer than Standup's fire
+		time.Sleep(2 * time.Millisecond) // Retro must be newer than Standup's fire
 		if r := routine("Retro"); r.ID != standup.ID {
 			t.Fatalf("Retro has id %d, want the deleted routine's %d", r.ID, standup.ID)
 		}
 		gaveUp("Retro", false)
 		notes("a new routine with a deleted one's id", 3)
-		gaveUp("Poll", true)
-		notes("a Run now", 4)
 
-		if err := wk.store.AddMessage(t.Context(), id, "m1", "hello"); err != nil {
-			t.Fatal(err)
-		}
-		c, err := wk.store.Claim(t.Context(), id, store.KindChat)
+		poll, err := wk.store.Routine(t.Context(), id, "Poll")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := wk.store.Commit(t.Context(), c.RunID, "hello", "Hi.", store.Meta{}, store.Session{}); err != nil {
+		if err := wk.store.RunNow(t.Context(), id, poll.ID, time.Now()); err != nil {
 			t.Fatal(err)
 		}
+		asked, err := wk.store.Claim(t.Context(), id, store.KindTimer)
+		if err != nil || asked.RunID == 0 {
+			t.Fatalf("Claim = %+v, %v, want the Run now", asked, err)
+		}
+		if err := wk.end(t.Context(), asked, offline); err != nil {
+			t.Fatal(err)
+		}
+		c := chat("m2")
+		gaveUp("Poll", false)
+		notes("a slot that took the place of a Run now", 4)
+		if err := wk.store.AddRunUSD(t.Context(), c.RunID, 0.01); err != nil {
+			t.Fatal(err)
+		}
+		replied(c)
 		gaveUp("Poll", false)
 		gaveUp("Poll", false)
-		notes("a reply, then two slots offline", 5)
+		notes("a reply from Claude, then two slots offline", 5)
+		gaveUp("Poll", true)
+		notes("a Run now", 6)
 	})
 }
 
