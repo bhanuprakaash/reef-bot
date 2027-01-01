@@ -516,16 +516,19 @@ func TestTidyPasses(t *testing.T) {
 			"old": "- 2026-11-02: Ravi Kumar: payments.\n- 2026-11-03: Ravi prefers DMs.\n",
 			"new": "- 2026-11-03: Ravi Kumar: payments; prefers DMs.\n"})
 		// claude prices the bot's model at about $2 per million input tokens (the limit trips between
-		// 240k and 260k), so 300k is over $0.50 and the next test's 200k under it.
+		// 240k and 260k). The edit's reply stays under it and the next one passes it: claude may not
+		// run a tool whose own reply passed the limit.
 		dear := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_edit", Name: "mcp__memory__edit_memory", Input: string(input)},
-			Usage: map[string]int{"input_tokens": 300_000}}
-		b.fake.Queue(dear, fakeapi.Reply{Text: "Tidied."})
+			Usage: map[string]int{"input_tokens": 200_000}}
+		over := fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_read", Name: "mcp__memory__read_memory", Input: `{"file":"people.md"}`},
+			Usage: map[string]int{"input_tokens": 200_000}}
+		b.fake.Queue(dear, over, fakeapi.Reply{Text: "Tidied."})
 		b.wake(t)
 		reqs := b.fake.Requests()
-		if len(reqs) != 2 {
-			t.Fatalf("%d model calls, want 2: the capped pass and the next one", len(reqs))
+		if len(reqs) != 3 {
+			t.Fatalf("%d model calls, want 3: the capped pass's two and the next pass's one", len(reqs))
 		}
-		texts := userTexts(t, reqs[1])
+		texts := userTexts(t, reqs[2])
 		if len(texts) != 1 || !strings.HasSuffix(texts[0], tidyMessage("Sam", "loops.md")) {
 			t.Errorf("the next pass's messages %q, want one new session's, ending with the message for loops.md", texts)
 		}
@@ -539,8 +542,8 @@ func TestTidyPasses(t *testing.T) {
 		}
 		b.nothingInChat(t, b.r.watch(t).until(t, "the first snapshot", first))
 		b.night(t)
-		if n := len(b.fake.Requests()); n != 2 {
-			t.Errorf("%d model calls after the next night, want 2: both passes counted as tidied", n)
+		if n := len(b.fake.Requests()); n != 3 {
+			t.Errorf("%d model calls after the next night, want 3: both passes counted as tidied", n)
 		}
 	})
 
