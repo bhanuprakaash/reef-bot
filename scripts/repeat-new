@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Repeats the tests this branch adds, with every core busy, to find one that fails at random before it
+# is on main: tests in backend/e2e and the Playwright flows 20 times, other Go tests 100 times, or as
+# often as it can start them in 5 minutes for each of the two. It only reports: it never fails the branch.
+# A test is new when its file on the merge-base with origin/main doesn't have it. Left out: a new
+# row of a test table, whose title is not in the code as a string, and the eval and window tests, which
+# cost money or take over the screen.
+# Usage: scripts/repeat-new [--list]
+#   --list   print the go test -run patterns, run nothing
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=$(git merge-base HEAD origin/main)
+
+# titles: reads a Go test file, and prints a line for each test function, and for each subtest with the function and the
+# level 2 subtest it is in: its title as written, the function, the level 2 title.
+titles() {
+	awk '
+		/^func / { n = 0; fn = "" }
+		match($0, /^func Test[A-Za-z0-9_]*\(/) { fn = substr($0, 6, RLENGTH - 6); print substr($0, 1, RLENGTH) "\t" fn "\t" }
+		{ match($0, /^\t*/); d = RLENGTH }
+		/^\t*\}\)/ { while (n > 0 && ind[n] >= d) n-- }
+		fn && /^\t*[A-Za-z_.]+\.Run\(/ {
+			t = match($0, /\.Run\("[^"]*"?/) ? substr($0, RSTART + 5, RLENGTH - 5) : ""
+			if (!n) { top = t; gsub(/"/, "", top) }
+			if (t) print t "\t" fn "\t" top
+			if (/\{$/) ind[++n] = d
+		}'
+}
+
+unit= e2e= pkgs=
+while IFS= read -r f; do
+	[ -f "$f" ] || continue
+	tag=$(sed -n '1s|^//go:build ||p' "$f")
+	case $tag in *eval* | *window* | *ui*) continue ;; esac # ui: the specs hold its titles
+	re= whole=
+	if [[ $f == *.spec.ts ]]; then
+		flows() { grep -oE '^test\("[a-z]+\.[0-9]+ [^"]*"?' || true; }
+		old=$(git show "$base:$f" 2>/dev/null | flows)
+		while IFS= read -r t; do
+			grep -qxF -- "$t" <<<"$old" && continue
+			id=${t#*\"}
+			re+="^TestUI\$/^$(sed 's/\./\\./' <<<"${id%% *}")\$"$'\n'
+		done < <(flows <"$f")
+	else
+		old=$(git show "$base:$f" 2>/dev/null | titles || true)
+		while IFS=$'\t' read -r t fn top; do
+			grep -qxF -- "$t"$'\t'"$fn"$'\t'"$top" <<<"$old" && continue
+			[ "$whole" = "$fn" ] && continue # a new function already runs all its subtests
+			if [ -z "$top" ]; then
+				re+="^$fn\$"$'\n'
+				whole=$fn
+			else
+				re+="^$fn\$/^$(sed -e 's|[/\\].*||' -e 's/[][\.*^$(){}?+|]/\\&/g' <<<"$top")"$'\n'
+			fi
+		done < <(titles <"$f")
+	fi
+	[ -z "$re" ] && continue
+	if [[ $f == backend/e2e/* || $f == *.spec.ts ]]; then
+		e2e+=$re
+	else
+		unit+=$re
+		pkgs="$pkgs ./$(dirname "${f#backend/}")"
+	fi
+done < <({
+	git diff --name-only "$base" -- '*_test.go' '*.spec.ts'
+	git ls-files --others --exclude-standard -- '*_test.go' '*.spec.ts'
+} | sort -u)
+
+if [ -z "$unit$e2e" ]; then
+	echo "repeat-new: this branch adds no test (new rows of a test table are not looked for)"
+	exit 0
+fi
+unit=$(sort -u <<<"$unit" | sed '/^$/d')
+e2e=$(sort -u <<<"$e2e" | sed '/^$/d')
+echo "repeat-new: the tests this branch adds"
+sed '/^$/d' <<<"$unit"$'\n'"$e2e"
+[ "${1:-}" = --list ] && exit 0
+
+make -s engine/dist/reef-engine
+export REEF_ENGINE=$PWD/engine/dist/reef-engine REEF_REPEAT=300
+if [ -n "$unit" ]; then
+	# shellcheck disable=SC2086
+	scripts/gotest repeat-unit -count=5 -timeout=2m -run "$(paste -sd'|' - <<<"$unit")" $(tr ' ' '\n' <<<"$pkgs" | sort -u)
+fi
+if [ -n "$e2e" ]; then
+	[[ $e2e == *TestUI* ]] && make -s ui e2e/node_modules/.chromium
+	scripts/gotest repeat-e2e -tags ui,jobs,sandbox -count=1 -timeout=5m -run "$(paste -sd'|' - <<<"$e2e")" ./e2e
+fi

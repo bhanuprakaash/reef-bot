@@ -92,6 +92,9 @@ The rules for tests a change must keep. The scripts' header comments (`scripts/a
 
 - **`make e2e-affected` runs what the diff touches, in every suite but the finished app's two;** a change
   to a shared e2e helper selects all of those.
+- **`make e2e-affected` then repeats the tests the branch adds, with every core busy**
+  (`scripts/repeat-new`), but not new rows of a test table. It only reports. A test that failed some of
+  its rounds fails at random: fix it before the PR opens. One that failed them all may just need macOS.
 - **Read a run's records in `.test-results/<suite>/latest/`;** don't pipe test output through
   `grep`, `tail` or `head`.
 - **Flaky tests are fixed, deleted with a reason, or quarantined; never skipped or retried to get
