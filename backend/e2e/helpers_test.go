@@ -888,7 +888,7 @@ func seedChat(t *testing.T, home string, bot int64, pairs int) []string {
 	var ids []string
 	for i := 1; i <= pairs; i++ {
 		at := base + int64(2*i)*1000
-		res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at) VALUES (?, ?, ?)`, bot, at, at+900)
+		res, err := db.Exec(`INSERT INTO runs (bot_id, started_at, ended_at, reads) VALUES (?, ?, ?, '[]')`, bot, at, at+900)
 		if err != nil {
 			t.Fatal(err)
 		}

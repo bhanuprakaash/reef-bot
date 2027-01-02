@@ -313,6 +313,33 @@ func TestTidyClaim(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.29 a tidy that saves without the claim marks no shared file: after the holder gives it back, it is taken again", func(t *testing.T) {
+		t.Parallel()
+		m, _ := newMemory(t)
+		for _, bot := range []int64{1, 2} {
+			if _, err := m.Snapshot(bot); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, _, release, err := m.TidyClaim(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, left, _, err := m.TidyClaim(2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.TidySave(2, left); err != nil {
+			t.Fatal(err)
+		}
+
+		release()
+		later, _, _, err := m.TidyClaim(2)
+		if err != nil || !slices.Equal(later, []string{"me.md", "people.md"}) {
+			t.Errorf("the next tidy took %v, %v, want me.md and people.md", later, err)
+		}
+	})
+
 	t.Run("memory.19 a write by someone else during a tidy is taken by the next tidy", func(t *testing.T) {
 		t.Parallel()
 		m, _ := newMemory(t)
@@ -615,6 +642,22 @@ func TestTidyCall(t *testing.T) {
 			{"a person of one word with no colon is cut", "people.md", lena + "- Sam from mobile owns the beta.\n", "- Sam from mobile owns the beta.\n", "", "Sam"},
 			{"a short name goes while another person's full name was there", "people.md", team + "- Sam: SRE.\n", "- Sam: SRE.\n", "", "Sam"},
 			{"a possessive name", "people.md", "- Priya Shah's team owns billing.\n", "Priya Shah's team", "The team", "Priya Shah"},
+			{"a possessive line joins the person's own", "people.md", lena + "- Ravi Menon: payments.\n- Ravi's GitHub is ravi-m.\n",
+				"- Ravi Menon: payments.\n- Ravi's GitHub is ravi-m.\n", "- Ravi Menon: payments; GitHub ravi-m.\n", ""},
+			{"a curly possessive line joins the person's own", "people.md", lena + "- Ravi Menon: payments.\n- Ravi’s GitHub is ravi-m.\n",
+				"- Ravi Menon: payments.\n- Ravi’s GitHub is ravi-m.\n", "- Ravi Menon: payments; GitHub ravi-m.\n", ""},
+			{"a person's only line, a possessive, is cut", "people.md", lena + "- Ravi's GitHub is ravi-m.\n",
+				"- Ravi's GitHub is ravi-m.\n", "", "Ravi's GitHub"},
+			{"a possessive line goes and the person's own line doesn't have it", "people.md", lena + "- Ravi Menon: payments.\n- Ravi's GitHub is ravi-m.\n",
+				"- Ravi Menon: payments.\n- Ravi's GitHub is ravi-m.\n", "- Ravi Menon: payments, on leave.\n", "Ravi's GitHub"},
+			{"a person named after their company is cut", "people.md", lena + "- Acme's office is in Pune.\n- Acme's Priya Shah: AM.\n",
+				"- Acme's Priya Shah: AM.\n", "", "Acme's Priya Shah"},
+			{"a person named after their company is cut, and an old line of the company's names them", "people.md", lena + "- Acme: client; Priya Shah joined in May.\n- Acme's Priya Shah: AM.\n",
+				"- Acme's Priya Shah: AM.\n", "", "Acme's Priya Shah"},
+			{"a person whose name is a word is cut, and the company's new line has the word", "people.md", lena + "- Acme: client.\n- Acme's Mark: AM.\n",
+				"- Acme: client.\n- Acme's Mark: AM.\n", "- Acme: client, mark as urgent.\n", "Acme's Mark"},
+			{"a possessive line goes and its word is only part of another", "people.md", lena + "- Ravi: payments.\n- Ravi's HR is Lena.\n",
+				"- Ravi: payments.\n- Ravi's HR is Lena.\n", "- Ravi: payments, through Kim.\n", "Ravi's HR"},
 		} {
 			t.Run(tt.name, func(t *testing.T) {
 				m, home := newMemory(t)

@@ -48,7 +48,7 @@ Hi Dana
 
 == mcp__progress__save_progress ==
 -- description
-Keep unfinished work so a later chat can pick it up: the chat isn't kept, and only what's saved here survives. One item each. For a message the owner asked you to draft, `text` is the message word for word. For a half-done task, `text` says what's done and what's left. Not a step before sending: when they ask you to send or tell someone, send it, and the approval card shows them the text. Pass `id` to replace an item with its new version.
+Keep unfinished work so a later chat can pick it up: a later chat starts with only the last few messages. One item each. For a message the owner asked you to draft, `text` is the message word for word. For a half-done task, `text` says what's done and what's left. Not a step before sending: when they ask you to send or tell someone, send it, and the approval card shows them the text. Pass `id` to replace an item with its new version.
 -- input schema
 {
   "type": "object",

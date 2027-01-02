@@ -44,12 +44,23 @@ func Servers() []protocol.Server {
 					`"next_cursor from the previous page, to read the rest","type":"string"}},` +
 					`"required":["file"],"$schema":"http://json-schema.org/draft-07/schema#"}`),
 			},
+			{
+				// run answers it from the store: this package holds only the memory's files.
+				Name: "search_chat",
+				Description: "Search the earlier messages of this chat, the owner's and your own, by words " +
+					"in them. You are only shown the last few: use this when the owner refers to something " +
+					"said before that isn't in them or in your memory files, before you say you don't " +
+					"know. Returns the best matches with their dates.",
+				InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string",` +
+					`"description":"a few key words, e.g. plumber quote tap"}},"required":["query"],` +
+					`"$schema":"http://json-schema.org/draft-07/schema#"}`),
+			},
 		}},
 		{Name: "progress", Tools: []protocol.Tool{
 			{
 				Name: "save_progress",
-				Description: "Keep unfinished work so a later chat can pick it up: the chat isn't kept, and " +
-					"only what's saved here survives. One item each. For a message the owner asked you to " +
+				Description: "Keep unfinished work so a later chat can pick it up: a later chat starts with " +
+					"only the last few messages. One item each. For a message the owner asked you to " +
 					"draft, `text` is the message word for word. For a half-done task, `text` says what's " +
 					"done and what's left. Not a step before sending: when they ask you to send or tell " +
 					"someone, send it, and the approval card shows them the text. Pass `id` to replace an " +

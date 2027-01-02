@@ -39,6 +39,7 @@ var (
 		{"done.md", "# Done: closed loops and how they closed\n"},
 	}
 	_archived   = regexp.MustCompile(`(?i)^done/(\d{4}-\d{2})(?:\.md)?$`)
+	_archive    = regexp.MustCompile(`^\d{4}-\d{2}\.md$`)
 	_blankLines = regexp.MustCompile(`\n\n+`)
 	_heading    = regexp.MustCompile(`^#\s*`)
 	_digits     = regexp.MustCompile(`^\d+$`)
@@ -175,8 +176,10 @@ func (m *Memory) Retire(botID int64, at time.Time) error {
 	return nil
 }
 
-// DraftFor finds the bot's progress item whose text the message contains (whitespace aside), the
-// first by id, and returns its id and hash; both are "" when no item matches.
+// DraftFor finds the bot's progress item whose text stands in the message as whole words (whitespace
+// aside) and is at least half of it, the first by id, and returns its id and hash; both are "" when no
+// item matches. A longer message may say a short draft's words by chance, and the draft is removed
+// with the message's card.
 func (m *Memory) DraftFor(botID int64, message string) (id, hash string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -193,7 +196,10 @@ func (m *Memory) DraftFor(botID int64, message string) (id, hash string) {
 			continue
 		}
 		_, text, _ := strings.Cut(body, "\n")
-		if text = norm(text); text != "" && strings.Contains(norm(message), text) {
+		text, sent := norm(text), norm(message)
+		// Not MustCompile: a file edited by hand may not be UTF-8.
+		words, err := regexp.MatchString(`(^|[^\p{L}\p{M}\p{N}'’])`+regexp.QuoteMeta(text)+`($|[^\p{L}\p{M}\p{N}'’])`, sent)
+		if err == nil && words && text != "" && 2*len(text) >= len(sent) {
 			return id, digest([]byte(body))
 		}
 	}

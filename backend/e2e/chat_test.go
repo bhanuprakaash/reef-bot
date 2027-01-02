@@ -433,6 +433,7 @@ func TestMessage(t *testing.T) {
 			{"mcp__memory__read_memory", `{"file":"people.md"}`, "Checking your notes…"},
 			{"mcp__memory__remember", `{"file":"people.md","line":"Tomas leads infra"}`, "Updating your notes…"},
 			{"mcp__memory__edit_memory", `{"file":"people.md","old":"x","new":"y"}`, "Updating your notes…"},
+			{"mcp__memory__search_chat", `{"query":"plumber"}`, "Looking through earlier chats…"},
 			{"mcp__progress__read_progress", `{"id":"p1"}`, "Opening a saved draft…"},
 			{"mcp__progress__save_progress", `{"about":"a draft","text":"Hi"}`, "Saving a draft…"},
 			{"mcp__progress__drop_progress", `{"id":"p1"}`, "Removing a draft…"},

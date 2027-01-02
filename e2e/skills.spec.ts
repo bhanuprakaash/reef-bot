@@ -10,8 +10,8 @@ import { expect, type Reef, test } from "./fixtures";
 //     "prompt":"Write my weekly status update.","skills":["status-update"]}, call 3 "Card's up."; then
 //     the same routine with "skills":[] (call 4, call 5 "Card's up.") and with "skills":["weekly-notes"]
 //     (call 6, call 7 "Card's up.").
-// memory.25 finds loops.md, done.md, progress/dm-sam.md and done/2026-10.md written in the bot's
-// memory folder. A flow makes its skills and routines through the API, with the page's own cookie,
+// memory.25 finds loops.md, done.md, restaurants.md, progress/dm-sam.md and done/2026-10.md written
+// in the bot's memory folder. A flow makes its skills and routines through the API, with the page's own cookie,
 // unless it tests the profile's own controls.
 const described = "Writes Sam's weekly status update.";
 const lines = [
@@ -153,12 +153,14 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   page,
   reef,
 }) => {
+  test.setTimeout(90_000); // three chat runs, each slow to start on a busy machine
   await open(page, reef);
   const bot = await botId(page, reef);
   await makeSkill(page, reef, bot, "status-update");
   await makeSkill(page, reef, bot, "delegate-code");
   await makeSkill(page, reef, bot, "weekly-notes");
   const card = await ask(page, "Brief me every weekday at 4 with my status update");
+  await reef.answering(1);
 
   await expect(card).toContainText("New routine");
   await expect(card).toContainText("Weekly status");
@@ -190,6 +192,7 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
 
   const cards = page.locator("[data-card]");
   await ask(page, "Weekly status needs no skills now");
+  await reef.answering(4);
   await expect(cards).toHaveCount(2);
   const drop = cards.last();
   await expect(drop).toContainText("Change routine");
@@ -198,6 +201,7 @@ test("skills.18 a routine card shows its skills, Set it keeps them and the dialo
   await expect(drop.getByText("weekly-notes")).toHaveCount(0);
 
   await ask(page, "Weekly status should follow my weekly notes");
+  await reef.answering(6);
   await expect(cards).toHaveCount(3);
   const swap = cards.last();
   await expect(swap.locator("s")).toHaveText(["status-update", "delegate-code"]);
@@ -459,6 +463,7 @@ test("memory.25 the Memory tab lists the bot's files and opens each read-only", 
       "Sam Kumar waits on the on-call swap",
     ],
     ["done.md", "Done: closed loops and how they closed · 4 lines", "Sent Priya the Q4 numbers"],
+    ["restaurants.md", "restaurants · 3 lines", "Bar Tartine"],
     ["progress/dm-sam.md", "Draft DM to Sam Kumar · 3 lines", "the on-call swap is on for Monday"],
     ["done/2026-10.md", "Done in 2026-10 · 3 lines", "Booked the offsite"],
   ];

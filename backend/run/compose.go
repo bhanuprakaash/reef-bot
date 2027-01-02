@@ -904,6 +904,14 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 		if p.Server == "setup" && p.Tool == "ask" {
 			return wk.ask(ctx, b, c.RunID, p.Input)
 		}
+		if p.Server == "memory" && p.Tool == "search_chat" {
+			res, reads, err := prompt.SearchChat(ctx, wk.store, c, p.Input, *outside)
+			if err != nil {
+				wk.log.Warn("chat not searched", "bot", b.id, "run", c.RunID, "err", err)
+			}
+			*outside = reads
+			return res
+		}
 		res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.Seen)
 		if saved != "" {
 			wk.notice(ctx, b, c.RunID, p.Tool, saved)
@@ -1209,7 +1217,9 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		return err
 	}
 	servers := slices.DeleteFunc(memory.Servers(), func(s protocol.Server) bool { return s.Name != "memory" })
-	servers[0].Tools = slices.DeleteFunc(servers[0].Tools, func(t protocol.Tool) bool { return t.Name == "remember" })
+	servers[0].Tools = slices.DeleteFunc(servers[0].Tools, func(t protocol.Tool) bool {
+		return t.Name != "read_memory" && t.Name != "edit_memory"
+	})
 	var outside store.Reads
 	overBudget := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
@@ -1472,6 +1482,7 @@ var _sentences = map[string]string{
 	"read_memory":       "Checking your notes…",
 	"remember":          "Updating your notes…",
 	"edit_memory":       "Updating your notes…",
+	"search_chat":       "Looking through earlier chats…",
 	"read_progress":     "Opening a saved draft…",
 	"save_progress":     "Saving a draft…",
 	"drop_progress":     "Removing a draft…",

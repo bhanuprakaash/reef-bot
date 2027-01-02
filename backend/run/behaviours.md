@@ -32,7 +32,7 @@ its reason. Model judgement lives with the evals, not here.
 - `chat.13` History survives a `reefd` restart.
 - `chat.14` ~~A failed or stopped run's half-streamed text is gone after a reconnect.~~ Retired: no reply text streams any more; replaced by `chat.29`.
 - `chat.29` After a failed or stopped run, a reconnect shows its message failed, no run and no reply.
-- `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
+- `chat.30` Each memory and progress tool call sets the status line to its sentence: `read_memory` "Checking your notes…", `remember` and `edit_memory` "Updating your notes…", `search_chat` "Looking through earlier chats…", `read_progress` "Opening a saved draft…", `save_progress` "Saving a draft…", `drop_progress` "Removing a draft…".
 - `chat.31` A Slack send card shows the Slack logo before "Slack message".
 - `chat.32` While a chat run works the chat shows three dots in the bot's colour with the status line, and its row in the sidebar the same dots; the side panel shows no status.
 - `chat.33` ~~A notice says what was saved, with an icon: "Updated <file>" for a memory file, "Saved progress: <what it holds>" or "Removed progress: …" for a progress item, "Saved skill <name>". A memory file's notice opens the file (`me.md` and `people.md` to edit, the bot's own read-only), a skill's opens its dialog.~~ Retired: a saved skill is a card now, not a notice; replaced by `chat.85`.
