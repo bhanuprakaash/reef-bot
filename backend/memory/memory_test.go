@@ -395,3 +395,34 @@ func TestRetire(t *testing.T) {
 		}
 	})
 }
+
+func TestDraftFor(t *testing.T) {
+	t.Parallel()
+
+	t.Run("cards.7 a message comes from a saved draft only when it holds the draft as whole words, half of it or more", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name, draft, message string
+			want                 bool
+		}{
+			{"one word inside another", "Yes", "Yesterday's deploy went fine", false},
+			{"one word in a longer message", "Yes", "Yes, go ahead", false},
+			{"two words that start a longer message", "Sounds good", "Sounds good, let's do Tuesday at 3 then", false},
+			{"one word alone", "Yes", " Yes\n", true},
+			{"ends inside a word", "on call", "Ask the on callers", false},
+			{"starts inside a word", "on call", "Ask Sharon call it off", false},
+			{"ends before an apostrophe", "Yes we can", "Yes we can't", false},
+			{"a greeting before the draft", "Shipping 4.2 today.", "Hi Sam, Shipping 4.2 today.", true},
+			{"other line breaks", "Shipping 4.2 today.\nNotes follow.", "Shipping 4.2\ntoday. Notes follow.", true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				m, _ := newMemory(t)
+				input, _ := json.Marshal(map[string]string{"about": "a draft", "text": tt.draft})
+				call(m, 7, "progress", "save_progress", string(input))
+				if id, _ := m.DraftFor(7, tt.message); (id != "") != tt.want {
+					t.Errorf("draft %q, message %q: found %q, want a match: %v", tt.draft, tt.message, id, tt.want)
+				}
+			})
+		}
+	})
+}

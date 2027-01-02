@@ -9,7 +9,7 @@ lives with the evals, not here.
 - `cards.4` Discard sends nothing, and the card shows it was discarded.
 - `cards.5` reefd killed between answered and done: after the restart the card shows "May have been sent — check Slack" and is never sent.
 - `cards.6` A newer send to the same channel and thread marks the older pending card replaced; one to another thread leaves it pending.
-- `cards.7` A card from a saved draft that changed or is gone before the click is stale and sends nothing; a sent or discarded card's draft is removed, and a failed one's is kept.
+- `cards.7` A card from a saved draft that changed or is gone before the click is stale and sends nothing; a sent or discarded card's draft is removed, and a failed one's is kept. A card is from a saved draft when its text holds the draft's as whole words (whitespace aside) and that is at least half of it.
 - `cards.8` A retried run that proposes the same send finds the existing card and is told its state; no second card.
 - `cards.9` ~~An ended card's outcome reaches the bot as an `[Update: …]` line with the next owner message, and starts no run by itself, except the setup persona's Set (`setup.33`); a run that fails gives the line back to the next run.~~ Retired: a card applied at once tells the bot nothing; replaced by `cards.62`.
 - `cards.10` ~~A new session's first message lists the pending cards in `<cards>`.~~ Retired: replaced by `cards.38`.
