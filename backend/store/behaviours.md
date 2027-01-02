@@ -24,3 +24,4 @@ One line per behaviour a test can check (format: `docs/testing.md`, Behaviours).
 - `home.21` Every foreign key into the rows that deleting a bot removes, but for the bot's own row, has an index, so the delete never scans a whole table for each row it removes.
 - `home.22` Deleting a bot that has notices, a job's too, removes them and leaves other bots'.
 - `home.23` `reef.db` is created with mode 0600.
+- `home.30` A message sent to a bot after its brief sorts after the brief, also when a bot that had newer messages than the brief's bot is deleted in between.

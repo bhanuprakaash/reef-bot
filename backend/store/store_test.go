@@ -1036,6 +1036,61 @@ func TestBefore_reorderedAndBriefRows(t *testing.T) {
 	}
 }
 
+func TestChat_briefAfterBotDelete(t *testing.T) {
+	t.Parallel()
+	t.Run("home.30 a bot's message sent after a brief stays after it when a bot with newer messages is deleted", func(t *testing.T) {
+		s, bot := openBot(t)
+		ctx := t.Context()
+		other, err := s.CreateBot(ctx, NewBot{Name: "A", Model: "sonnet", Effort: "medium"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		if _, err := s.CreateRoutine(ctx, bot, NewRoutine{
+			Name: "Poll", Schedule: "every 30m", Prompt: "Poll.", Next: now.Add(-time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.FireDue(ctx, bot, now, every30); err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.Claim(ctx, bot, KindTimer)
+		if err != nil || c.Timer == nil {
+			t.Fatalf("Claim = %+v, %v", c, err)
+		}
+		if err := s.AddMessage(ctx, other.ID, "o1", "to the other bot"); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.CommitTimer(ctx, c.RunID, "", &Said{Reply: "Brief."}, Wrote{}, Meta{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DeleteBot(ctx, other.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddMessage(ctx, bot, "m1", "after the brief"); err != nil {
+			t.Fatal(err)
+		}
+
+		chat, err := s.Chat(ctx, bot, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, m := range chat.Messages {
+			got = append(got, m.Text)
+		}
+		if want := []string{"Brief.", "after the brief"}; !slices.Equal(got, want) {
+			t.Errorf("the chat has %q, want %q", got, want)
+		}
+		bots, err := s.Bots(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bots[0].Preview != "after the brief" {
+			t.Errorf("preview %q, want %q", bots[0].Preview, "after the brief")
+		}
+	})
+}
+
 func TestBots_previewSameMillisecond(t *testing.T) {
 	t.Parallel()
 	s, _ := openBot(t)
