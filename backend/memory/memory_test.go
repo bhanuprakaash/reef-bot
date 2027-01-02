@@ -87,6 +87,23 @@ func TestRemember(t *testing.T) {
 	})
 }
 
+func TestSaveProgress(t *testing.T) {
+	t.Parallel()
+
+	t.Run("memory.6 a new item's id comes after the highest one, not the last in folder order", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		progress := filepath.Join(home, "bots", "7", "memory", "progress")
+		put(t, filepath.Join(progress, "p2.md"), "# Draft DM to Sam\nHi Sam\n")
+		put(t, filepath.Join(progress, "p10.md"), "# Finish the report\nHalf done\n")
+
+		got := call(m, 7, "progress", "save_progress", `{"about":"Reply to Dana","text":"Hi Dana"}`)
+		if got != "saved as p11" {
+			t.Errorf("result %q, want %q", got, "saved as p11")
+		}
+	})
+}
+
 func TestCall_failure(t *testing.T) {
 	t.Parallel()
 

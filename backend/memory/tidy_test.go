@@ -241,6 +241,33 @@ func TestTidyClaim(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.29 a tidy that saves without the claim marks no shared file: after the holder gives it back, it is taken again", func(t *testing.T) {
+		t.Parallel()
+		m, _ := newMemory(t)
+		for _, bot := range []int64{1, 2} {
+			if _, err := m.Snapshot(bot); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, _, release, err := m.TidyClaim(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, left, _, err := m.TidyClaim(2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := m.TidySave(2, left); err != nil {
+			t.Fatal(err)
+		}
+
+		release()
+		later, _, _, err := m.TidyClaim(2)
+		if err != nil || !slices.Equal(later, []string{"me.md", "people.md"}) {
+			t.Errorf("the next tidy took %v, %v, want me.md and people.md", later, err)
+		}
+	})
+
 	t.Run("memory.19 a write by someone else during a tidy is taken by the next tidy", func(t *testing.T) {
 		t.Parallel()
 		m, _ := newMemory(t)
