@@ -395,3 +395,41 @@ test("dialog.3 Escape or a click outside in a dialog opened from another closes 
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 });
+
+test("dialog.4 a dialog closed while its content loads stays closed, and the next Escape goes to the one under it", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Shared memory" }).click();
+  let load = () => {};
+  const loaded = new Promise<void>((resolve) => {
+    load = resolve;
+  });
+  await page.route("**/api/shared-memory/me.md", async (route) => {
+    await loaded;
+    await route.continue();
+  });
+  await settings.getByRole("button", { name: "Edit me.md" }).click();
+  const file = page.getByRole("dialog", { name: "me.md" });
+  await expect(file).toBeVisible();
+
+  // On a busy machine the browser sends a dialog's close event late, and the file can load before it.
+  await page.evaluate(() =>
+    window.addEventListener("close", (e) => e.stopImmediatePropagation(), {
+      capture: true,
+      once: true,
+    }),
+  );
+  await page.keyboard.press("Escape");
+  await expect(file).toHaveCount(0);
+  load();
+  await expect(page.locator('dialog textarea[aria-label="me.md"]')).toBeAttached();
+  await expect(file).toHaveCount(0);
+  await page.locator('dialog[aria-label="me.md"]').dispatchEvent("close");
+
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+});
