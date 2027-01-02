@@ -84,7 +84,7 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   its prompt, kept from its first run) and at most 80,000 in all. Otherwise a new session.
 - **A new session reads the chat's last 5 exchanges; a new chat session reads 10 when the last chat
   run ended under 15 minutes ago:** code builds the handoff; no model summarises it. A timer run
-  always gets 5.
+  always gets 5. Older ones it finds with `search_chat`, so the first message stays small.
 - **A resumed run is told the briefs it missed (`<since_last_turn>`).** A run stores, as
   `runs.brief_mark`, the highest `outbox.id` its prompt was built from, never the highest at commit,
   so a brief committed while its engine worked reaches the next run.
@@ -199,12 +199,12 @@ carry instructions.
   numbers one higher than the file's.
 - **An artifact counts as outside when a job committed it since it was last deleted, or its file
   differs from its last commit,** and fails closed: content a bot edits into a job's file stays outside.
-- **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from outside (in a
-  new session's recent chat, or a brief told to a resumed one), a `Closed:` line or the open items, words from Slack or
-  email, counts as having read `chat`. `chat` alone doesn't carry further, so the flag ends when those exchanges leave
-  the recent chat: one that never ends would make every action wait. The run a bot's first Set starts also takes what
-  the chat before it read, since it follows from setup. Other text a read left in memory, the ledger or a card doesn't
-  flag. The guard is that every outside effect but the two at the top is a card, checked again at the click.
+- **A later session takes the flag on through the chat:** a run sent an exchange of a run that read from outside (recent
+  chat, a told brief or a `search_chat` result), a `Closed:` line or the open items, words from Slack or email, counts as
+  having read `chat`. `chat` alone doesn't carry further, so the flag ends when those exchanges leave the recent chat,
+  until a search returns one, or one of a run that read `chat`: one that never ends would make every action wait. The run
+  a bot's first Set starts also takes what the chat before it read. Other text a read left in memory, the ledger or a card
+  doesn't flag. The guard is that every outside effect but the two at the top is a card, checked again at the click.
 
 ## Connections and web
 

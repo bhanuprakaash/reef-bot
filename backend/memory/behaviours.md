@@ -22,6 +22,8 @@ lives with the evals, not here.
 - `memory.38` A save, an edit or a `me.md` card whose new text holds a password or key is refused: nothing is written, no card is made, and the refusal doesn't repeat it.
 - `memory.41` The bot's skills, follow-ups, routines, personas and artifacts refuse a password or key, as memory does: nothing is written and no card is made. One the text already held passes, and the owner's own edits are not checked.
 - `memory.44` A Zoom link with its passcode in it (`?pwd=`) is saved, in memory and in what `memory.41` lists; a password beside it, or in another site's link, is refused.
+- `memory.46` `search_chat` gives the bot's own exchanges that hold the query's words, in any case (one of up to 3 letters as a word of its own or with an s, not inside another): those with more of them first, then the newest, at most 10, each with its date and time in the bot's zone and each side cut at 1,500 characters, around the first match when the start has none. No other bot's chat is searched, and a search writes nothing and shows no notice.
+- `memory.47` When an exchange `search_chat` returns is of a run that read from outside, itself or through the chat, or of one too old to tell, the run counts as having read `chat`: a later `people.md` save waits on a card.
 
 ## Nightly tidy
 
