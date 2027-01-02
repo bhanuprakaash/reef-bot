@@ -18,9 +18,11 @@ hook: BIOME_FLAGS = --diagnostic-level=error
 hook: gen-check fmt lint typecheck behaviours designdoc rules guard
 	@REEF_HOOK=1 scripts/affected --quick
 
-# Before a PR: the tests the change touches, all tags but eval and window (scripts/affected).
+# Before a PR: the tests the change touches, all tags but eval and window (scripts/affected). Then
+# the tests the branch adds are repeated, which only reports (scripts/repeat-new); also after a failure,
+# as some tests can't pass on Linux, but not after Ctrl-C (130).
 e2e-affected:
-	@scripts/affected
+	@scripts/affected; s=$$?; [ $$s -eq 130 ] || scripts/repeat-new; exit $$s
 
 GEN = engine/src/protocol.gen.ts web/src/api.gen.ts
 
