@@ -839,7 +839,7 @@ func TestTidyRepeats(t *testing.T) {
 			t.Errorf("%d cards, want none", n)
 		}
 		close(release)
-		b.finished(t)
+		timerRunsEnded(t, b.home, b.fake, 2)
 	})
 }
 
