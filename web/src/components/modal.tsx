@@ -1,5 +1,13 @@
 import { type ReactNode, useRef } from "react";
 
+// Passed as it is, not inline: React calls an inline ref again on every render, and one between a
+// dialog's closing and its close event would open it again.
+const show = (el: HTMLDialogElement | null) => {
+  if (!el || el.open) return;
+  el.showModal();
+  el.focus();
+};
+
 // The one dialog shell: a native <dialog> (Escape, focus and the backdrop come with it). It takes the
 // focus itself as it opens: left to the browser that is Close, which WebKit then draws with the focus
 // ring. Tab goes on to the first control, ring and all.
@@ -23,11 +31,7 @@ export function Modal({
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape already closes a native dialog; this is the backdrop's click
     <dialog
-      ref={(el) => {
-        if (!el || el.open) return;
-        el.showModal();
-        el.focus();
-      }}
+      ref={show}
       tabIndex={-1}
       aria-label={label}
       // A field saves as it loses the focus. WebKit takes the field away without a blur when Escape

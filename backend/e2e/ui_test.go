@@ -652,6 +652,7 @@ func TestUI(t *testing.T) {
 		}},
 		{"dialog.2", nil},
 		{"dialog.3", nil},
+		{"dialog.4", nil},
 		{"motion.8", nil},
 		{"motion.9", nil},
 		{"setup.13", asks(write, voice, remind, more)},
