@@ -75,18 +75,18 @@ if [ -n "${REEF_REPEAT:-}" ]; then
 	took="$n rounds in $SECONDS s, records in $dir"
 	# A crash, a round past -timeout and a build failure fail the package but no test in it.
 	for f in "$dir"/repeat/*/go.json; do
-		jq -cs '[.[] | select(.Action == "pass" or .Action == "fail")] as $e | $e[] | .Package as $p
-			| select(.Test or (.Action == "fail" and (any($e[]; .Test and .Package == $p and .Action == "fail") | not)))
-			| .Test //= "(crashed, ran too long or did not build: see repeat-*.log)"' "$f"
+		jq -cs '[.[] | select(.Action == "pass" or .Action == "fail")] as $e | $e[]
+			| select(.Test or .Action == "pass" or (.Package as $p | any($e[]; .Test and .Package == $p and .Action == "fail") | not))' "$f"
 	done | jq -rs --arg s "$suite" --arg took "$took" '
 		group_by([.Package, .Test])
 		| map({p: .[0].Package, t: .[0].Test, n: length, bad: (map(select(.Action == "fail")) | length)})
-		| [.[] | select(.bad > 0)] as $bad
-		| (if length == 0 then "\($s): no test ran, \($took)"
-			elif $bad == [] then "\($s): none of \(length) tests and subtests failed, each run \(map(.n) | min) times or more, \($took)"
-			else "\($s): fails at random or always, \($took)" end),
-			($bad[] | . as $x | select(any($bad[]; .p == $x.p and (.t | startswith($x.t + "/"))) | not)
-				| "  failed \(.bad) of \(.n): \(.p) \(.t)")' "$dir"/repeat/*/go.json
+		| map(select(.t)) as $tests | map(select(.bad > 0)) as $bad
+		| (if $bad != [] then "\($s): fails at random or always, \($took)"
+			elif $tests == [] then "\($s): no test ran, \($took)"
+			else "\($s): none of \($tests | length) tests and subtests failed, each run \($tests | map(.n) | min) times or more, \($took)" end),
+			($bad[] | . as $x | if .t == null then "  crashed, ran too long or did not build in \(.bad) of \(.n) rounds: \(.p), see repeat-*.log"
+				elif any($bad[]; .p == $x.p and .t != null and (.t | startswith($x.t + "/"))) then empty
+				else "  failed \(.bad) of \(.n): \(.p) \(.t)" end)'
 	exit 0
 fi
 
