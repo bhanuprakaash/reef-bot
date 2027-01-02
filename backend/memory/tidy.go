@@ -220,7 +220,8 @@ func dropped(base, orig, before, after string) string {
 }
 
 // lost is what a tidy edit of a guarded file takes out with no trace. In people.md each leading name
-// still leads a line: a name in someone else's line is not that person kept. Its dates are free, so an
+// still leads a line: a name in someone else's line is not that person kept, but "Ravi's GitHub" may
+// join a line of Ravi's that the tidy wrote. Its dates are free, so an
 // expired note can go. loops.md and done.md keep each dated line: a line of after has its date and its
 // name. That line is one the tidy wrote tonight, so not in orig: an old line that happens to have both
 // is another loop.
@@ -245,8 +246,12 @@ func lost(file, orig, before, after string) []string {
 		name := leadingName(l, people)
 		if people {
 			// "Sam" may have become "Sam Lee"; a Sam Lee who was there already may be someone else.
+			// "Ravi's GitHub" may have joined Ravi's own line, which then says "GitHub".
+			owner, thing, _ := strings.Cut(strings.ReplaceAll(name, "’s ", "'s "), "'s ")
 			if name != "" && !leads[name] && !slices.ContainsFunc(wrote, func(a string) bool {
-				return strings.HasPrefix(leadingName(a, people), name+" ")
+				lead := leadingName(a, people)
+				return strings.HasPrefix(lead, name+" ") ||
+					thing != "" && strings.HasPrefix(lead+" ", owner+" ") && hasWords(a, thing)
 			}) {
 				gone = append(gone, name)
 			}
@@ -265,6 +270,16 @@ func lost(file, orig, before, after string) []string {
 		}
 	}
 	return gone
+}
+
+// hasWords is whether words stand in line as whole words. Case counts: Mark is a person, "mark as" is not.
+func hasWords(line, words string) bool {
+	norm := func(s string) string {
+		return " " + strings.Join(strings.FieldsFunc(s, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		}), " ") + " "
+	}
+	return strings.Contains(norm(line), norm(words))
 }
 
 // leadingName is the person a list line starts with, "" when it starts with none. One word with no
