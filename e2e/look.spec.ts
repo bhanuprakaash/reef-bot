@@ -395,3 +395,23 @@ test("dialog.3 Escape or a click outside in a dialog opened from another closes 
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 });
+
+test("dialog.4 a dialog that closed doesn't open again when what it shows changes before it is gone", async ({
+  page,
+  reef,
+}) => {
+  await open(page, reef);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  // The browser tells the app of a close a moment later. Another page shows within that moment.
+  const reopened = await settings.evaluate(async (dialog: HTMLDialogElement) => {
+    const other = [...dialog.querySelectorAll("nav button")].find((b) => b.textContent === "Usage");
+    dialog.close();
+    (other as HTMLButtonElement).click();
+    await Promise.resolve();
+    return { shown: other?.ariaCurrent, open: dialog.open };
+  });
+  expect(reopened).toEqual({ shown: "page", open: false });
+  await expect(settings).toHaveCount(0);
+});

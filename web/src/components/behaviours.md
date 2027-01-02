@@ -31,3 +31,4 @@ looks beside its design board is proved by screenshots in the PR, not here.
 - `dialog.1` A click outside a dialog closes it as Escape does, writing nothing; a press that starts inside it (a drag out of a field) leaves it open.
 - `dialog.2` A dialog opens with the focus on itself and no ring on any control; Tab goes to its first control, with the ring.
 - `dialog.3` Escape, or a click outside, in a dialog opened from another closes only that one.
+- `dialog.4` A dialog that closed doesn't open again when what it shows changes before it is gone.
