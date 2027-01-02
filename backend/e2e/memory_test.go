@@ -318,13 +318,22 @@ func TestMemory(t *testing.T) {
 		t.Parallel()
 		home, fake := t.TempDir(), fakeapi.New(t)
 		r := start(t, home, fake)
+		own := filepath.Join(home, "bots", strconv.FormatInt(r.bot, 10), "memory")
+		writeFile(t, filepath.Join(own, "done", "2026-10.md"), "# Done in 2026-10\n")
+		writeFile(t, filepath.Join(own, "before-tidy", "loops.md"), "# Loops\n")
 		talk := newTalk(t, r, fake)
-		talk.say(t, remember("loops.md", "Call Dana back"), call{"mcp__progress__save_progress", `{"about":"Draft","text":"Hi"}`})
-		snap := talk.feed.until(t, "the files", func(s api.Snapshot) bool { return len(s.Files) == 3 })
+		talk.say(t, remember("loops.md", "Call Dana back"), remember("restaurants.md", "Bar Tartine"),
+			remember("books.md", "Dune"), call{"mcp__progress__save_progress", `{"about":"Draft","text":"Hi"}`})
+		snap := talk.feed.until(t, "the files", func(s api.Snapshot) bool {
+			return slices.ContainsFunc(s.Files, func(f api.MemoryFile) bool { return f.Name == "progress/p1.md" })
+		})
 		want := []api.MemoryFile{
 			{Name: "loops.md", About: "Loops: open promises and people waiting", Lines: 2},
 			{Name: "done.md", About: "Done: closed loops and how they closed", Lines: 1},
+			{Name: "books.md", About: "books", Lines: 2},
+			{Name: "restaurants.md", About: "restaurants", Lines: 2},
 			{Name: "progress/p1.md", About: "Draft", Lines: 2},
+			{Name: "done/2026-10.md", About: "Done in 2026-10", Lines: 1},
 		}
 		if !reflect.DeepEqual(snap.Files, want) {
 			t.Errorf("files %+v, want %+v", snap.Files, want)
@@ -335,7 +344,11 @@ func TestMemory(t *testing.T) {
 		var text api.MemoryText
 		decode(t, get("progress/p1.md"), &text)
 		equal(t, "progress/p1.md", text.Text, "# Draft\nHi\n")
-		for _, name := range []string{"me.md", "people.md", "../bots/1/memory/loops.md", "progress/nope.md", ""} {
+		decode(t, get("restaurants.md"), &text)
+		if !strings.HasPrefix(text.Text, "# restaurants\n- ") || !strings.HasSuffix(text.Text, ": Bar Tartine\n") {
+			t.Errorf("restaurants.md %q", text.Text)
+		}
+		for _, name := range []string{"me.md", "people.md", "before-tidy/loops.md", "../bots/1/memory/loops.md", "progress/nope.md", ""} {
 			refusedWith(t, get(name), http.StatusBadRequest, fmt.Sprintf("invalid request: %q is not one of this bot's memory files", name))
 		}
 	})
