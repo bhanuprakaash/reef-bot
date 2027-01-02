@@ -108,6 +108,23 @@ func TestTidyCode(t *testing.T) {
 			"# Done in 2026-09: closed loops archived from done.md\n- 2026-09-14: Sent Aiko the retry budget.\n")
 	})
 
+	t.Run("memory.16 an equal line under another entry, heading or label stays, and only a repeated whole entry goes", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		const nested = "# People: who's who and how to reach them\n" +
+			"- Ravi Kumar\n  - prefers DMs\n- Lena Ortiz\n\n  - prefers DMs\n- Lena Ortiz\n\t- owns billing\n" +
+			"Aiko:\n- prefers DMs\n\n**Chen**\n- prefers DMs\n- Priya:\n- prefers DMs\n- **Omar:**\n- prefers DMs\n" +
+			"- 2026-10-01: Dana Li:\nprefers DMs\n- Omar\nowns billing\n- 2026-10-01: Dana Li:\nowns payments\n" +
+			"## Ravi\n- prefers DMs\n## Lena\n- prefers DMs\n"
+		put(t, filepath.Join(home, "memory", "people.md"), nested+"- prefers DMs\n## Lena\n")
+
+		if err := m.TidyCode(7, _now, _zone, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		same(t, "people.md", text(t, filepath.Join(home, "memory", "people.md")), nested+"## Lena\n")
+	})
+
 	t.Run("memory.17 done.md keeps 30 days in the bot's zone, older dated lines move to done/YYYY-MM.md, and read_memory reads it", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)
@@ -157,6 +174,39 @@ func TestTidyCode(t *testing.T) {
 		if want := "- done/2026-10.md: Done in 2026-10: closed loops archived from done.md\n"; !strings.Contains(snap.Known, want) {
 			t.Errorf("<known> lacks the archive's line %q:\n%s", want, snap.Known)
 		}
+	})
+
+	t.Run("memory.17 a roll cut short before done.md is written adds no line to an archive twice", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		own := func(name string) string { return filepath.Join(home, "bots", "7", "memory", name) }
+		const (
+			head = "# Done: closed loops and how they closed\n"
+			aiko = "- 2026-09-14: Sent Aiko the retry budget.\n"
+			chen = "- 2026-10-31: Chen got the on-call swap.\n"
+			dara = "- 2026-09-20: Dara's flaky test fixed.\n"
+		)
+		put(t, own("done.md"), head+aiko+chen)
+		if err := os.Mkdir(own("done.md.tmp"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.TidyCode(7, _now, _zone, nil); err == nil {
+			t.Fatal("the roll wrote done.md, want it cut short")
+		}
+		if err := os.Remove(own("done.md.tmp")); err != nil {
+			t.Fatal(err)
+		}
+		put(t, own("done.md"), head+aiko+chen+dara)
+
+		if err := m.TidyCode(7, _now, _zone, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		same(t, "done.md", text(t, own("done.md")), head)
+		same(t, "done/2026-09.md", text(t, own("done/2026-09.md")),
+			"# Done in 2026-09: closed loops archived from done.md\n"+aiko+dara)
+		same(t, "done/2026-10.md", text(t, own("done/2026-10.md")),
+			"# Done in 2026-10: closed loops archived from done.md\n"+chen)
 	})
 }
 

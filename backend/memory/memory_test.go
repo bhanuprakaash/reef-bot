@@ -50,6 +50,19 @@ func TestRemember(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.1 a line holding line breaks is saved as one dated line, once", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		day := time.Now().UTC().Format(time.DateOnly)
+		for range 2 {
+			call(m, 7, "memory", "remember",
+				`{"file":"notes","line":"- Ravi Kumar:\n  prefers DMs\r\n\n- Lena\towns billing\n"}`)
+		}
+
+		same(t, "notes.md", text(t, filepath.Join(home, "bots", "7", "memory", "notes.md")),
+			"# notes\n- "+day+": Ravi Kumar: prefers DMs - Lena owns billing\n")
+	})
+
 	t.Run("memory.27 a line that starts with today's date is saved with one date", func(t *testing.T) {
 		t.Parallel()
 		m, _ := newMemory(t)
