@@ -23,6 +23,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"modernc.org/sqlite"
 
@@ -1471,33 +1473,99 @@ func (s *Store) AddRunUsage(ctx context.Context, runID int64, u Usage) error {
 // Exchanges returns the bot's last n exchanges, oldest first: replies to the owner and briefs. The
 // greeting answers no message, so it is none; nor is a brief with no text and no closed item.
 func (s *Store) Exchanges(ctx context.Context, botID int64, n int) ([]Exchange, error) {
+	found, err := s.newest(ctx, botID, n)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Exchange, len(found))
+	for i, f := range found {
+		out[len(found)-1-i] = f.Exchange
+	}
+	return out, nil
+}
+
+// Found is an exchange a search of the chat gives, and when it was posted. Tainted is wider than
+// Outside: a run that read only ReadChat counts too, since a search reaches the whole chat and the
+// run's reply may repeat an outside text's words long after the exchange they came from is out of
+// sight, and so does one from before runs.reads.
+type Found struct {
+	Exchange
+	At      time.Time
+	Tainted bool
+}
+
+// SearchChat returns up to n of the bot's exchanges that hold any of words, in any case: those with
+// more of them first, then the newest. A brief is searched by its reply, as its prompt was never in
+// the chat. A word of up to 3 letters must stand alone or with an s, as "hr" is in "three". The words
+// are matched here, not in SQL, whose lower() knows only ASCII.
+func (s *Store) SearchChat(ctx context.Context, botID int64, words []string, n int) ([]Found, error) {
+	all, err := s.newest(ctx, botID, -1)
+	if err != nil {
+		return nil, err
+	}
+	unique := map[string]bool{}
+	for _, w := range words {
+		unique[strings.ToLower(w)] = true
+	}
+	hits := map[int][]Found{}
+	for _, f := range all {
+		text := f.Reply
+		if f.Label == "" {
+			text = f.Say + "\n" + f.Reply
+		}
+		text = strings.ToLower(text)
+		alone := map[string]bool{}
+		for _, w := range strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsPunct(r) }) {
+			alone[w] = true
+		}
+		count := 0
+		for w := range unique {
+			if alone[w] || alone[w+"s"] || utf8.RuneCountInString(w) > 3 && strings.Contains(text, w) {
+				count++
+			}
+		}
+		if count > 0 {
+			hits[count] = append(hits[count], f)
+		}
+	}
+	var out []Found
+	for count := len(unique); count > 0; count-- {
+		out = append(out, hits[count]...)
+	}
+	return out[:min(n, len(out))], nil
+}
+
+// newest returns the bot's exchanges, newest first: n of them, all for a negative n.
+func (s *Store) newest(ctx context.Context, botID int64, n int) ([]Found, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT prompt, `+_asTold+` || COALESCE((SELECT
 			CASE reply WHEN '' THEN '' ELSE char(10) || char(10) END || 'I asked: ' || q.question ||
 			' (' || (SELECT group_concat(value, ' / ') FROM json_each(q.options)) || ')'
 			FROM questions q WHERE q.run_id = outbox.run_id), ''), label, COALESCE(brief->>'kind', ''),
-			`+_outside+`
+			`+_outside+`, created_at, brief->>'closed' IS NOT NULL OR
+			COALESCE((SELECT reads FROM runs WHERE id = outbox.run_id), '') != '[]'
 		FROM outbox WHERE bot_id = ? AND CASE WHEN brief IS NULL THEN prompt != '' ELSE `+_asTold+` != '' END
 		ORDER BY id DESC LIMIT ?`, botID, n)
 	if err != nil {
 		return nil, fmt.Errorf("list exchanges: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	out := make([]Exchange, 0, n)
+	var out []Found
 	for rows.Next() {
-		var e Exchange
+		var e Found
 		var name, kind string
-		if err := rows.Scan(&e.Say, &e.Reply, &name, &kind, &e.Outside); err != nil {
+		var at int64
+		if err := rows.Scan(&e.Say, &e.Reply, &name, &kind, &e.Outside, &at, &e.Tainted); err != nil {
 			return nil, fmt.Errorf("scan exchange: %w", err)
 		}
 		if kind != "" {
 			e.Label = Label(kind, name)
 		}
+		e.At = time.UnixMilli(at)
 		out = append(out, e)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list exchanges: %w", err)
 	}
-	slices.Reverse(out)
 	return out, nil
 }
 

@@ -317,6 +317,8 @@ func TestUI(t *testing.T) {
 					Input: `{"about":"Finish the report","text":"Half done"}`}},
 				{Tool: &fakeapi.ToolUse{ID: "toolu_6", Name: "mcp__progress__drop_progress",
 					Input: `{"id":"p2"}`}},
+				{Tool: &fakeapi.ToolUse{ID: "toolu_7", Name: "mcp__memory__remember",
+					Input: `{"file":"restaurants.md","line":"Bar Tartine"}`}},
 				{Text: "Done."},
 			}
 		}},

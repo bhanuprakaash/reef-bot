@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -378,6 +379,105 @@ func TestHome(t *testing.T) {
 		}
 		if _, err := s.Bots(within()); err != nil {
 			t.Errorf("Bots: %v", err)
+		}
+	})
+
+	t.Run("home.21 every foreign key into rows a bot's delete removes has an index to find them by", func(t *testing.T) {
+		t.Parallel()
+		s, _ := openBot(t)
+		exempt := map[string]bool{
+			"undos.card_id": true, // it is the table's rowid, which pragma_index_list does not list
+		}
+		// A delete removes one row of bots, so that parent costs each child table one scan at most.
+		rows, err := s.db.QueryContext(t.Context(), `SELECT m.name || '.' || f."from"
+			FROM sqlite_schema m, pragma_foreign_key_list(m.name) f
+			WHERE m.type = 'table' AND f."table" != 'bots' AND NOT EXISTS (
+				SELECT 1 FROM pragma_index_list(m.name) i, pragma_index_info(i.name) c
+				WHERE NOT i.partial AND c.seqno = 0 AND c.name = f."from")`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var column string
+			if err := rows.Scan(&column); err != nil {
+				t.Fatal(err)
+			}
+			if !exempt[column] {
+				t.Errorf("%s has no index: each row deleted from its parent scans the whole table", column)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("home.22 deleting a bot with notices removes them and leaves another bot's", func(t *testing.T) {
+		t.Parallel()
+		s, kept := openBot(t)
+		ctx := t.Context()
+		b, err := s.CreateBot(ctx, NewBot{Name: "Gone", Model: "sonnet", Effort: "medium"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bot := range []int64{kept, b.ID} {
+			if err := s.AddMessage(ctx, bot, "m1", "hi"); err != nil {
+				t.Fatal(err)
+			}
+			c, err := s.Claim(ctx, bot, KindChat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.AddNotice(ctx, c.RunID, "remember", "people.md"); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Commit(ctx, c.RunID, "hi", "hello", Meta{}, Session{}); err != nil {
+				t.Fatal(err)
+			}
+			// A job's notice has no run.
+			if _, err := s.db.ExecContext(ctx, `INSERT INTO notices (after_event, tool, file, created_at)
+				SELECT max(id), 'job', 'artifacts/fares.md', 1 FROM events WHERE bot_id = ?`, bot); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if err := s.DeleteBot(ctx, b.ID); err != nil {
+			t.Fatalf("DeleteBot: %v", err)
+		}
+
+		chat, err := s.Chat(ctx, kept, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, n := range chat.Notices {
+			got = append(got, n.After+" "+n.File)
+		}
+		if want := []string{"m1 people.md", "m1 artifacts/fares.md"}; !slices.Equal(got, want) {
+			t.Errorf("the other bot's notices = %q, want %q", got, want)
+		}
+		var left int
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM notices").Scan(&left); err != nil || left != 2 {
+			t.Errorf("notices stored = %d, %v, want 2", left, err)
+		}
+	})
+}
+
+// Not parallel: the umask is the whole process's, and one that hides the group and others would hide
+// a wrong mode.
+func TestOpen_dbMode(t *testing.T) {
+	t.Run("home.23 reef.db is created with mode 0600", func(t *testing.T) {
+		was := syscall.Umask(0)
+		t.Cleanup(func() { syscall.Umask(was) })
+		home := t.TempDir()
+		open(t, home)
+
+		info, err := os.Stat(filepath.Join(home, "reef.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o600 {
+			t.Errorf("reef.db mode = %o, want 600", got)
 		}
 	})
 }

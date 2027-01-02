@@ -243,8 +243,9 @@ test("chat.85 a notice says what was saved with an icon, and opens the file", as
     "Saved progress: Draft DM to Sam: on-call swap",
     "Saved progress: p2.md",
     "Removed progress: p2.md",
+    "Updated restaurants.md",
   ]);
-  for (const i of [0, 1, 2, 3]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
+  for (const i of [0, 1, 2, 3, 4]) await expect(notices.nth(i).locator("svg")).toHaveCount(1);
   await expect(notices.nth(1)).not.toHaveRole("button");
   await expect(notices.nth(3)).not.toHaveRole("button");
 
@@ -253,6 +254,9 @@ test("chat.85 a notice says what was saved with an icon, and opens the file", as
   await expect(file.getByRole("textbox")).toHaveValue(/Tomas Ruiz leads infra/);
   await page.keyboard.press("Escape");
   await expect(file).toHaveCount(0);
+
+  await notices.nth(4).click();
+  await expect(page.getByRole("dialog", { name: "restaurants.md" })).toContainText("Bar Tartine");
 });
 
 test("chat.34 brief status lines sit above its text with an icon each", async ({ page, reef }) => {
