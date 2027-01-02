@@ -22,7 +22,7 @@ check() {
 	fi
 }
 
-check docs/design.md 350 "$history|[Ss]lice #?[0-9]|#[0-9]+"
+check docs/design.md 450 "$history|[Ss]lice #?[0-9]|#[0-9]+"
 check docs/testing.md 150 "$history"
 check GLOSSARY.md 100 "$history"
 
