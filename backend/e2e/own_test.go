@@ -137,6 +137,14 @@ func TestOwnCards(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.1 a me.md line with line breaks goes on its card as one line", func(t *testing.T) {
+		t.Parallel()
+		d := newDeck(t)
+		d.readOutside(t)
+		snap := d.ask(t, "tea", remember("me.md", "- Drinks:\n  tea\n- Likes IST"))
+		equal(t, "the card's line", newest(t, snap).Text, "Drinks: tea - Likes IST")
+	})
+
 	t.Run("cards.57 a discarded me.md change gets a card again from a message sent after the discard, not from one sent before it", func(t *testing.T) {
 		t.Parallel()
 		d := newDeck(t)

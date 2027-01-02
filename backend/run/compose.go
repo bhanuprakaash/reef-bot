@@ -607,6 +607,8 @@ func (wk *Worker) memoryCard(ctx context.Context, b *bot, c store.Claim, p proto
 	// The error is ignored: a field of the wrong type must not send the call on to the tool, which
 	// writes, and the other fields are still read.
 	_ = json.Unmarshal(p.Input, &in)
+	// One line, as the tool saves it.
+	in.Line = strings.Join(strings.Fields(in.Line), " ")
 	ch := cards.MemoryChange{File: file, Text: strings.TrimPrefix(in.Line, "- ")}
 	if p.ToolName == "mcp__memory__edit_memory" {
 		n, secret, err := wk.memory.SharedMatches(b.id, file, in.Old, in.New)
@@ -902,6 +904,14 @@ func (wk *Worker) callTool(ctx context.Context, b *bot, c store.Claim, pl prompt
 		if p.Server == "setup" && p.Tool == "ask" {
 			return wk.ask(ctx, b, c.RunID, p.Input)
 		}
+		if p.Server == "memory" && p.Tool == "search_chat" {
+			res, reads, err := prompt.SearchChat(ctx, wk.store, c, p.Input, *outside)
+			if err != nil {
+				wk.log.Warn("chat not searched", "bot", b.id, "run", c.RunID, "err", err)
+			}
+			*outside = reads
+			return res
+		}
 		res, saved := wk.memory.Call(b.id, c.Timezone, p, pl.Seen)
 		if saved != "" {
 			wk.notice(ctx, b, c.RunID, p.Tool, saved)
@@ -1115,7 +1125,7 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(js
 	return wk.memory.TidySave(b.id, left)
 }
 
-// proposeRepeats makes the card that removes me.md's exact repeated lines, when it has any.
+// proposeRepeats makes the card that removes me.md's repeated entries, when it has any.
 func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now time.Time) error {
 	old, text, ok, err := wk.memory.MeRepeats(b.id)
 	if err != nil || !ok {
@@ -1152,7 +1162,9 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 		return err
 	}
 	servers := slices.DeleteFunc(memory.Servers(), func(s protocol.Server) bool { return s.Name != "memory" })
-	servers[0].Tools = slices.DeleteFunc(servers[0].Tools, func(t protocol.Tool) bool { return t.Name == "remember" })
+	servers[0].Tools = slices.DeleteFunc(servers[0].Tools, func(t protocol.Tool) bool {
+		return t.Name != "read_memory" && t.Name != "edit_memory"
+	})
 	var outside store.Reads
 	overBudget := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
@@ -1414,6 +1426,7 @@ var _sentences = map[string]string{
 	"read_memory":       "Checking your notes…",
 	"remember":          "Updating your notes…",
 	"edit_memory":       "Updating your notes…",
+	"search_chat":       "Looking through earlier chats…",
 	"read_progress":     "Opening a saved draft…",
 	"save_progress":     "Saving a draft…",
 	"drop_progress":     "Removing a draft…",

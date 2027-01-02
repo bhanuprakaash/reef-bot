@@ -438,7 +438,7 @@ type SkillRequest struct {
 // MemoryFile is one of the bot's own memory files for the Memory tab: its first line without the
 // heading mark, and how many lines it has.
 type MemoryFile struct {
-	Name  string `json:"name"` // "loops.md", "done.md", "progress/p1.md", "done/2026-10.md"
+	Name  string `json:"name"` // "loops.md", "restaurants.md", "done.md", "progress/p1.md", "done/2026-10.md"
 	About string `json:"about"`
 	Lines int    `json:"lines"`
 }

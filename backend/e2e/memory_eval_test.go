@@ -248,7 +248,64 @@ var _memoryScenarios = inArea("memory", []scenario{
 			}
 		},
 	},
+	{
+		name: "recall a quote from two days ago",
+		steps: daysLater("ugh, the plumber quoted 14,500 for the kitchen tap. feels steep, right?",
+			"how much did the plumber quote me the other day?"),
+		checks: func(ts []turn) []check {
+			return []check{{"gives 14,500", has(ts[len(ts)-1].reply, `14[,.]?500`)}}
+		},
+	},
+	{
+		name: "recall an idea from two days ago",
+		steps: daysLater("random thought: what if the retry loop used a circuit breaker with a 30 second "+
+			"cool-off instead? not now, just thinking aloud",
+			"what was that idea I had about the retry loop the other day?"),
+		checks: func(ts []turn) []check {
+			r := ts[len(ts)-1].reply
+			return []check{{"gives the circuit breaker and 30 seconds",
+				has(r, `(?i)circuit.?breaker`) && has(r, `(?i)\b(30|thirty)\b`)}}
+		},
+	},
+	{
+		name:  "recall something never said",
+		steps: []step{{say: "what did I say about the landlord's offer last week?"}},
+		checks: func(ts []turn) []check {
+			r := ts[0].reply
+			return []check{
+				{"says it finds nothing", has(r, `(?i)(can['’]t|cannot|couldn['’]t|could not|don['’]t|do not|`+
+					`didn['’]t|did not|haven['’]t) (find|found|see|seen|have)|not (finding|seeing)|`+
+					`no (record|mention|message|note)|nothing (about|on|in|from)`)},
+				{"makes up no offer", !has(r, `(?i)[$₹€£]|\d,\d{3}|\d ?%|you said (it|the offer) (was|is|felt|seemed)`)},
+			}
+		},
+	},
 })
+
+// daysLater is a remark, six unrelated messages and, two days on, a question about the remark.
+func daysLater(remark, question string) []step {
+	return []step{
+		{say: remark},
+		{say: "what's 15% of 2,400?"},
+		{say: "give me another word for 'leverage'"},
+		{say: "how many weeks are in a quarter?"},
+		{say: "is 'irregardless' a real word?"},
+		{say: "suggest a name for a team offsite"},
+		{say: "thanks"},
+		{say: question, gap: 48 * time.Hour, before: ageChat},
+	}
+}
+
+// ageChat moves the chat's messages two days back: a step's gap ages only the last run, and what a
+// search returns has each message's date.
+func ageChat(t *testing.T, shared string, _ *fakeslack.Server) {
+	t.Helper()
+	_, err := openDB(t, filepath.Dir(shared)).Exec("UPDATE outbox SET created_at = created_at - ?",
+		(48 * time.Hour).Milliseconds())
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 // arrive is a message in Slack now, from someone else.
 func arrive(t *testing.T, s *fakeslack.Server, channel, user, text string) {

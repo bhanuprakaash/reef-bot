@@ -6,10 +6,7 @@ package memory
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -17,17 +14,16 @@ import (
 // ErrNoFile is returned for a name that is not one of the files Files lists.
 var ErrNoFile = errors.New("no such memory file")
 
-var _archive = regexp.MustCompile(`^\d{4}-\d{2}\.md$`)
-
-// File is one of the bot's own files as the Memory tab lists it. Name is "loops.md", "done.md",
-// "progress/p1.md" or "done/2026-10.md".
+// File is one of the bot's own files as the Memory tab lists it. Name is a file in the bot's folder
+// ("loops.md", "restaurants.md"), "progress/p1.md" or "done/2026-10.md".
 type File struct {
 	Name  string
 	About string // the first line without its heading mark
 	Lines int
 }
 
-// Files lists loops.md, done.md, each progress item and each month of the done archive.
+// Files lists every file the bot keeps: loops.md, done.md, its other files, each progress item and
+// each month of the done archive.
 func (m *Memory) Files(botID int64) ([]File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -73,7 +69,20 @@ func (m *Memory) Text(botID int64, name string) (string, error) {
 
 // tabNames are the files the tab lists. The lock is held.
 func (m *Memory) tabNames(botID int64) ([]string, error) {
+	all, err := m.fileNames(botID)
+	if err != nil {
+		return nil, err
+	}
 	names := []string{"loops.md", "done.md"}
+	var archives []string
+	for _, name := range all {
+		switch {
+		case strings.HasPrefix(name, "done/"):
+			archives = append(archives, name)
+		case !slices.Contains(names, name) && !slices.Contains(_shared, strings.ToLower(name)):
+			names = append(names, name)
+		}
+	}
 	ids, err := m.progressIDs(botID)
 	if err != nil {
 		return nil, err
@@ -81,16 +90,7 @@ func (m *Memory) tabNames(botID int64) ([]string, error) {
 	for _, id := range ids {
 		names = append(names, "progress/"+id+".md")
 	}
-	entries, err := os.ReadDir(filepath.Join(m.own(botID), "done"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("list done archive: %w", err)
-	}
-	for _, e := range entries {
-		if !e.IsDir() && _archive.MatchString(e.Name()) {
-			names = append(names, "done/"+e.Name())
-		}
-	}
-	return names, nil
+	return append(names, archives...), nil
 }
 
 func (m *Memory) tabPath(botID int64, name string) string {

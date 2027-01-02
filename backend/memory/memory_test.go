@@ -50,6 +50,19 @@ func TestRemember(t *testing.T) {
 		}
 	})
 
+	t.Run("memory.1 a line holding line breaks is saved as one dated line, once", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		day := time.Now().UTC().Format(time.DateOnly)
+		for range 2 {
+			call(m, 7, "memory", "remember",
+				`{"file":"notes","line":"- Ravi Kumar:\n  prefers DMs\r\n\n- Lena\towns billing\n"}`)
+		}
+
+		same(t, "notes.md", text(t, filepath.Join(home, "bots", "7", "memory", "notes.md")),
+			"# notes\n- "+day+": Ravi Kumar: prefers DMs - Lena owns billing\n")
+	})
+
 	t.Run("memory.27 a line that starts with today's date is saved with one date", func(t *testing.T) {
 		t.Parallel()
 		m, _ := newMemory(t)
@@ -83,6 +96,23 @@ func TestRemember(t *testing.T) {
 		}
 		if got := call(m, 7, "memory", "read_memory", `{"file":"Notes"}`); !strings.Contains(got, ": x\n") {
 			t.Errorf("read_memory Notes = %q", got)
+		}
+	})
+}
+
+func TestSaveProgress(t *testing.T) {
+	t.Parallel()
+
+	t.Run("memory.6 a new item's id comes after the highest one, not the last in folder order", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		progress := filepath.Join(home, "bots", "7", "memory", "progress")
+		put(t, filepath.Join(progress, "p2.md"), "# Draft DM to Sam\nHi Sam\n")
+		put(t, filepath.Join(progress, "p10.md"), "# Finish the report\nHalf done\n")
+
+		got := call(m, 7, "progress", "save_progress", `{"about":"Reply to Dana","text":"Hi Dana"}`)
+		if got != "saved as p11" {
+			t.Errorf("result %q, want %q", got, "saved as p11")
 		}
 	})
 }
@@ -362,6 +392,37 @@ func TestRetire(t *testing.T) {
 			if err != nil || !strings.Contains(string(body), ": "+want+"\n") {
 				t.Errorf("%s/loops.md = %q, %v, want a line %q", dir, body, err, want)
 			}
+		}
+	})
+}
+
+func TestDraftFor(t *testing.T) {
+	t.Parallel()
+
+	t.Run("cards.7 a message comes from a saved draft only when it holds the draft as whole words, half of it or more", func(t *testing.T) {
+		t.Parallel()
+		for _, tt := range []struct {
+			name, draft, message string
+			want                 bool
+		}{
+			{"one word inside another", "Yes", "Yesterday's deploy went fine", false},
+			{"one word in a longer message", "Yes", "Yes, go ahead", false},
+			{"two words that start a longer message", "Sounds good", "Sounds good, let's do Tuesday at 3 then", false},
+			{"one word alone", "Yes", " Yes\n", true},
+			{"ends inside a word", "on call", "Ask the on callers", false},
+			{"starts inside a word", "on call", "Ask Sharon call it off", false},
+			{"ends before an apostrophe", "Yes we can", "Yes we can't", false},
+			{"a greeting before the draft", "Shipping 4.2 today.", "Hi Sam, Shipping 4.2 today.", true},
+			{"other line breaks", "Shipping 4.2 today.\nNotes follow.", "Shipping 4.2\ntoday. Notes follow.", true},
+		} {
+			t.Run(tt.name, func(t *testing.T) {
+				m, _ := newMemory(t)
+				input, _ := json.Marshal(map[string]string{"about": "a draft", "text": tt.draft})
+				call(m, 7, "progress", "save_progress", string(input))
+				if id, _ := m.DraftFor(7, tt.message); (id != "") != tt.want {
+					t.Errorf("draft %q, message %q: found %q, want a match: %v", tt.draft, tt.message, id, tt.want)
+				}
+			})
 		}
 	})
 }
