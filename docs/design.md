@@ -63,9 +63,9 @@ Tauri shell ── one reefd (Go) ── one engine (Bun) per run or job ── 
   `read_memory` and `edit_memory`, and each file it reads arrives inside `<memory_content>` as data.
   In code, an edit of `loops.md`, `done.md` or `people.md` that drops a link or a `[stale…]` mark is
   refused, as is one that takes out a dated line of `loops.md` or `done.md` or a person of
-  `people.md` with no trace. Before an edit, the file as it was before the night's first one is kept
-  in `before-tidy/` beside it. Each pass has a cost limit and a file over 32 KB is a pass of its own,
-  so one big file can't starve the rest.
+  `people.md` with no trace, and one of `me.md` that takes a copy of a repeat or while another bot tidies it.
+  `before-tidy/` keeps each file as it was before the night's first edit. Each pass has a cost limit, and
+  a file over 32 KB is a pass of its own, so one big file can't starve the rest.
 - **Provided connections' tokens live in the keychain,** under an account named for the home, so a
   test home never touches the owner's.
 - **Bot ids are never reused;** a bot's folders move to `deleted/` after its database delete, and
@@ -150,7 +150,7 @@ bot does anything with lasting or outside effect, but for that draft PR and thos
 - **A retried run finds its own card** by kind, key and owner message, not `tool_use_id`; it applies once.
   A done card found again within one try writes nothing and isn't answered as saved.
 - **A discarded memory, persona, routine or skill change stays declined until the owner writes
-  again,** so a tidy, a routine or a retry can't nag.
+  again,** so none can nag; a declined `me.md` repeat does, in all bots, until it has another copy or its card's bot goes.
 - **A send card shows Slack's name for its channel id** ("You" for the owner's own), kept from any bot's
   Slack reads, as the name on the card was only the bot's word. A name counts only at the start of a
   result's line, where a message's text never is: each of its lines starts with `> `.

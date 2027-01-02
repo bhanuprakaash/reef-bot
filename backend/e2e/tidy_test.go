@@ -700,6 +700,155 @@ func TestTidyClaim(t *testing.T) {
 	})
 }
 
+func TestTidyRepeats(t *testing.T) {
+	t.Parallel()
+	t.Run("memory.45 with three bots, repeats in me.md make one card in all, and no bot proposes a declined one again", func(t *testing.T) {
+		b := newTidyBot(t)
+		bots := []int64{b.r.bot, b.r.create(t, "Second"), b.r.create(t, "Third")}
+		const (
+			ist   = "- Sam wants times in IST.\n"
+			short = "- Sam likes short replies.\n"
+			prs   = "- Sam reviews PRs in the morning.\n"
+		)
+		writeFile(t, b.shared("people.md"), _peopleHead)
+		for _, bot := range bots {
+			other := *b
+			other.r = b.r.as(bot)
+			writeFile(t, other.own("loops.md"), _loopsHead)
+			writeFile(t, other.own("done.md"), _doneHead)
+			other.tidied(t, "loops.md", "done.md")
+		}
+		// night is every bot's tidy due at once, over me.md with these lines; reefd runs on after it.
+		night := func(lines string) {
+			t.Helper()
+			b.sleep(t)
+			writeFile(t, b.shared("me.md"), _meHead+lines)
+			b.tidied(t, "me.md", "people.md")
+			b.nights++
+			for _, bot := range bots {
+				timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", bot)
+				setNext(t, b.home, timer, b.base.Add(-time.Duration(b.nights)*time.Minute))
+			}
+			b.r = start(t, b.home, b.fake)
+			timerRunsEnded(t, b.home, b.fake, b.nights*len(bots))
+		}
+		cards := func() int64 { return number(t, b.home, "SELECT count(*) FROM cards") }
+
+		night(ist + ist)
+		if n := cards(); n != 1 {
+			t.Fatalf("%d cards after a night, want one in all", n)
+		}
+		night(ist + ist + prs)
+		if n := cards(); n != 1 {
+			t.Fatalf("%d cards after a line was added while the card waits, want the one", n)
+		}
+
+		bot := number(t, b.home, "SELECT bot_id FROM cards")
+		res := request(t, b.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", b.r.url, bot,
+			number(t, b.home, "SELECT id FROM cards")), `{"accept":false}`)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("discard: %d", res.StatusCode)
+		}
+		night(ist + ist + prs + "- Sam is in Pune.\n")
+		if n := cards(); n != 1 {
+			t.Fatalf("%d cards after a discard and another line, want the discarded one only", n)
+		}
+
+		night(ist + ist + short + short)
+		if n := cards(); n != 2 {
+			t.Fatalf("%d cards after a new repeat, want one more", n)
+		}
+		var text string
+		if err := openDB(t, b.home).QueryRow("SELECT text FROM cards WHERE state = 'pending'").Scan(&text); err != nil {
+			t.Fatal(err)
+		}
+		equal(t, "the new card's text", text, strings.TrimSuffix(ist+ist+short, "\n"))
+
+		night(ist + strings.TrimSuffix(ist, "\n") + "  \n" + ist)
+		if n := cards(); n != 3 {
+			t.Fatalf("%d cards after one more copy of the declined line, want one more", n)
+		}
+		if n := len(b.fake.Requests()); n != 0 {
+			t.Errorf("%d model calls, want none", n)
+		}
+	})
+
+	t.Run("memory.45 the tidy's model can't propose a declined repeat again, whatever else its edit takes", func(t *testing.T) {
+		b := newTidyBot(t)
+		const (
+			ist = "- Sam wants times in IST.\n"
+			prs = "- Sam reviews PRs in the morning.\n"
+		)
+		b.sleep(t)
+		writeFile(t, b.shared("me.md"), _meHead+ist+ist)
+		writeFile(t, b.shared("people.md"), _peopleHead)
+		writeFile(t, b.own("loops.md"), _loopsHead)
+		writeFile(t, b.own("done.md"), _doneHead)
+		b.tidied(t, "me.md", "people.md", "loops.md", "done.md")
+		b.wake(t)
+		res := request(t, b.r.client, http.MethodPost, fmt.Sprintf("%s/api/bots/%d/cards/%d", b.r.url, b.r.bot,
+			number(t, b.home, "SELECT id FROM cards")), `{"accept":false}`)
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("discard: %d", res.StatusCode)
+		}
+
+		b.sleep(t)
+		writeFile(t, b.shared("me.md"), _meHead+ist+prs+strings.TrimSuffix(ist, "\n")+"  \n")
+		b.fake.Queue(tidyMe(ist+prs, prs), tidyMe(prs+strings.TrimSuffix(ist, "\n"), prs), fakeapi.Reply{Text: "Tidied."})
+		b.wake(t)
+		const no = "the owner has their own card for a repeated line of me.md: leave it as it is"
+		for i, req := range b.fake.Requests()[1:] {
+			if got := toolResults(t, req); !slices.Equal(got, []string{no}) {
+				t.Errorf("edit %d answered %q, want %q", i+1, got, no)
+			}
+		}
+		if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 1 {
+			t.Errorf("%d cards, want the discarded one only", n)
+		}
+	})
+
+	t.Run("memory.45 while one bot's tidy has me.md, another's makes no card of it, in code or by its model", func(t *testing.T) {
+		b := newTidyBot(t)
+		first, second := b.r.bot, b.r.create(t, "Second")
+		const noon = "- Sam prefers meetings before noon.\n"
+		b.sleep(t)
+		writeFile(t, b.shared("me.md"), _meHead+noon)
+		writeFile(t, b.shared("people.md"), _peopleHead)
+		b.tidied(t, "me.md", "people.md")
+		for _, bot := range []int64{first, second} {
+			other := *b
+			other.r = b.r.as(bot)
+			writeFile(t, other.own("loops.md"), _loopsHead+"- 2026-12-20: Ines waits.\n")
+			writeFile(t, other.own("done.md"), _doneHead)
+			other.tidied(t, "done.md")
+		}
+		release := make(chan struct{})
+		b.fake.Queue(fakeapi.Reply{Text: "Reading.", Pause: release}, tidyMe(noon, ""), fakeapi.Reply{Text: "Tidied."})
+		b.rouse(t)
+		answering(t, b.fake, 1)
+		const ist = "- Sam wants times in IST.\n"
+		writeFile(t, b.shared("me.md"), _meHead+noon+ist+ist)
+		timer := number(t, b.home, "SELECT id FROM timers WHERE kind = 'system' AND bot_id = ?", second)
+		setNext(t, b.home, timer, b.base.Add(-time.Minute))
+		timerRunsEnded(t, b.home, b.fake, 1)
+		got := toolResults(t, b.fake.Requests()[2])
+		if want := "another bot has me.md to tidy tonight: leave it as it is"; !slices.Equal(got, []string{want}) {
+			t.Errorf("edit_memory answered %q, want %q", got, want)
+		}
+		if n := number(t, b.home, "SELECT count(*) FROM cards"); n != 0 {
+			t.Errorf("%d cards, want none", n)
+		}
+		close(release)
+		timerRunsEnded(t, b.home, b.fake, 2)
+	})
+}
+
+// tidyMe is the tidy model's edit of me.md, from old to with.
+func tidyMe(old, with string) fakeapi.Reply {
+	c := editMe(old, with)
+	return fakeapi.Reply{Tool: &fakeapi.ToolUse{ID: "toolu_me", Name: c.name, Input: c.input}}
+}
+
 func cmpOr(a, b string) string {
 	if a != "" {
 		return a

@@ -49,6 +49,28 @@ const _zone = "Asia/Kolkata"
 func TestTidyCode(t *testing.T) {
 	t.Parallel()
 
+	t.Run("memory.45 only an edit that takes a copy of a repeated line of me.md drops a repeat", func(t *testing.T) {
+		t.Parallel()
+		m, home := newMemory(t)
+		const body = "# Me\n- IST\n- PRs\n- IST  \nAiko:\n- DMs\nChen:\n- DMs\n- Pune"
+		for _, e := range []struct {
+			old, with string
+			want      bool
+		}{
+			{"- PRs\n- IST", "- PRs", true},
+			{"- IST\n- PRs", "- times in IST\n- PRs", true},
+			{"- PRs", "- reviews PRs", false},
+			{"Chen:\n- DMs", "Chen:", false},
+			{"- Pune", "- Pune\n- IST", false},
+		} {
+			put(t, filepath.Join(home, "memory", "me.md"), body)
+			got, err := m.DropsRepeat(7, e.old, e.with)
+			if err != nil || got != e.want {
+				t.Errorf("%q to %q: %t, %v, want %t", e.old, e.with, got, err, e.want)
+			}
+		}
+	})
+
 	t.Run("memory.16 the code pass drops exact repeats, marks a loop dated 15 days ago once and deletes no loop", func(t *testing.T) {
 		t.Parallel()
 		m, home := newMemory(t)
@@ -361,6 +383,30 @@ func TestTidyClaim(t *testing.T) {
 		}
 		if strings.Contains(snap.Known, "tidy") || len(files) != 2 || len(snap.Hashes) != 4 {
 			t.Errorf("<known> %q, files %v, hashes %v: want only the four memory files", snap.Known, files, snap.Hashes)
+		}
+	})
+
+	t.Run("memory.45 one bot's tidy at a time holds me.md", func(t *testing.T) {
+		t.Parallel()
+		m, _ := newMemory(t)
+		for _, bot := range []int64{1, 2} {
+			if _, err := m.Snapshot(bot); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, _, release, err := m.TidyClaim(1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := m.TidyClaim(2); err != nil {
+			t.Fatal(err)
+		}
+		if !m.HoldsMe(1) || m.HoldsMe(2) {
+			t.Error("want bot 1 alone to hold me.md")
+		}
+		release()
+		if m.HoldsMe(2) {
+			t.Error("bot 2 holds me.md after bot 1 let go: its tidy never took it")
 		}
 	})
 }

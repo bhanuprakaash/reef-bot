@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -401,7 +402,7 @@ func (m *Memory) code(botID int64, now time.Time, loc *time.Location) error {
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
-		lines := withoutRepeats(strings.Split(strings.TrimRightFunc(before, unicode.IsSpace), "\n"))
+		lines := withoutRepeats(strings.Split(strings.TrimRightFunc(before, unicode.IsSpace), "\n"), nil)
 		if name == "loops.md" {
 			for i, l := range lines {
 				if d := _dated.FindStringSubmatch(l); d != nil && d[1] <= stale &&
@@ -474,10 +475,20 @@ func (m *Memory) rollDone(botID int64, now time.Time, loc *time.Location) error 
 	return write(path, strings.Join(append([]string{head}, kept...), "\n")+"\n")
 }
 
+// HoldsMe is whether the bot's tidy holds me.md: only that one asks the owner to change it, so tidies that
+// run at once don't each make the same card.
+func (m *Memory) HoldsMe(botID int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.held["me.md"] == botID
+}
+
 // MeRepeats is me.md's repeated entries as one change for a card: old is the file under its
 // first line, text the same without the repeats. ok is false when there are none. Code can't write
 // the owner's file, and edit_memory can't name one of two equal lines.
-func (m *Memory) MeRepeats(botID int64) (old, text string, ok bool, err error) {
+//
+// A line of asked stays while it is there no more often than that.
+func (m *Memory) MeRepeats(botID int64, asked map[string]int) (old, text string, ok bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.ensure(botID); err != nil {
@@ -493,12 +504,54 @@ func (m *Memory) MeRepeats(botID int64) (old, text string, ok bool, err error) {
 		return "", "", false, nil
 	}
 	lines := strings.Split(rest, "\n")
-	kept := withoutRepeats(lines)
+	keep := map[string]bool{}
+	for l, n := range countLines(rest) {
+		keep[l] = n <= asked[l]
+	}
+	kept := withoutRepeats(lines, keep)
 	if len(kept) == len(lines) {
 		return "", "", false, nil
 	}
 	return strings.Join(lines, "\n"), strings.Join(kept, "\n"), true, nil
 }
+
+// DropsRepeat is whether the edit of me.md, from old to with, takes out a copy MeRepeats would ask
+// about or was told to keep. It looks at the whole file: old may hold only one of the copies.
+func (m *Memory) DropsRepeat(botID int64, old, with string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	path, _, _ := m.file(botID, "me.md")
+	body, err := readFile(path)
+	if err != nil {
+		return false, fmt.Errorf("read me.md: %w", err)
+	}
+	repeats := Repeats(body, strings.Join(withoutRepeats(strings.Split(body, "\n"), nil), "\n"))
+	for l := range Repeats(body, replaced(body, old, with)) {
+		if repeats[l] > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// Repeats is the "- " lines old has more than once and text fewer times than old, each with how often
+// old has it.
+func Repeats(old, text string) map[string]int {
+	was, is := countLines(old), countLines(text)
+	maps.DeleteFunc(was, func(l string, n int) bool { return !strings.HasPrefix(l, "- ") || n < 2 || is[l] >= n })
+	return was
+}
+
+func countLines(text string) map[string]int {
+	n := map[string]int{}
+	for _, l := range strings.Split(text, "\n") {
+		n[trimEnd(l)]++
+	}
+	return n
+}
+
+// trimEnd is line without the spaces at its end, which nobody sees: they make no two lines differ.
+func trimEnd(line string) string { return strings.TrimRightFunc(line, unicode.IsSpace) }
 
 // ClearDeleted removes the folders in deleted/ that Retire made more than 30 days before now, by
 // the time in their names: a folder's own times are no guide, since a rename keeps the old ones.
@@ -529,8 +582,8 @@ func (m *Memory) ClearDeleted(now time.Time) error {
 
 // withoutRepeats is lines without each repeated whole entry: a "- " line with nothing indented under
 // it, equal to an earlier one with no heading, label or other plain line between them. Any other equal
-// line may be a fact about someone else, and no copy is kept of what this drops.
-func withoutRepeats(lines []string) []string {
+// line may be a fact about someone else, and no copy is kept of what this drops. The lines of keep all stay.
+func withoutRepeats(lines []string, keep map[string]bool) []string {
 	seen := map[string]bool{}
 	var kept []string
 	for i, l := range lines {
@@ -541,10 +594,11 @@ func withoutRepeats(lines []string) []string {
 		rest := lines[i+1:]
 		next := slices.IndexFunc(rest, func(r string) bool { return strings.TrimSpace(r) != "" })
 		if strings.HasPrefix(l, "- ") && (next < 0 || strings.TrimLeft(rest[next], " \t") == rest[next]) {
-			if seen[l] {
+			said := trimEnd(l)
+			if seen[said] && !keep[said] {
 				continue
 			}
-			seen[l] = true
+			seen[said] = true
 		}
 		kept = append(kept, l)
 	}

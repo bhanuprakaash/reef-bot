@@ -1082,7 +1082,7 @@ func tidying(c store.Claim) bool {
 }
 
 // tidy is the nightly memory tidy: the files that changed since the last one are claimed, the code
-// pass and the roll of done.md run, repeats in me.md become a card, deleted bots' folders older
+// pass and the roll of done.md run, new repeats in me.md become a card, deleted bots' folders older
 // than 30 days go, and the model, with read_memory and edit_memory alone, tidies the claimed files in
 // passes (memory.TidyPasses). Nothing reaches the chat but a me.md card: no notice and no outbox row. The fire is consumed whatever
 // happens: a rate-limited tidy is put back until the limit ends, any other failure is not retried. The
@@ -1127,7 +1127,14 @@ func (wk *Worker) tidy(ctx context.Context, b *bot, c store.Claim, first func(js
 
 // proposeRepeats makes the card that removes me.md's repeated entries, when it has any.
 func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now time.Time) error {
-	old, text, ok, err := wk.memory.MeRepeats(b.id)
+	if !wk.memory.HoldsMe(b.id) {
+		return nil
+	}
+	asked, err := wk.askedRepeats(ctx)
+	if err != nil {
+		return err
+	}
+	old, text, ok, err := wk.memory.MeRepeats(b.id, asked)
 	if err != nil || !ok {
 		return err
 	}
@@ -1138,6 +1145,54 @@ func (wk *Worker) proposeRepeats(ctx context.Context, b *bot, c store.Claim, now
 	ch := cards.MemoryChange{File: "me.md", Old: old, Text: text, Date: now.In(loc).Format(time.DateOnly)}
 	_, _, err = cards.ProposeMemory(ctx, wk.store, c.RunID, c.Owner, ch, nil, false)
 	return err
+}
+
+// askedRepeats is the repeated lines of me.md that a waiting card of any bot would take a copy of, or
+// that the owner declined, each with how often it was there: no tidy asks about that repeat again.
+func (wk *Worker) askedRepeats(ctx context.Context) (map[string]int, error) {
+	put, err := wk.store.WaitingOrDiscarded(ctx, api.CardMemory)
+	if err != nil {
+		return nil, err
+	}
+	asked := map[string]int{}
+	for _, card := range put {
+		if ch := cards.MemoryOf(card, card.Text); ch.File == "me.md" {
+			for l, n := range memory.Repeats(ch.Old, ch.Text) {
+				asked[l] = max(asked[l], n)
+			}
+		}
+	}
+	return asked, nil
+}
+
+// tidyGate is gate for the tidy's model. Every bot's model is shown me.md, so an edit of it is refused
+// when another bot's tidy has the file, and when it takes a copy of a repeat, which proposeRepeats asks
+// about, once.
+func (wk *Worker) tidyGate(botID int64,
+	gate func(protocol.CanUseToolParams) protocol.CanUseToolResult) func(protocol.CanUseToolParams) protocol.CanUseToolResult {
+	return func(p protocol.CanUseToolParams) protocol.CanUseToolResult {
+		var in struct {
+			File string `json:"file"`
+			Old  string `json:"old"`
+			New  string `json:"new"`
+		}
+		_ = json.Unmarshal(p.Input, &in)
+		if file, _ := memory.SharedName(in.File); p.ToolName != "mcp__memory__edit_memory" || file != "me.md" {
+			return gate(p)
+		}
+		if !wk.memory.HoldsMe(botID) {
+			return deny("another bot has me.md to tidy tonight: leave it as it is")
+		}
+		repeat, err := wk.memory.DropsRepeat(botID, in.Old, in.New)
+		if err != nil {
+			wk.log.Warn("me.md change not checked", "bot", botID, "err", err)
+			return deny("could not propose the change to me.md")
+		}
+		if repeat {
+			return deny("the owner has their own card for a repeated line of me.md: leave it as it is")
+		}
+		return gate(p)
+	}
 }
 
 // _tidyUSD is what one pass of the tidy's model may cost; the next pass has its own.
@@ -1169,8 +1224,9 @@ func (wk *Worker) tidyModel(ctx context.Context, b *bot, c store.Claim, files []
 	overBudget := false
 	res, err := engine.Run(ctx, wk.engineFor(c), engine.Spec{
 		Prompt: pl.Prompt, SystemPrompt: pl.System, Model: c.Model, Effort: c.Effort,
-		Servers:      servers,
-		Gate:         wk.gate(ctx, b, c, servers, nil, nil, "", &outside, &routinesRead{names: map[string]bool{}}),
+		Servers: servers,
+		Gate: wk.tidyGate(b.id,
+			wk.gate(ctx, b, c, servers, nil, nil, "", &outside, &routinesRead{names: map[string]bool{}})),
 		MaxBudgetUSD: _tidyUSD,
 		Message: func(raw json.RawMessage) {
 			first(raw)
